@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block titel %}Über PauschPilot{% endblock %}
+{% block inhalt %}
+<section class="ueber-kopf">
+  <img src="{{ url_for('static', filename='pp/logo-comic.webp') }}" alt="PauschPilot" width="240" height="159">
+  <div>
+    <h1>PauschPilot {{ VERSION }}</h1>
+    <p class="claim-klein">Die clevere Abrechnung von Verpflegungspauschalen</p>
+    <p>Erfasst Dienstreisen, rechnet Verpflegungsmehraufwand nach § 9 Abs. 4a EStG mit den Pauschbeträgen für In- und Ausland,
+      erstellt die Abrechnung als PDF und die Buchungen als DATEV-Datei für den Steuerberater.</p>
+    <p class="copyright">Copyright © {{ URHEBER.jahr }} {{ URHEBER.name }}</p>
+  </div>
+</section>
+
+<section class="abschnitt karte" id="kontakt">
+  <h2>Website und Kontakt</h2>
+  <p><strong>Website:</strong> <a href="{{ KONTAKT.website }}" rel="noopener noreferrer" target="_blank">{{ KONTAKT.website_anzeige }}</a> –
+    Anleitung und die Pauschalen fürs neue Jahr.</p>
+  <p><strong>Fehler gefunden oder einen Wunsch?</strong> Funk uns an: <a href="{{ KONTAKT.mailto }}">{{ KONTAKT.email }}</a>.
+    Dort landen Fehlermeldungen, Ideen für neue Funktionen und Anfragen zu Anpassungen für dein Unternehmen.</p>
+  <p class="hilfe">Beschreib bei Fehlern kurz, was du gemacht hast, was passiert ist und was du erwartet hättest – gern mit Bildschirmfoto.
+    Bitte schick keine Sicherungsdateien mit echten Reisedaten mit.</p>
+  <div class="karte-aktion"><a class="knopf knopf-haupt" href="{{ KONTAKT.mailto }}">Mayday senden</a></div>
+  <h3>PauschPilot unterstützen</h3>
+  <p>PauschPilot ist kostenlos und bleibt es. Wenn dir die App Zeit und Nerven spart, freue ich mich über einen Kaffee:
+    <a href="{{ KONTAKT.spenden }}" rel="noopener noreferrer" target="_blank">{{ KONTAKT.spenden_anzeige }}</a>.</p>
+  <p class="hilfe">Spenden sind freiwillig und keine Gegenleistung für Support oder Funktionen.</p>
+</section>
+
+<section class="abschnitt karte haftung" id="haftung">
+  <h2>Haftungsausschluss</h2>
+  <p>PauschPilot wird kostenlos und so, wie es ist, zur Verfügung gestellt – ohne Gewährleistung und ohne Garantie für Richtigkeit,
+    Vollständigkeit, Aktualität oder Eignung für einen bestimmten Zweck. Die Nutzung erfolgt auf eigenes Risiko.</p>
+  <p>Die Urheber und Mitwirkenden haften nicht für Schäden jeglicher Art, die aus der Nutzung oder der fehlenden Nutzbarkeit der Software entstehen.
+    Das gilt insbesondere für fehlerhafte Berechnungen, falsche oder veraltete Pauschbeträge, fehlerhafte Abrechnungen, Buchungs- oder DATEV-Dateien,
+    Datenverlust sowie steuerliche Nachteile, Nachzahlungen, Zinsen und Zuschläge.</p>
+  <p>Dieser Ausschluss gilt, soweit das Gesetz ihn zulässt. Unberührt bleibt die Haftung, die gesetzlich nicht ausgeschlossen werden kann,
+    insbesondere für Vorsatz und grobe Fahrlässigkeit, für Schäden aus der Verletzung des Lebens, des Körpers oder der Gesundheit
+    sowie nach dem Produkthaftungsgesetz.</p>
+
+  <h3>Keine Steuerberatung</h3>
+  <p>PauschPilot ist ein Rechenhilfsmittel und ersetzt keine steuerliche Beratung. Prüfe jede Abrechnung, bevor du sie weitergibst;
+    in Zweifelsfällen entscheidet dein Steuerberater. Die Pauschbeträge müssen jedes Jahr mit dem aktuellen BMF-Schreiben abgeglichen werden.</p>
+
+  <h3>Deine Daten</h3>
+  <p>PauschPilot läuft auf deinem eigenen Server. Reisen, Abrechnungen und Benutzer liegen nur in dessen Datenordner, die Software sendet
+    keine dieser Daten an Dritte. Für Sicherungen bist du selbst verantwortlich.</p>
+</section>
+
+<section class="abschnitt karte" id="name-und-logo">
+  <h2>Hinweis zu Name und Logo</h2>
+  <p>Der Name „PauschPilot“ und die verwendeten Logos wurden nach bestem Wissen und Gewissen ausgewählt und gestaltet.
+    Im Rahmen einer vorläufigen Internetrecherche haben wir keine konkreten Hinweise auf eine Verletzung fremder Urheber- oder
+    Markenrechte festgestellt. Eine vollständige rechtliche Prüfung ist damit nicht verbunden.</p>
+  <p>Sollten Sie der Auffassung sein, dass unser Name oder eine verwendete Grafik Ihre Rechte verletzt, bitten wir um einen
+    nachvollziehbaren Hinweis über die im <a href="#impressum">Impressum</a> angegebenen Kontaktdaten. Bitte benennen Sie das
+    betroffene Element und das von Ihnen geltend gemachte Recht, damit wir den Sachverhalt prüfen können.</p>
+  <p>Wir nehmen begründete Hinweise ernst und streben eine sachliche, möglichst außergerichtliche Klärung an.</p>
+</section>
+
+<section class="abschnitt karte" id="impressum">
+  <h2>Impressum und Urheberrecht</h2>
+  <p>PauschPilot – Copyright © {{ URHEBER.jahr }}</p>
+  <address class="anschrift">{{ URHEBER.name }}<br><a href="{{ KONTAKT.website }}/impressum/" rel="noopener noreferrer" target="_blank">Kontakt und Anschrift: {{ KONTAKT.website_anzeige }}/impressum</a></address>
+  <p class="hilfe">Das Urheberrecht an PauschPilot (Programmcode, Gestaltung, Name und Logos) liegt bei {{ URHEBER.name }}.
+    Für PauschPilot gilt die unten genannte Lizenz, für die verwendete Open-Source-Software gelten die Lizenzen ihrer Urheber.</p>
+  <h3>Marken</h3>
+  <p class="hilfe">DATEV ist eine Marke der DATEV eG, Docker ist eine Marke der Docker, Inc. Die Nennung dient nur der Beschreibung der
+    Kompatibilität; PauschPilot steht in keiner Verbindung zu diesen Unternehmen und wird von ihnen nicht unterstützt.</p>
+</section>
+
+{% if eigene %}
+<section class="abschnitt karte" id="lizenz">
+  <h2>Lizenz von PauschPilot</h2>
+  <p>PauschPilot ist kostenlos, und der Quellcode ist offen einsehbar. Es gilt die <strong>{{ eigene.titel }}</strong>.</p>
+  <h3>Das darfst du</h3>
+  <ul class="liste-punkte">
+    <li>PauschPilot kostenlos nutzen – auch im Unternehmen und für die Reisen deiner Mitarbeiter</li>
+    <li>PauschPilot auf deinem eigenen Server betreiben, zum Beispiel auf dem NAS im Büro</li>
+    <li>den Quellcode lesen, anpassen und erweitern</li>
+    <li>Kopien weitergeben, unverändert oder angepasst – zusammen mit dem Lizenztext und dem Copyright-Hinweis</li>
+  </ul>
+  <h3>Das ist nicht erlaubt</h3>
+  <ul class="liste-punkte">
+    <li>PauschPilot oder eine abgewandelte Fassung als Produkt oder Dienst anbieten, der mit PauschPilot konkurriert –
+      egal ob verkauft, als Online-Dienst oder kostenlos</li>
+    <li>Lizenz- und Copyright-Hinweise entfernen</li>
+  </ul>
+  <p class="hilfe">Name und Logos von PauschPilot sind von der Lizenz nicht erfasst (siehe <a href="#name-und-logo">Hinweis zu Name und Logo</a>).
+    Rechtlich verbindlich ist allein der englische Lizenztext; die Zusammenfassung dient nur der Orientierung.
+    Wer PauschPilot anders nutzen möchte, kann sich gern über die Kontaktdaten im <a href="#impressum">Impressum</a> melden.</p>
+  <details class="lizenz"><summary>Lizenztext anzeigen <span class="leise">englisch</span></summary><pre class="lizenztext">{{ eigene.text }}</pre></details>
+</section>
+{% endif %}
+
+<section class="abschnitt" id="fremdsoftware">
+  <h2>Verwendete Open-Source-Software</h2>
+  <p class="hilfe">PauschPilot baut auf den folgenden Komponenten auf. Sie werden beim Start des Containers aus dem Python Package Index installiert.
+    Ihre Lizenzen erlauben Nutzung und Weitergabe unter der Bedingung, dass Urheberrechtsvermerke und Lizenztexte genannt werden – das geschieht hier vollständig.
+    Angezeigt wird die tatsächlich installierte Version.</p>
+  <div class="tabellenrahmen">
+  <table class="liste">
+    <thead><tr><th>Komponente</th><th>Version</th><th>Lizenz</th><th>Urheber</th><th>Wofür</th></tr></thead>
+    <tbody>
+    {% for k in komponenten %}
+      <tr><td><a href="{{ k.url }}" rel="noopener noreferrer" target="_blank">{{ k.paket }}</a></td><td>{{ k.version or '–' }}</td>
+        <td><code>{{ k.lizenz }}</code></td><td>{{ k.rechte }}</td><td>{{ k.zweck }}</td></tr>
+    {% endfor %}
+      <tr><td><a href="https://www.python.org/" rel="noopener noreferrer" target="_blank">Python</a></td><td>{{ umgebung.python }}</td>
+        <td><code>PSF-2.0</code></td><td>Python Software Foundation</td><td>Laufzeitumgebung</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Lizenztexte</h3>
+  <div class="lizenzliste">
+  {% for k in komponenten %}
+    {% for t in k.texte %}
+    <details class="lizenz"><summary>{{ t.titel }}{% if loop.first %} <span class="leise">{{ k.lizenz }}</span>{% endif %}</summary><pre class="lizenztext">{{ t.text }}</pre></details>
+    {% endfor %}
+  {% endfor %}
+  {% if umgebung.python_text %}
+    <details class="lizenz"><summary>Lizenz Python <span class="leise">PSF-2.0</span></summary><pre class="lizenztext">{{ umgebung.python_text }}</pre></details>
+  {% endif %}
+  </div>
+  <p class="hilfe">Die Container-Abbilder <code>python:3.12-slim</code> (Debian) und <code>alpine/git</code> bringen weitere Software mit eigenen Lizenzen mit,
+    unter anderem der GPL. Sie werden von Docker Hub geladen und sind nicht Bestandteil von PauschPilot.</p>
+</section>
+
+<section class="abschnitt karte" id="quellen">
+  <h2>Datenquellen</h2>
+  <p>Inlandspauschalen: § 9 Abs. 4a EStG. Auslandspauschalen ab 2026: BMF-Schreiben vom 5. Dezember 2025 zu den Pauschbeträgen für
+    Verpflegungsmehraufwendungen und Übernachtungskosten bei Auslandsdienstreisen. Gesetze und amtliche Schreiben sind als amtliche Werke
+    nach § 5 Urheberrechtsgesetz frei verwendbar.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,431 @@
+{% extends "base.html" %}
+{% block titel %}Hilfe{% endblock %}
+{% from "_ampel.html" import ampel with context %}
+{% set rolle = 'unternehmer' if ist_unternehmer else ('assistenz' if ist_assistenz else 'nutzer') %}
+{% block inhalt %}
+<div class="leiste">
+  <h1>Hilfe</h1>
+</div>
+
+<div class="hilfe-raster">
+  <aside class="hilfe-navi">
+    <label class="feld hilfe-suche">In der Hilfe suchen
+      <input type="search" id="hilfe-suche" placeholder="z. B. Frühstück, Storno, DATEV" autocomplete="off"></label>
+    <p class="hilfe-treffer" id="hilfe-treffer" aria-live="polite"></p>
+    <nav aria-label="Inhalt der Hilfe">
+      <ol class="hilfe-inhalt" id="hilfe-inhalt">
+        <li><a href="#start">So geht es los</a></li>
+        <li><a href="#reise">Reise erfassen</a></li>
+        <li><a href="#status">Status und Ampel</a></li>
+        {% if ist_pruefer %}<li><a href="#freigabe">Freigabe</a></li>{% endif %}
+        <li><a href="#abrechnung">Abrechnung und Erstattung</a></li>
+        <li><a href="#statistik">Statistik</a></li>
+        <li><a href="#konto">Profil und Passwort</a></li>
+        <li><a href="#rollen">Rollen{% if ist_unternehmer %} und Benutzer{% endif %}</a></li>
+        {% if ist_unternehmer %}
+        <li><a href="#einstellungen">Systemeinstellungen</a></li>
+        <li><a href="#pauschalen">Pauschalen</a></li>
+        <li><a href="#sicherung">Sicherung und Protokoll</a></li>
+        {% endif %}
+        <li><a href="#regeln">Welche Regeln gelten</a></li>
+        <li><a href="#fragen">Häufige Fragen</a></li>
+      </ol>
+    </nav>
+  </aside>
+
+  <div class="hilfe-text" id="hilfe-text">
+    <p class="einleitung">PauschPilot rechnet die Verpflegungspauschalen deiner Dienstreisen aus und macht daraus eine Abrechnung
+      für den Steuerberater. Diese Hilfe zeigt, was du als <span class="rolle rolle-{{ rolle }}">{{ nutzer.rolle }}</span> tun kannst.
+      Steuerliche Einzelfälle klärt sie nicht – dafür ist dein Steuerberater da.</p>
+    <p class="hilfe-leer" id="hilfe-leer" hidden>Dazu steht nichts in der Hilfe. Versuch ein anderes Wort oder schau unter „Häufige Fragen“.</p>
+
+    {# ------------------------------------------------------------ Start #}
+    <section class="hilfe-abschnitt" id="start">
+      <h2>So geht es los</h2>
+      {% if ist_unternehmer %}
+      <h3>Einmal einrichten</h3>
+      <ol class="hilfe-schritte">
+        <li>Im Konto-Menü oben rechts unter <strong>Profil und Passwort</strong> deinen Namen und deinen Steuersatz eintragen.
+          Der Name steht auf deinen Abrechnungen, der Steuersatz dient nur der Statistik.</li>
+        <li>Unter <strong>Systemeinstellungen</strong> Firma, Logos, Abrechnungsart, Konten und die DATEV-Nummern eintragen
+          (siehe <a href="#einstellungen">Systemeinstellungen</a>).</li>
+        <li>Unter <strong>Benutzer</strong> für jeden Mitarbeiter einen Zugang anlegen. Wer dir die Freigaben abnehmen soll,
+          bekommt die Rolle <strong>Assistenz</strong>.</li>
+      </ol>
+      <h3>Jeden Monat</h3>
+      <ol class="hilfe-schritte" start="4">
+        <li>Unter <strong>Freigabe</strong> die festgeschriebenen Reisen der Mitarbeiter prüfen und freigeben (oder das der Assistenz überlassen).</li>
+        <li>Unter <strong>Abrechnung</strong> Person und Monat wählen, die PDF-Vorschau ansehen und <strong>Abrechnung erstellen</strong>.</li>
+        <li>„beides als ZIP“ herunterladen und dem Steuerberater geben; das PDF unterschreiben und ablegen.</li>
+        <li>Nach der Überweisung die Erstattung vermerken.</li>
+      </ol>
+      {% else %}
+      <ol class="hilfe-schritte">
+        <li>Im Konto-Menü oben rechts unter <strong>Profil und Passwort</strong> prüfen, ob dein Name stimmt – er steht auf deinen Abrechnungen.</li>
+        <li>Nach jeder Dienstreise unter <strong>Reisen</strong> auf <strong>Neue Reise erfassen</strong> klicken: Beginn, Ende, Ziel und
+          Anlass eintragen, gestellte Mahlzeiten anhaken.</li>
+        <li>Stimmt alles, die Reise <strong>festschreiben</strong>. Damit reichst du sie zur Freigabe ein; ändern lässt sie sich danach nicht mehr.</li>
+        <li>Nach der Freigabe erstattet dir die Firma den Betrag. Die Ampel an jeder Reise zeigt dir den Stand.</li>
+      </ol>
+      {% if ist_assistenz %}
+      <p>Als Assistenz arbeitest du außerdem regelmäßig die Seite <strong>Freigabe</strong> ab (siehe <a href="#freigabe">Freigabe</a>).</p>
+      {% endif %}
+      {% endif %}
+    </section>
+
+    {# ------------------------------------------------------------ Reise #}
+    <section class="hilfe-abschnitt" id="reise">
+      <h2>Reise erfassen</h2>
+      <p>Unter <strong>Reisen</strong> öffnet „Neue Reise erfassen“ das Formular. Der Kasten <strong>Ergebnis</strong> rechts rechnet bei jeder
+        Eingabe sofort mit. Gespeichert ist die Reise erst nach einem Klick auf „Reise speichern“.</p>
+
+      <h3>Wann warst du unterwegs?</h3>
+      <p>Beginn und Ende zählen ab dem Verlassen der Wohnung bzw. des Büros bis zur Rückkehr – nicht ab dem ersten Termin.
+        Davon hängt ab, ob es eine Pauschale gibt.</p>
+      <p><strong>Ohne Übernachtung</strong> brauchst du nur bei Reisen über genau zwei Kalendertage, auf denen du nicht übernachtet hast,
+        z. B. Abfahrt am Abend und Rückkehr nach Mitternacht. Dann zählt PauschPilot die Stunden beider Tage zusammen.</p>
+
+      <h3>Wohin und warum?</h3>
+      <ul class="liste-punkte">
+        <li><strong>Reiseziel</strong> und <strong>Anlass</strong> sind Pflicht – beides steht auf dem Beleg für das Finanzamt.</li>
+        <li><strong>Land:</strong> Für das Inland bleibt „Deutschland“ stehen. Im Ausland das Land wählen; einige Großstädte wie Paris oder
+          London haben eigene Sätze.</li>
+        <li><strong>Kunde / Projekt</strong> und <strong>Notiz</strong> sind freiwillig. Frühere Ziele, Anlässe und Kunden schlägt das Feld beim Tippen vor.</li>
+      </ul>
+
+      <h3>Tage und Mahlzeiten</h3>
+      <p>Jeder Kalendertag der Reise bekommt eine Zeile: Art des Tages (An- oder Abreisetag, voller Tag, eintägig), abwesende Stunden, Land,
+        Pauschale, Kürzung und Betrag.</p>
+      <ul class="liste-punkte">
+        <li>Hak <strong>Frühstück</strong>, <strong>Mittag</strong> oder <strong>Abend</strong> an, wenn dir die Mahlzeit gestellt wurde – das Frühstück im Hotelpreis
+          oder ein Essen, das Firma oder Kunde bezahlt haben. Die Pauschale wird dann automatisch gekürzt.</li>
+        <li><strong>Frühstück im Hotelpreis enthalten</strong> setzt den Frühstückshaken an jedem Morgen nach einer Hotelnacht auf einmal.
+          Einzelne Tage kannst du danach wieder abhaken.</li>
+        <li><strong>Mehrere Länder: Land je Tag wählen</strong> blendet in der Tabelle eine Länderauswahl je Tag ein – für Rundreisen durch mehrere Länder.</li>
+        {% if ist_unternehmer %}
+        <li>Die Spalte <strong>Nacht</strong> erscheint bei Reisen von Mitarbeitern (und bei dir, wenn du als angestellter Geschäftsführer abrechnest).
+          Dort hakst du Nächte ohne Hotelrechnung an, z. B. bei Bekannten; jede bekommt die Übernachtungspauschale des Landes.</li>
+        {% else %}
+        <li>In der Spalte <strong>Nacht</strong> hakst du Nächte ohne Hotelrechnung an, z. B. bei Bekannten. Jede bekommt die Übernachtungspauschale
+          des Landes{% if satz %} (Inland {{ satz.nacht|euro }}){% endif %}. Nächte im Hotel mit Rechnung nicht anhaken – die Rechnung reichst du wie gewohnt ein.</li>
+        {% endif %}
+      </ul>
+
+      <h3>Fahrtkosten</h3>
+      <p>Bist du mit dem eigenen Pkw gefahren, trag die gefahrenen <strong>Kilometer</strong> ein; PauschPilot rechnet {{ km|euro }} je Kilometer.
+        Bahn-, Flug- und Hotelrechnungen gehören nicht hierher, sie laufen mit Beleg über die Buchhaltung.</p>
+
+      <h3>Speichern</h3>
+      <ul class="liste-punkte">
+        <li><strong>Reise speichern</strong> legt die Reise als Entwurf an. Entwürfe kannst du jederzeit ändern oder löschen.</li>
+        {% if not ist_unternehmer %}
+        <li><strong>Speichern und festschreiben</strong> speichert und reicht die Reise gleich zur Freigabe ein.</li>
+        {% endif %}
+        <li><strong>Speichern und nächste erfassen</strong> öffnet danach sofort ein leeres Formular.</li>
+        <li><strong>Als Vorlage für neue Reise nutzen</strong> (unten im Ergebnis-Kasten einer gespeicherten Reise) übernimmt Ziel, Land, Anlass,
+          Kunde und Kilometer mit dem heutigen Datum – praktisch für Strecken, die du öfter fährst.</li>
+      </ul>
+      <p>Gelbe Hinweise unter den Knöpfen weisen auf Auffälligkeiten hin, etwa die Dreimonatsfrist oder fehlende Pauschalen für ein Jahr.
+        Speichern kannst du trotzdem.</p>
+      {% if ist_unternehmer %}
+      <p><strong>Für andere erfassen:</strong> Als Unternehmer wählst du oben im Formular unter „Wer ist gereist?“ die Person.
+        Über die Auswahl neben der Jahreszahl in der Reiseliste siehst du die Reisen einzelner Mitarbeiter oder aller; die Auswahl bleibt beim
+        Wechsel zwischen den Seiten erhalten.</p>
+      {% endif %}
+    </section>
+
+    {# ------------------------------------------------------------ Status #}
+    <section class="hilfe-abschnitt" id="status">
+      <h2>Status und Ampel</h2>
+      <p>Jede Reise durchläuft feste Schritte. Die kleine Ampel zeigt den Stand – in der Reiseliste, auf der Reise selbst und unter „Abrechnung“.</p>
+      <div class="ampel-ablauf" aria-label="Ablauf einer Reise">
+        {{ ampel('entwurf') }}<span class="pfeil-rechts" aria-hidden="true">→</span>
+        {{ ampel('festgeschrieben') }}<span class="pfeil-rechts" aria-hidden="true">→</span>
+        {{ ampel('freigegeben') }}<span class="pfeil-rechts" aria-hidden="true">→</span>
+        {{ ampel('freigegeben', '2026-01-01') }}
+      </div>
+      <div class="tabellenrahmen">
+      <table class="liste hilfe-tabelle">
+        <thead><tr><th>Status</th><th>Bedeutung</th><th>Was dann geht</th></tr></thead>
+        <tbody>
+          <tr><td>{{ ampel('entwurf') }}</td><td>gespeichert, noch nicht eingereicht</td><td>ändern, löschen, festschreiben</td></tr>
+          <tr><td>{{ ampel('festgeschrieben') }}</td><td>eingereicht, wartet auf Freigabe</td>
+            <td>nicht mehr änderbar; die reisende Person kann stornieren oder eine Kopie erstellen, Führungskraft oder Assistenz geben frei oder stornieren</td></tr>
+          <tr><td>{{ ampel('freigegeben') }}</td><td>geprüft, zur Erstattung freigegeben</td><td>kommt in die nächste Abrechnung; die Erstattung wird vermerkt</td></tr>
+          <tr><td>{{ ampel('freigegeben', '2026-01-01') }}</td><td>vom Firmenkonto erstattet</td><td>fertig</td></tr>
+          <tr><td>{{ ampel('storniert') }}</td><td>ungültig gemacht</td><td>bleibt im Verlauf sichtbar, zählt aber nirgends mehr</td></tr>
+        </tbody>
+      </table>
+      </div>
+      {% if ist_unternehmer %}
+      <p>Deine eigenen Reisen als Unternehmer brauchen keine Freigabe: Sie kommen direkt in die Abrechnung und werden dabei festgeschrieben und freigegeben.</p>
+      {% endif %}
+
+      <h3>Fehler in einer festgeschriebenen Reise</h3>
+      <p>Festgeschriebene Reisen lassen sich nicht mehr ändern. Storniere die Reise („Stornieren …“, gern mit Grund) und klick auf
+        <strong>Kopie erstellen</strong>: Das legt eine neue Reise mit allen Angaben an – Tage, Mahlzeiten und Nächte eingeschlossen. Korrigieren,
+        speichern, festschreiben. Original und Kopie verweisen im Verlauf aufeinander.</p>
+      <p>Nach der Freigabe kann nur noch {{ 'die Führungskraft oder die Assistenz' if not ist_unternehmer else 'ein Unternehmer oder die Assistenz' }} stornieren.
+        Eine Reise, die schon in einer Abrechnung steckt oder als erstattet vermerkt ist, lässt sich erst stornieren, wenn die Abrechnung storniert
+        bzw. der Vermerk zurückgenommen ist.</p>
+
+      <h3>Löschen</h3>
+      <p>Löschen geht nur bei Entwürfen, die noch nie festgeschrieben waren. Alles andere bleibt dauerhaft erhalten, weil der ursprüngliche
+        Inhalt für das Finanzamt nachvollziehbar bleiben muss (GoBD). Jeder Schritt steht im <strong>Verlauf</strong> unten auf der Reise-Seite – mit Datum und Namen.</p>
+    </section>
+
+    {# ------------------------------------------------------------ Freigabe #}
+    {% if ist_pruefer %}
+    <section class="hilfe-abschnitt" id="freigabe">
+      <h2>Freigabe</h2>
+      <p>Die Seite <strong>Freigabe</strong> im Hauptmenü sammelt alle festgeschriebenen Reisen der Mitarbeiter, nach Person sortiert.
+        Die Zahl neben dem Menüpunkt zeigt, wie viele warten.</p>
+      <ul class="liste-punkte">
+        <li>Ein Klick auf die Reisenummer öffnet die Reise mit allen Tagen und Mahlzeiten zum Prüfen.</li>
+        <li><strong>Freigeben</strong> gibt die Reise zur Erstattung frei.</li>
+        <li><strong>Stornieren …</strong> macht sie ungültig. Den Grund, den du einträgst, sieht die reisende Person; sie kann dann eine korrigierte Kopie festschreiben.</li>
+        <li><strong>Alle freigeben</strong> erscheint, wenn eine Person mehrere Reisen eingereicht hat.</li>
+        <li><strong>Zuletzt entschieden</strong> listet die letzten Freigaben und Stornos mit Datum und Namen. Eine versehentliche Freigabe
+          stornierst du auf der Reise-Seite, solange sie in keiner Abrechnung steckt und nicht erstattet ist.</li>
+      </ul>
+      {% if ist_assistenz %}
+      <p>Als Assistenz entscheidest du im Auftrag der Geschäftsführung; im Verlauf steht „freigegeben von {{ nutzer.name }} (Assistenz)“.
+        Deine eigenen Reisen gibt ein Unternehmer frei. Entwürfe anderer und die Reisen der Unternehmer siehst du nicht. Abrechnungen,
+        DATEV-Dateien und Erstattungen bleiben beim Unternehmer.</p>
+      {% else %}
+      <p>Dieselben Knöpfe findest du unter <strong>Abrechnung</strong> bei der gewählten Person im Abschnitt „Zur Freigabe“, und der Monatskopf
+        in der Reiseliste zeigt „n zur Freigabe“. Willst du die Freigaben abgeben, gib einer vertrauten Person die Rolle <strong>Assistenz</strong>.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {# ------------------------------------------------------------ Abrechnung #}
+    <section class="hilfe-abschnitt" id="abrechnung">
+      <h2>Abrechnung und Erstattung</h2>
+      {% if ist_unternehmer %}
+      <p>Eine Abrechnung gilt für <strong>eine Person</strong> und einen Zeitraum. Sie besteht aus einem PDF (Eigenbeleg mit Einzelnachweis je Tag
+        zum Unterschreiben) und einem DATEV-Buchungsstapel, den dein Steuerberater direkt einlesen kann.</p>
+      <ol class="hilfe-schritte">
+        <li>Unter <strong>Abrechnung</strong> oben die Person und den Monat wählen. Eine Reise gehört in den Monat, in dem die Rückkehr war;
+          über „Eigenen Zeitraum wählen“ geht auch ein anderer Zeitraum.</li>
+        <li>Wartet noch etwas auf Freigabe, steht es oben unter „Zur Freigabe“. In die Abrechnung kommen bei Mitarbeitern nur freigegebene Reisen.</li>
+        <li>Darunter siehst du die Reisen und die Buchungen für DATEV. Gelbe Hinweise nennen, was noch fehlt, z. B. die Berater- und Mandantennummer.</li>
+        <li><strong>PDF-Vorschau ansehen</strong>, dann <strong>Abrechnung erstellen</strong>. Sie bekommt eine Nummer wie RKA-{{ jahr }}-001.</li>
+        <li>Unter „Bisherige Abrechnungen“ <strong>beides als ZIP</strong> herunterladen und in DATEV Unternehmen online hochladen oder der Kanzlei mailen.
+          Das PDF unterschreiben (bei Mitarbeitern unterschreiben beide) und zu den Belegen nehmen.</li>
+      </ol>
+      <h3>Erstattung vermerken</h3>
+      <p>Hast du das Geld überwiesen, setz den Haken in der Spalte <strong>Erstattet</strong> – je Abrechnung (vermerkt alle ihre Reisen) oder je Reise.
+        Sind nur einige Reisen erstattet, steht dort „teilweise“. Oben auf der Seite steht, wie viel für die gewählte Person noch offen ist.
+        Mitarbeiter sehen den Stand an ihrer Ampel.</p>
+      <h3>Abrechnung stornieren</h3>
+      <p>Ist eine Abrechnung falsch, storniere sie. Sie bleibt mit dem Vermerk „storniert“ erhalten, ihr PDF bekommt ein STORNIERT-Wasserzeichen,
+        und es entsteht eine <strong>DATEV-Storno-Datei</strong>, die die Buchungen beim Steuerberater wieder aufhebt. Reisen von Mitarbeitern bleiben
+        freigegeben (fehlerhafte stornierst du einzeln), deine eigenen werden wieder Entwürfe.</p>
+      {% else %}
+      <p>Unter <strong>Abrechnung</strong> siehst du deine Reisen eines Monats mit Ampel. Eine Reise gehört in den Monat, in dem du zurückgekommen bist;
+        über „Eigenen Zeitraum wählen“ geht auch ein anderer Zeitraum.</p>
+      <ul class="liste-punkte">
+        <li><strong>Entwürfe festschreiben</strong> reicht alle Entwürfe des Zeitraums auf einmal zur Freigabe ein.</li>
+        <li><strong>PDF-Vorschau ansehen</strong> zeigt, wie die Abrechnung aussehen wird.</li>
+        <li>Oben steht, wie viel dir noch nicht erstattet wurde.</li>
+        <li>Die eigentliche Abrechnung für den Steuerberater erstellt dein Arbeitgeber. Danach findest du sie unter „Bisherige Abrechnungen“ als PDF;
+          eine stornierte trägt ein STORNIERT-Wasserzeichen.</li>
+      </ul>
+      {% endif %}
+    </section>
+
+    {# ------------------------------------------------------------ Statistik #}
+    <section class="hilfe-abschnitt" id="statistik">
+      <h2>Statistik</h2>
+      <p>Je Jahr: Pauschalen je Monat, Reisetage nach Art, die häufigsten Reiseziele und Länder.
+        {% if ist_unternehmer %}Als Unternehmer siehst du zusätzlich, wie viel Steuern dir die Pauschalen sparen – eine Schätzung mit dem Steuersatz
+        aus deinem Profil. Der Reiter <strong>Mitarbeiter</strong> fasst die Reisen aller Mitarbeiter zusammen, mit offenen Erstattungen und einer
+        Übersicht je Person.{% else %}Du siehst nur deine eigenen Reisen.{% endif %}</p>
+    </section>
+
+    {# ------------------------------------------------------------ Konto #}
+    <section class="hilfe-abschnitt" id="konto">
+      <h2>Profil und Passwort</h2>
+      <p>Das Konto-Menü öffnet sich mit dem Kreis mit deinen Initialen oben rechts.</p>
+      <ul class="liste-punkte">
+        <li><strong>Name:</strong> steht als reisende Person auf jeder Abrechnung.</li>
+        {% if ist_unternehmer %}<li><strong>Steuersatz:</strong> dein Grenzsteuersatz für die Schätzung der Steuerersparnis in der Statistik (Standard 40 %).</li>{% endif %}
+        <li><strong>Passwort ändern:</strong> mindestens 8 Zeichen. Danach musst du dich auf anderen Geräten neu anmelden.</li>
+        <li><strong>Passwort vergessen:</strong> {% if ist_unternehmer %}Einem Mitarbeiter gibst du unter „Benutzer“ → Bearbeiten ein neues Startpasswort.
+          Hast du selbst als einziger Unternehmer dein Passwort vergessen, hilft der Eintrag <code>RK_PASSWORT_ZURUECKSETZEN</code> in der
+          <code>docker-compose.yml</code> (siehe README, Abschnitt Passwort).{% else %}Ein Unternehmer gibt dir unter „Benutzer“ ein neues Startpasswort.
+          Bei der nächsten Anmeldung legst du ein eigenes fest.{% endif %}</li>
+      </ul>
+    </section>
+
+    {# ------------------------------------------------------------ Rollen #}
+    <section class="hilfe-abschnitt" id="rollen">
+      <h2>Rollen{% if ist_unternehmer %} und Benutzer{% endif %}</h2>
+      <div class="tabellenrahmen">
+      <table class="liste hilfe-tabelle">
+        <thead><tr><th>Rolle</th><th>Darf</th></tr></thead>
+        <tbody>
+          <tr><td><span class="rolle rolle-nutzer">Nutzer</span></td><td>eigene Reisen erfassen, festschreiben, stornieren und kopieren; eigene Abrechnungen (PDF) und Statistik</td></tr>
+          <tr><td><span class="rolle rolle-assistenz">Assistenz</span></td><td>alles wie Nutzer, dazu die Reisen der anderen Mitarbeiter freigeben oder stornieren – nie die eigenen</td></tr>
+          <tr><td><span class="rolle rolle-unternehmer">Unternehmer</span></td><td>alles: Reisen aller Personen, Freigabe, Abrechnungen mit DATEV, Erstattung, Benutzer, Einstellungen, Pauschalen, Sicherung</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>Nutzer und Assistenz gelten steuerlich als Mitarbeiter: Ihre Pauschalen werden steuerfrei erstattet und auf die Mitarbeiterkonten gebucht.</p>
+      {% if ist_unternehmer %}
+      <h3>Benutzer verwalten</h3>
+      <ul class="liste-punkte">
+        <li>Unter <strong>Benutzer</strong> legst du Zugänge an: Name, Benutzername, Rolle und ein Startpasswort („Passwort vorschlagen“ hilft).
+          Das Startpasswort gibst du persönlich weiter; bei der ersten Anmeldung muss die Person ein eigenes festlegen. Selbst registrieren kann sich niemand.</li>
+        <li>Wer das Unternehmen verlässt, wird <strong>deaktiviert</strong> (Haken „Zugang aktiv“ entfernen). Die Reisen bleiben erhalten.
+          Löschen geht nur bei Benutzern ohne Reisen.</li>
+        <li>Es bleibt immer mindestens ein aktiver Unternehmer. Deine eigene Rolle kannst du nicht ändern.</li>
+      </ul>
+      {% endif %}
+    </section>
+
+    {% if ist_unternehmer %}
+    {# ------------------------------------------------------------ Einstellungen #}
+    <section class="hilfe-abschnitt" id="einstellungen">
+      <h2>Systemeinstellungen</h2>
+      <dl class="hilfe-begriffe">
+        <div><dt>Firma und Logo</dt><dd>Name und Anschrift erscheinen auf dem PDF. Das Logo lädst du zweimal hoch: eine helle Fassung für die dunkle
+          Kopfzeile und eine normale für das PDF.</dd></div>
+        <div><dt>Wie rechnen Unternehmer ab?</dt><dd><em>Unternehmer bzw. Gesellschafter</em>: Die Pauschalen sind Betriebsausgaben.
+          <em>Angestellter Geschäftsführer</em>: Die GmbH erstattet sie steuerfrei, dann sind auch Übernachtungspauschalen möglich.
+          Mitarbeiter rechnen immer als Arbeitnehmer ab.</dd></div>
+        <div><dt>Konten</dt><dd>Kontenrahmen (SKR 03 oder 04) wählen und „Standardkonten eintragen“ klicken – getrennt für die Reisen der Unternehmer
+          und der Mitarbeiter. Das Gegenkonto stimmst du einmal mit dem Steuerberater ab.</dd></div>
+        <div><dt>DATEV</dt><dd>Berater- und Mandantennummer bekommst du vom Steuerberater; ohne sie lässt sich die Datei nicht einlesen.
+          Sachkontenlänge, Beginn des Wirtschaftsjahres und Diktatkürzel stehen meist schon richtig.</dd></div>
+        <div><dt>Buchungen</dt><dd>Eine Buchung je Reise oder eine Sammelbuchung je Monat – frag deinen Steuerberater, was ihm lieber ist.</dd></div>
+        <div><dt>Fahrtkosten</dt><dd>Kilometersatz für den eigenen Pkw, derzeit {{ km|euro }}.</dd></div>
+        <div><dt>Farben</dt><dd>Eine Vorlage oder eigene Firmenfarben für Kopfzeile, Akzent und Zweitfarbe. Farben, mit denen Schrift schlecht lesbar
+          wäre, lehnt PauschPilot ab und schlägt eine passende Variante vor.</dd></div>
+      </dl>
+    </section>
+
+    {# ------------------------------------------------------------ Pauschalen #}
+    <section class="hilfe-abschnitt" id="pauschalen">
+      <h2>Pauschalen</h2>
+      <p>Unter <strong>Pauschalen</strong> stehen die Sätze je Jahr: Inland und {{ auslaender }} Länder und Städte im Ausland, je mit 24-Stunden-Satz,
+        Satz für An- und Abreisetag und Übernachtungspauschale.</p>
+      <p>Das Bundesfinanzministerium veröffentlicht die neuen Auslandssätze meist im Dezember. Leg dann mit <strong>Neues Jahr als Kopie</strong> das
+        neue Jahr an und pass die geänderten Werte an – oder importiere eine CSV-Datei (Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis).
+        Fehlt ein Jahr, rechnet PauschPilot mit dem Vorjahr und zeigt bei jeder Reise einen Hinweis.</p>
+    </section>
+
+    {# ------------------------------------------------------------ Sicherung #}
+    <section class="hilfe-abschnitt" id="sicherung">
+      <h2>Sicherung und Protokoll</h2>
+      <ul class="liste-punkte">
+        <li><strong>Sicherung herunterladen</strong> liefert alle Daten als ZIP: Datenbank mit Benutzern, Reisen und Einstellungen sowie alle PDFs, DATEV-Dateien und Logos.</li>
+        <li><strong>Sicherung wiederherstellen</strong> ersetzt alle aktuellen Daten durch den Stand der ZIP-Datei. Den bisherigen Stand legt PauschPilot vorher automatisch als ZIP im Datenordner ab.</li>
+        <li>Das <strong>Änderungsprotokoll</strong> zeigt jede Änderung mit Zeitpunkt und Benutzer – vom Anlegen einer Reise bis zur Freigabe.</li>
+        <li>Zusätzlich den Datenordner von PauschPilot auf dem Server in die regelmäßige Datensicherung aufnehmen.</li>
+      </ul>
+    </section>
+    {% endif %}
+
+    {# ------------------------------------------------------------ Regeln #}
+    <section class="hilfe-abschnitt" id="regeln">
+      <h2>Welche Regeln gelten</h2>
+      <ul class="liste-punkte">
+        {% if satz %}
+        <li><strong>Inland {{ jahr }}:</strong> {{ satz.teil|euro }} bei mehr als 8 Stunden Abwesenheit an einem Tag sowie für An- und Abreisetag
+          einer Reise mit Übernachtung; {{ satz.voll|euro }} für jeden vollen Tag (24 Stunden).</li>
+        {% endif %}
+        <li><strong>Ausland:</strong> Länder- und Städtesätze aus dem BMF-Schreiben des jeweiligen Jahres. Für ein Land, das nicht in der Tabelle steht,
+          gilt der Satz für Luxemburg.</li>
+        <li><strong>Gestellte Mahlzeiten</strong> kürzen die Pauschale: Frühstück um 20 %, Mittag- und Abendessen um je 40 % des 24-Stunden-Satzes
+          {%- if satz %} (Inland {{ kuerzung_f|euro }} bzw. {{ kuerzung_ma|euro }}){% endif %}. Unter 0 € geht es nie.</li>
+        <li><strong>Mehrere Länder an einem Tag:</strong> Es zählt das Land, das du vor 24 Uhr zuletzt erreicht hast; am Rückreisetag der letzte Tätigkeitsort im Ausland.</li>
+        <li><strong>Zwei Reisen am selben Tag:</strong> Die Zeiten werden zusammengerechnet, es gibt die Pauschale nur einmal – den höheren Betrag. Rechts im Ergebnis steht dann, mit welcher Reise der Tag verrechnet wurde.</li>
+        <li><strong>Übernachtungspauschale</strong> (Nacht ohne Hotelrechnung) nur bei Erstattung an Arbeitnehmer{% if satz %}, Inland {{ satz.nacht|euro }}{% endif %}.</li>
+        <li><strong>Eigener Pkw:</strong> {{ km|euro }} je gefahrenem Kilometer.</li>
+        <li><strong>Dreimonatsfrist:</strong> Bist du länger als drei Monate regelmäßig am selben Ort tätig, gibt es danach keine Pauschale mehr.
+          PauschPilot weist darauf hin, kürzt aber nicht selbst – das klärst du mit dem Steuerberater.</li>
+      </ul>
+    </section>
+
+    {# ------------------------------------------------------------ Fragen #}
+    <section class="hilfe-abschnitt" id="fragen">
+      <h2>Häufige Fragen</h2>
+      <div class="hilfe-fragen">
+        <details class="frage"><summary>Ich habe mich in einer festgeschriebenen Reise vertan. Was nun?</summary>
+          <p>Reise stornieren (mit Grund) und „Kopie erstellen“. Die Kopie übernimmt alle Angaben; du korrigierst sie und schreibst sie neu fest.</p></details>
+        <details class="frage"><summary>Warum kann ich eine Reise nicht löschen?</summary>
+          <p>Gelöscht werden können nur Entwürfe, die noch nie festgeschrieben waren. Alles andere muss nachvollziehbar bleiben und wird storniert.</p></details>
+        <details class="frage"><summary>Warum gibt es am An- und Abreisetag weniger?</summary>
+          <p>Das Gesetz sieht für diese Tage den kleineren Satz vor{% if satz %} ({{ satz.teil|euro }} im Inland){% endif %}, egal wie lange du unterwegs warst.
+            Den vollen Satz gibt es nur für Tage, an denen du 24 Stunden abwesend warst.</p></details>
+        <details class="frage"><summary>Ich war nur 7 Stunden unterwegs und bekomme nichts.</summary>
+          <p>Bei eintägigen Reisen gibt es die Pauschale erst ab mehr als 8 Stunden Abwesenheit. Prüf, ob Beginn und Ende ab Wohnung bzw. Büro eingetragen sind.</p></details>
+        <details class="frage"><summary>Das Frühstück war im Hotelpreis enthalten.</summary>
+          <p>Haken „Frühstück im Hotelpreis enthalten“ setzen. Dann wird das Frühstück an jedem Morgen nach einer Hotelnacht abgezogen.</p></details>
+        <details class="frage"><summary>Der Kunde hat mich zum Essen eingeladen.</summary>
+          <p>Hak an diesem Tag Mittag bzw. Abend an. Auch ein vom Kunden bezahltes Essen kürzt die Pauschale.</p></details>
+        <details class="frage"><summary>Wo trage ich Hotel, Bahn oder Flug ein?</summary>
+          <p>Gar nicht in PauschPilot. Rechnungen mit Beleg laufen wie bisher über die Buchhaltung, damit die Vorsteuer gezogen werden kann.</p></details>
+        {% if not ist_unternehmer %}
+        <details class="frage"><summary>Wann bekomme ich mein Geld?</summary>
+          <p>Nach der Freigabe überweist die Firma den Betrag. Sobald die Erstattung vermerkt ist, zeigt die Ampel „Erstattet“.
+            Unter „Abrechnung“ siehst du oben, wie viel noch offen ist.</p></details>
+        <details class="frage"><summary>Meine Reise wurde storniert. Warum?</summary>
+          <p>Den Grund siehst du auf der Reise-Seite in der Statuskarte und im Verlauf. Korrigiere die Angaben über „Kopie erstellen“ und schreib die Kopie neu fest.</p></details>
+        {% endif %}
+        {% if ist_unternehmer %}
+        <details class="frage"><summary>Der Steuerberater kann die DATEV-Datei nicht einlesen.</summary>
+          <p>Meist fehlen Berater- oder Mandantennummer oder die Sachkontenlänge passt nicht. Unter „Abrechnung“ stehen gelbe Hinweise, was fehlt.
+            Nach der Korrektur die Abrechnung stornieren und neu erstellen.</p></details>
+        <details class="frage"><summary>Im Januar fehlen die neuen Auslandssätze.</summary>
+          <p>Unter „Pauschalen“ das neue Jahr als Kopie anlegen und die Werte aus dem neuen BMF-Schreiben eintragen. Bis dahin rechnet PauschPilot mit dem Vorjahr und weist darauf hin.</p></details>
+        <details class="frage"><summary>Ein Mitarbeiter hat das Unternehmen verlassen.</summary>
+          <p>Unter „Benutzer“ den Zugang deaktivieren. Seine Reisen und Abrechnungen bleiben erhalten und lassen sich weiter abrechnen.</p></details>
+        {% endif %}
+        <details class="frage"><summary>Ich habe einen Fehler gefunden oder wünsche mir eine Funktion.</summary>
+          <p>Schreib an <a href="{{ KONTAKT.mailto }}">{{ KONTAKT.email }}</a> – auch wenn du PauschPilot an dein Unternehmen anpassen lassen möchtest.
+            Die Anleitung und die Pauschalen fürs neue Jahr findest du auf <a href="{{ KONTAKT.website }}" rel="noopener noreferrer" target="_blank">{{ KONTAKT.website_anzeige }}</a>.</p></details>
+        <details class="frage"><summary>Wo finde ich Lizenzen, Haftungsausschluss und Impressum?</summary>
+          <p>Auf der Seite <a href="{{ url_for('rk.ueber') }}">Über PauschPilot</a> – erreichbar über das Konto-Menü und die Fußzeile.</p></details>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block skripte %}
+<script>
+(function () {
+  const feld = document.getElementById("hilfe-suche");
+  const abschnitte = Array.from(document.querySelectorAll(".hilfe-abschnitt"));
+  const links = Array.from(document.querySelectorAll("#hilfe-inhalt a"));
+  const treffer = document.getElementById("hilfe-treffer");
+  const leer = document.getElementById("hilfe-leer");
+  const norm = (t) => t.toLocaleLowerCase("de").normalize("NFC");
+  function filtern() {
+    const begriff = norm(feld.value.trim());
+    let anzahl = 0;
+    abschnitte.forEach(function (a) {
+      let passt = !begriff || norm(a.textContent).includes(begriff);
+      a.querySelectorAll("details.frage").forEach(function (d) {
+        const p = !begriff || norm(d.textContent).includes(begriff);
+        d.hidden = !p;
+        d.open = Boolean(begriff) && p;
+      });
+      a.hidden = !passt;
+      if (passt) anzahl += 1;
+      const link = links.find((l) => l.getAttribute("href") === "#" + a.id);
+      if (link) link.parentElement.hidden = !passt;
+    });
+    leer.hidden = !begriff || anzahl > 0;
+    treffer.textContent = begriff ? (anzahl === 1 ? "1 Abschnitt gefunden" : anzahl + " Abschnitte gefunden") : "";
+  }
+  feld.addEventListener("input", filtern);
+  feld.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { feld.value = ""; filtern(); }
+  });
+})();
+</script>
+{% endblock %}

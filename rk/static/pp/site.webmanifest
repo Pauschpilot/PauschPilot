@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "PauschPilot – Die clevere Abrechnung von Verpflegungspauschalen",
+  "short_name": "PauschPilot",
+  "lang": "de",
+  "description": "Die clevere Abrechnung von Verpflegungspauschalen: Verpflegungsmehraufwand, Pauschalen, PDF und DATEV-Export.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#0B2146",
+  "icons": [
+    {"src": "/static/pp/icons/android-chrome-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/static/pp/icons/android-chrome-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/static/pp/icons/pwa-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable"},
+    {"src": "/static/pp/icons/pwa-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

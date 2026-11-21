@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block titel %}{{ n.name or n.benutzername }}{% endblock %}
+{% block inhalt %}
+<div class="leiste">
+  <h1>{{ n.name or n.benutzername }}</h1>
+  <a class="leise" href="{{ url_for('rk.benutzer') }}">Zurück zu allen Benutzern</a>
+</div>
+
+<form method="post" class="abschnitt karte" autocomplete="off">
+  <dl class="steckbrief">
+    <div><dt>Benutzername</dt><dd><code>{{ n.benutzername }}</code></dd></div>
+    <div><dt>Angelegt</dt><dd>{{ n.erstellt|datum if n.erstellt else '–' }}</dd></div>
+    <div><dt>Letzte Anmeldung</dt><dd>{% if n.letzte_anmeldung %}{{ n.letzte_anmeldung|datum }} {{ n.letzte_anmeldung[11:16] }}{% else %}noch nie{% endif %}</dd></div>
+  </dl>
+  <div class="zeile zwei">
+    <label class="feld">Name <span class="optional">steht als Reisende/r auf der Abrechnung</span>
+      <input type="text" name="name" value="{{ n.name }}" required></label>
+    <label class="feld">Rolle
+      <select name="rolle" {% if selbst %}disabled{% endif %}>
+        <option value="nutzer" {% if n.rolle == 'nutzer' %}selected{% endif %}>Nutzer (Mitarbeiter)</option>
+        <option value="assistenz" {% if n.rolle == 'assistenz' %}selected{% endif %}>Assistenz (Mitarbeiter mit Freigabe)</option>
+        <option value="unternehmer" {% if n.rolle == 'unternehmer' %}selected{% endif %}>Unternehmer</option>
+      </select></label>
+  </div>
+  <label class="haken"><input type="checkbox" name="aktiv" value="1" {% if n.aktiv %}checked{% endif %} {% if selbst %}disabled{% endif %}>
+    Zugang aktiv <span class="optional">deaktivierte Personen können sich nicht mehr anmelden, ihre Reisen bleiben erhalten</span></label>
+  {% if selbst %}<p class="hilfe">Deine eigene Rolle und deinen eigenen Zugang kannst du nicht ändern – so sperrst du dich nicht versehentlich aus.</p>{% endif %}
+
+  {% if not selbst %}
+  <h3>Neues Startpasswort vergeben <span class="optional">nur ausfüllen, wenn das Passwort vergessen wurde</span></h3>
+  <div class="zeile zwei">
+    <label class="feld">Neues Startpasswort <span class="optional">mind. 8 Zeichen</span>
+      <input type="text" name="passwort" minlength="8" autocomplete="new-password" spellcheck="false"></label>
+    <label class="feld">Wiederholen
+      <input type="text" name="passwort2" minlength="8" autocomplete="new-password" spellcheck="false"></label>
+  </div>
+  <p class="hilfe">Die Person wird dann überall abgemeldet und muss bei der nächsten Anmeldung ein eigenes Passwort festlegen.</p>
+  {% endif %}
+  <div class="knoepfe"><button class="knopf knopf-haupt" type="submit">Speichern</button></div>
+</form>
+
+{% if not selbst %}
+<section class="abschnitt karte">
+  <h2>Benutzer löschen</h2>
+  {% if loeschbar %}
+  <p>{{ n.name or n.benutzername }} hat noch keine Reisen erfasst und kann gelöscht werden.</p>
+  <form method="post" action="{{ url_for('rk.benutzer_loeschen', uid=n.id) }}"
+        onsubmit="return confirm('Benutzer {{ n.benutzername }} wirklich löschen?');">
+    <button class="knopf knopf-gefahr" type="submit">Benutzer löschen</button>
+  </form>
+  {% else %}
+  <p class="hilfe">{{ n.name or n.benutzername }} hat {{ anzahl }} Reisen bzw. Abrechnungen. Diese müssen aufbewahrt werden,
+    deshalb lässt sich der Benutzer nicht löschen. Nimm stattdessen den Haken bei „Zugang aktiv“ heraus.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

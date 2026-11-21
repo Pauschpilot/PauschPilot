@@ -1,0 +1,1652 @@
+import hmac
+import io
+import re
+import json
+import shutil
+import sqlite3
+import tempfile
+import time
+import zipfile
+from datetime import date, datetime, timedelta
+from functools import wraps
+from pathlib import Path
+
+from flask import (Blueprint, Response, abort, current_app, flash, g, jsonify, redirect, render_template,
+                   request, send_file, session, url_for)
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from . import datev, farben, lizenzen, marke, pdf, statistik
+from .berechnung import ART_KURZ, ART_TEXT, INLAND
+from .db import (ADMIN, ROLLEN, aktualisieren, datenordner, db_pfad, einstellungen, jetzt, pauschalen_aus_csv,
+                 protokolliere, schliessen, speichere_einstellungen, verbindung, zahl)
+from .dienste import (STATUS, abrechenbar, abrechnungsart, alle_nutzer, alle_reisen, als_arbeitnehmer, anzeigename,
+                      buchungen, ist_mitarbeiter, km_satz_cent, konten_fuer, lade_pauschalen, monatsname,
+                      naechste_abrechnungsnr,
+                      naechste_nr, reisen_im_zeitraum, standardkonten, zeitraum_text)
+from .formate import datum, euro, stunden
+
+bp = Blueprint("rk", __name__)
+
+
+# ---------------------------------------------------------------- Anmeldung und Rechte
+# Jede Person meldet sich mit Benutzername und Passwort an. Selbst registrieren geht nicht:
+# Benutzer legt ein Unternehmer unter „Benutzer“ an. Beim ersten Start gibt es das Konto „admin“
+# mit dem Startpasswort aus RK_PASSWORT (docker-compose.yml); es muss bei der ersten Anmeldung
+# geändert werden.
+OFFEN = {"rk.anmelden", "rk.health", "static"}
+OHNE_PASSWORTWECHSEL = {"rk.profil", "rk.passwort_aendern", "rk.abmelden", "rk.ueber", "rk.hilfe"}
+BENUTZERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,31}$")
+
+
+def startpasswort() -> str:
+    return current_app.config["PASSWORT"] or ADMIN
+
+
+def passwort_stimmt(n, passwort: str) -> bool:
+    if n["passwort_hash"]:
+        return check_password_hash(n["passwort_hash"], passwort)
+    return hmac.compare_digest(passwort.encode(), startpasswort().encode())
+
+
+def ich() -> dict:
+    return g.nutzer
+
+
+def ist_unternehmer() -> bool:
+    return bool(g.get("nutzer")) and g.nutzer["rolle"] == "unternehmer"
+
+
+def ist_assistenz() -> bool:
+    return bool(g.get("nutzer")) and g.nutzer["rolle"] == "assistenz"
+
+
+def ist_pruefer() -> bool:
+    """Wer Reisen von Mitarbeitern freigeben darf: Unternehmer und – im Auftrag – die Assistenz."""
+    return ist_unternehmer() or ist_assistenz()
+
+
+def darf(nutzer_id) -> bool:
+    """Eigene Daten sieht und ändert jede Person, ein Unternehmer zusätzlich die aller anderen."""
+    return ist_unternehmer() or nutzer_id == g.nutzer["id"]
+
+
+def prueft_fuer(z: dict) -> bool:
+    """Die Assistenz sieht Reisen anderer Mitarbeiter erst ab dem Festschreiben (Entwürfe bleiben privat),
+    nie ihre eigenen zur Prüfung und nie die Reisen von Unternehmern."""
+    if not ist_assistenz() or z["nutzer_id"] == g.nutzer["id"]:
+        return False
+    return ist_mitarbeiter(alle_nutzer().get(z["nutzer_id"])) and bool(
+        z["festgeschrieben_am"] or z["status"] != "entwurf" or z["abrechnung_id"])
+
+
+def darf_reise(z: dict) -> bool:
+    return darf(z["nutzer_id"]) or prueft_fuer(z)
+
+
+def nur_unternehmer(f):
+    @wraps(f)
+    def huelle(*args, **kwargs):
+        if not ist_unternehmer():
+            abort(403)
+        return f(*args, **kwargs)
+    return huelle
+
+
+def nur_pruefer(f):
+    @wraps(f)
+    def huelle(*args, **kwargs):
+        if not ist_pruefer():
+            abort(403)
+        return f(*args, **kwargs)
+    return huelle
+
+
+def wer_text(benutzername: str | None) -> str:
+    """Name zu einem Benutzernamen für Verlauf und Freigabeliste, bei der Assistenz mit Rolle."""
+    if not benutzername:
+        return ""
+    n = next((x for x in alle_nutzer().values() if x["benutzername"].lower() == benutzername.lower()), None)
+    if n is None:
+        return benutzername
+    return anzeigename(n) + (" (Assistenz)" if n["rolle"] == "assistenz" else "")
+
+
+def _offene_freigaben() -> list[dict]:
+    """Festgeschriebene Reisen, die die angemeldete Person freigeben darf (für Menü und Freigabe-Seite)."""
+    if not ist_pruefer():
+        return []
+    personen = alle_nutzer()
+    zeilen = [dict(z) for z in verbindung().execute(
+        "SELECT * FROM reisen WHERE status = 'festgeschrieben' AND abrechnung_id IS NULL ORDER BY beginn")]
+    return [z for z in zeilen if ist_mitarbeiter(personen.get(z["nutzer_id"]))
+            and (ist_unternehmer() or z["nutzer_id"] != g.nutzer["id"])]
+
+
+def _nutzer(uid):
+    if uid is None:
+        return None
+    z = verbindung().execute("SELECT * FROM nutzer WHERE id = ?", (uid,)).fetchone()
+    return dict(z) if z else None
+
+
+@bp.before_app_request
+def anmeldung_pruefen():
+    g.nutzer = None
+    if request.endpoint in OFFEN:
+        return None
+    n = _nutzer(session.get("uid"))
+    if n is None or not n["aktiv"] or session.get("pw_v") != n["passwort_version"]:
+        session.clear()
+        if request.endpoint == "rk.api_berechnen":
+            return jsonify({"ok": False, "fehler": ["Bitte neu anmelden."]}), 401
+        return redirect(url_for("rk.anmelden", weiter=request.full_path))
+    g.nutzer = n
+    if n["muss_aendern"] and request.endpoint not in OHNE_PASSWORTWECHSEL:
+        return redirect(url_for("rk.profil") + "#passwort")
+    return None
+
+
+@bp.route("/anmelden", methods=["GET", "POST"])
+def anmelden():
+    if request.method == "POST":
+        con = verbindung()
+        benutzername = request.form.get("benutzername", "").strip()
+        n = con.execute("SELECT * FROM nutzer WHERE benutzername = ?", (benutzername,)).fetchone()
+        if n is not None and n["aktiv"] and passwort_stimmt(n, request.form.get("passwort", "")):
+            session.clear()
+            session.permanent = True
+            session["uid"] = n["id"]
+            session["pw_v"] = n["passwort_version"]
+            con.execute("UPDATE nutzer SET letzte_anmeldung = ? WHERE id = ?", (jetzt(), n["id"]))
+            con.commit()
+            weiter = request.args.get("weiter") or "/"
+            return redirect(weiter if weiter.startswith("/") and not weiter.startswith("//") else "/")
+        time.sleep(1)  # bremst Durchprobieren
+        flash("Benutzername oder Passwort stimmt nicht.", "fehler")
+        return render_template("anmelden.html", benutzername=benutzername)
+    return render_template("anmelden.html", benutzername="")
+
+
+@bp.route("/abmelden")
+def abmelden():
+    session.clear()
+    return redirect(url_for("rk.anmelden"))
+
+
+@bp.route("/passwort", methods=["POST"])
+def passwort_aendern():
+    f = request.form
+    n = ich()
+    ziel = url_for("rk.profil") + "#passwort"
+    if not passwort_stimmt(n, f.get("alt", "")):
+        time.sleep(1)
+        flash("Das aktuelle Passwort stimmt nicht. Das Passwort wurde nicht geändert.", "fehler")
+        return redirect(ziel)
+    neu = f.get("neu", "")
+    if len(neu) < 8:
+        flash("Das neue Passwort muss mindestens 8 Zeichen lang sein.", "fehler")
+        return redirect(ziel)
+    if neu != f.get("neu2", ""):
+        flash("Die beiden neuen Passwörter stimmen nicht überein.", "fehler")
+        return redirect(ziel)
+    if neu == f.get("alt", ""):
+        flash("Das neue Passwort muss sich vom bisherigen unterscheiden.", "fehler")
+        return redirect(ziel)
+    version = n["passwort_version"] + 1
+    con = verbindung()
+    con.execute("UPDATE nutzer SET passwort_hash = ?, passwort_version = ?, muss_aendern = 0 WHERE id = ?",
+                (generate_password_hash(neu), version, n["id"]))
+    protokolliere("Passwort geändert", n["benutzername"])
+    con.commit()
+    session.permanent = True
+    session["pw_v"] = version
+    flash("Passwort geändert. Auf anderen Geräten musst du dich neu anmelden.", "ok")
+    return redirect(ziel)
+
+
+@bp.route("/health")
+def health():
+    return "ok"
+
+
+@bp.app_context_processor
+def marke_kontext():
+    e = einstellungen()
+    pfad = marke.logo_pfad("kopf", e)
+    n = g.get("nutzer")
+    name = anzeigename(n) if n else ""
+    teile = (n.get("name") or "").split() if n else []
+    kuerzel = "".join(t[0] for t in teile[:2]).upper() if teile else name[:2].upper()
+    return {
+        "marke": {"firma": e.get("firma", ""), "logo": pfad is not None, "v": marke.version(pfad)},
+        "nutzer": {"name": name, "kuerzel": kuerzel, "rolle": ROLLEN.get(n["rolle"], "") if n else "",
+                   "unternehmer": bool(n) and n["rolle"] == "unternehmer",
+                   "muss_aendern": bool(n) and bool(n["muss_aendern"])} if n else None,
+        "ist_unternehmer": ist_unternehmer(),
+        "ist_assistenz": ist_assistenz(),
+        "ist_pruefer": ist_pruefer(),
+        "freigabe_anzahl": len(_offene_freigaben()) if n else 0,
+        "wer_text": wer_text,
+        "nutzer_id_ich": n["id"] if n else None,
+        "farben_css": farben.css(e),
+        "status_info": STATUS,
+        "kopffarbe": farben.kopffarbe(e),
+    }
+
+
+@bp.app_errorhandler(403)
+def verboten(_fehler):
+    return render_template("fehler.html", titel="Kein Zugriff",
+                           text="Diese Seite oder Aktion ist für deine Rolle nicht freigegeben."), 403
+
+
+@bp.app_errorhandler(404)
+def nicht_gefunden(_fehler):
+    return render_template("fehler.html", titel="Nicht gefunden",
+                           text="Diese Seite oder dieser Eintrag existiert nicht (mehr)."), 404
+
+
+@bp.route("/logo/<art>")
+def logo(art):
+    if art not in marke.ARTEN:
+        abort(404)
+    pfad = marke.logo_pfad(art)
+    if pfad is None:
+        abort(404)
+    antwort = send_file(pfad, mimetype=marke.MIME.get(pfad.suffix.lower(), "application/octet-stream"),
+                        max_age=0)
+    antwort.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+    antwort.headers["X-Content-Type-Options"] = "nosniff"
+    return antwort
+
+
+# ---------------------------------------------------------------- Benutzerverwaltung
+def _aktive_unternehmer(ohne_id: int | None = None) -> int:
+    return verbindung().execute("SELECT COUNT(*) FROM nutzer WHERE rolle = 'unternehmer' AND aktiv = 1 AND id != ?",
+                                (ohne_id or -1,)).fetchone()[0]
+
+
+def _neues_passwort_pruefen(pw: str, pw2: str) -> str | None:
+    if len(pw) < 8:
+        return "Das Startpasswort muss mindestens 8 Zeichen lang sein."
+    if pw != pw2:
+        return "Die beiden Passwörter stimmen nicht überein."
+    return None
+
+
+@bp.route("/benutzer", methods=["GET", "POST"])
+@nur_unternehmer
+def benutzer():
+    con = verbindung()
+    werte = {"benutzername": "", "name": "", "rolle": "nutzer"}
+    if request.method == "POST":
+        f = request.form
+        werte = {"benutzername": f.get("benutzername", "").strip().lower(), "name": _einzeilig(f.get("name", "")),
+                 "rolle": f.get("rolle") if f.get("rolle") in ROLLEN else "nutzer"}
+        fehler = []
+        if not BENUTZERNAME.match(werte["benutzername"]):
+            fehler.append("Der Benutzername braucht 2 bis 32 Zeichen: Kleinbuchstaben, Ziffern, Punkt, Binde- oder "
+                          "Unterstrich, ohne Leerzeichen.")
+        elif con.execute("SELECT 1 FROM nutzer WHERE benutzername = ?", (werte["benutzername"],)).fetchone():
+            fehler.append(f"Den Benutzernamen „{werte['benutzername']}“ gibt es schon.")
+        if not werte["name"]:
+            fehler.append("Bitte den Namen angeben – er steht als Reisende/r auf der Abrechnung.")
+        pw_fehler = _neues_passwort_pruefen(f.get("passwort", ""), f.get("passwort2", ""))
+        if pw_fehler:
+            fehler.append(pw_fehler)
+        if not fehler:
+            con.execute("INSERT INTO nutzer (benutzername, name, rolle, passwort_hash, muss_aendern, erstellt) "
+                        "VALUES (?, ?, ?, ?, 1, ?)",
+                        (werte["benutzername"], werte["name"], werte["rolle"],
+                         generate_password_hash(f.get("passwort", "")), jetzt()))
+            protokolliere("Benutzer angelegt", werte["benutzername"], {"name": werte["name"], "rolle": werte["rolle"]})
+            con.commit()
+            flash(f"Benutzer „{werte['benutzername']}“ angelegt. Gib das Startpasswort persönlich weiter – "
+                  "bei der ersten Anmeldung muss es geändert werden.", "ok")
+            return redirect(url_for("rk.benutzer"))
+        for text in fehler:
+            flash(text, "fehler")
+    liste = [dict(z) for z in con.execute(
+        "SELECT n.*, (SELECT COUNT(*) FROM reisen r WHERE r.nutzer_id = n.id) AS reisen, "
+        "(SELECT COUNT(*) FROM abrechnungen a WHERE a.nutzer_id = n.id) AS abrechnungen "
+        "FROM nutzer n ORDER BY n.aktiv DESC, CASE n.rolle WHEN 'unternehmer' THEN 0 WHEN 'assistenz' THEN 1 ELSE 2 END, "
+        "n.name, n.benutzername")]
+    return render_template("benutzer.html", liste=liste, werte=werte, rollen=ROLLEN)
+
+
+@bp.route("/benutzer/<int:uid>", methods=["GET", "POST"])
+@nur_unternehmer
+def benutzer_bearbeiten(uid):
+    con = verbindung()
+    n = _nutzer(uid)
+    if n is None:
+        abort(404)
+    selbst = uid == ich()["id"]
+    if request.method == "POST":
+        f = request.form
+        name = _einzeilig(f.get("name", ""))
+        rolle = f.get("rolle") if f.get("rolle") in ROLLEN else n["rolle"]
+        aktiv = 1 if f.get("aktiv") else 0
+        if selbst:
+            rolle, aktiv = n["rolle"], 1  # eigene Rolle und Sperre nicht änderbar (Schutz vor Aussperren)
+        if not name:
+            flash("Bitte den Namen angeben.", "fehler")
+            return redirect(url_for("rk.benutzer_bearbeiten", uid=uid))
+        if (rolle != "unternehmer" or not aktiv) and n["rolle"] == "unternehmer" and _aktive_unternehmer(uid) == 0:
+            flash("Es muss mindestens ein aktiver Unternehmer bleiben, sonst kann niemand mehr Benutzer verwalten.",
+                  "fehler")
+            return redirect(url_for("rk.benutzer_bearbeiten", uid=uid))
+        pw = f.get("passwort", "")
+        if pw and selbst:
+            flash("Dein eigenes Passwort änderst du im Profil. Es wurde nichts geändert.", "fehler")
+            return redirect(url_for("rk.profil") + "#passwort")
+        pw_fehler = _neues_passwort_pruefen(pw, f.get("passwort2", "")) if pw else None
+        if pw_fehler:
+            flash(pw_fehler + " Es wurde nichts geändert.", "fehler")
+            return redirect(url_for("rk.benutzer_bearbeiten", uid=uid))
+        aenderung = {"name": name, "rolle": rolle, "aktiv": aktiv}
+        con.execute("UPDATE nutzer SET name = ?, rolle = ?, aktiv = ?, "
+                    "passwort_version = passwort_version + ? WHERE id = ?",
+                    (name, rolle, aktiv, 1 if (not aktiv and n["aktiv"]) else 0, uid))
+        if pw:
+            con.execute("UPDATE nutzer SET passwort_hash = ?, passwort_version = passwort_version + 1, "
+                        "muss_aendern = 1 WHERE id = ?", (generate_password_hash(pw), uid))
+            aenderung["passwort"] = "neu gesetzt"
+        protokolliere("Benutzer geändert", n["benutzername"],
+                      {"vorher": {k: n[k] for k in ("name", "rolle", "aktiv")}, "nachher": aenderung})
+        con.commit()
+        flash(f"Benutzer „{n['benutzername']}“ gespeichert."
+              + (" Das neue Passwort muss bei der nächsten Anmeldung geändert werden." if pw else ""), "ok")
+        return redirect(url_for("rk.benutzer"))
+    anzahl = con.execute("SELECT (SELECT COUNT(*) FROM reisen WHERE nutzer_id = ?) + "
+                         "(SELECT COUNT(*) FROM abrechnungen WHERE nutzer_id = ?)", (uid, uid)).fetchone()[0]
+    return render_template("benutzer_bearbeiten.html", n=n, selbst=selbst, rollen=ROLLEN,
+                           loeschbar=not selbst and anzahl == 0, anzahl=anzahl)
+
+
+@bp.route("/benutzer/<int:uid>/loeschen", methods=["POST"])
+@nur_unternehmer
+def benutzer_loeschen(uid):
+    con = verbindung()
+    n = _nutzer(uid)
+    if n is None:
+        abort(404)
+    belegt = con.execute("SELECT (SELECT COUNT(*) FROM reisen WHERE nutzer_id = ?) + "
+                         "(SELECT COUNT(*) FROM abrechnungen WHERE nutzer_id = ?)", (uid, uid)).fetchone()[0]
+    if uid == ich()["id"] or belegt:
+        flash("Dieser Benutzer hat Reisen oder Abrechnungen und bleibt deshalb erhalten. "
+              "Du kannst ihn stattdessen deaktivieren." if belegt else "Du kannst dich nicht selbst löschen.", "fehler")
+        return redirect(url_for("rk.benutzer_bearbeiten", uid=uid))
+    if n["rolle"] == "unternehmer" and n["aktiv"] and _aktive_unternehmer(uid) == 0:
+        flash("Es muss mindestens ein aktiver Unternehmer bleiben.", "fehler")
+        return redirect(url_for("rk.benutzer_bearbeiten", uid=uid))
+    con.execute("DELETE FROM nutzer WHERE id = ?", (uid,))
+    protokolliere("Benutzer gelöscht", n["benutzername"], {"name": n["name"], "rolle": n["rolle"]})
+    con.commit()
+    flash(f"Benutzer „{n['benutzername']}“ gelöscht.", "ok")
+    return redirect(url_for("rk.benutzer"))
+
+
+# ---------------------------------------------------------------- Übersicht
+def _personenwahl(wert: str | None, merken: bool = True):
+    """Für Unternehmer: wessen Reisen? ich | mitarbeiter | alle | <id>. Liefert (Schlüssel, IDs, Titel).
+
+    Ohne Angabe gilt die zuletzt gewählte Person (in der Sitzung gemerkt), damit die Auswahl nach
+    „Zurück“, Speichern oder dem Wechsel zwischen Reisen und Abrechnung erhalten bleibt."""
+    me = ich()
+    if not ist_unternehmer():
+        return "ich", [me["id"]], None
+    if wert is None:
+        wert = session.get("wer", "ich")
+    personen = alle_nutzer()
+    if wert == "mitarbeiter":
+        ergebnis = wert, [i for i, n in personen.items() if ist_mitarbeiter(n)], "alle Mitarbeiter"
+    elif wert == "alle":
+        ergebnis = wert, list(personen), "alle Personen"
+    elif wert and wert.isdigit() and int(wert) in personen and int(wert) != me["id"]:
+        ergebnis = wert, [int(wert)], anzeigename(personen[int(wert)])
+    else:
+        ergebnis = "ich", [me["id"]], None
+    if merken:
+        session["wer"] = ergebnis[0]
+    return ergebnis
+
+
+def _ansicht_fuer(nutzer_id: int) -> str | None:
+    """Übersicht nach Speichern oder Zurück: die gemerkte Auswahl, wenn die Reise darin vorkommt,
+    sonst die Person der Reise."""
+    if not ist_unternehmer():
+        return None
+    aktuell, ids, _ = _personenwahl(None, merken=False)
+    if nutzer_id in ids:
+        return aktuell
+    return "ich" if nutzer_id == ich()["id"] else str(nutzer_id)
+
+
+def _andere_personen() -> list[dict]:
+    """Alle anderen Benutzer (für Auswahllisten eines Unternehmers)."""
+    if not ist_unternehmer():
+        return []
+    return [dict(n, anzeige=anzeigename(n)) for n in alle_nutzer().values() if n["id"] != ich()["id"]]
+
+
+@bp.route("/")
+def uebersicht():
+    heute = date.today()
+    jahr = request.args.get("jahr", type=int) or heute.year
+    wer, ids, wer_titel = _personenwahl(request.args.get("wer"))
+    eintraege = alle_reisen(nutzer=ids, mit_storniert=True)
+    personen = alle_nutzer()
+    namen = {i: anzeigename(n) for i, n in personen.items()}
+    jahre = sorted({int(x["daten"]["ende"][:4]) for x in eintraege} | {heute.year}, reverse=True)
+    con = verbindung()
+    abrechnungen = {z["id"]: dict(z) for z in con.execute("SELECT * FROM abrechnungen")}
+
+    monate = {}
+    summe = {"vma": 0, "fahrt": 0, "gesamt": 0, "offen": 0, "anzahl": 0, "uebernachtung": 0}
+    for x in eintraege:
+        ende = x["daten"]["ende"]
+        if int(ende[:4]) != jahr:
+            continue
+        m = int(ende[5:7])
+        monate.setdefault(m, []).append(x)
+        if x["status"] == "storniert":
+            continue  # bleibt sichtbar, zählt aber nirgends mit
+        s = (x["ergebnis"] or {}).get("summen", {})
+        summe["vma"] += s.get("vma", 0)
+        summe["fahrt"] += s.get("fahrt", 0) + s.get("uebernachtung", 0)
+        summe["uebernachtung"] += s.get("uebernachtung", 0)
+        summe["gesamt"] += s.get("gesamt", 0)
+        summe["anzahl"] += 1
+        if not x["daten"].get("abrechnung_id"):
+            summe["offen"] += 1
+
+    gruppen = []
+    for m in sorted(monate, reverse=True):
+        reisen = sorted(monate[m], key=lambda x: x["daten"]["beginn"], reverse=True)
+        gueltig = [x for x in reisen if x["status"] != "storniert"]
+        abr = sorted({x["daten"]["abrechnung_id"] for x in gueltig if x["daten"].get("abrechnung_id")})
+        gruppen.append({
+            "monat": m, "name": monatsname(jahr, m), "reisen": reisen,
+            "summe": sum((x["ergebnis"] or {}).get("summen", {}).get("gesamt", 0) for x in gueltig),
+            "entwuerfe": sum(1 for x in gueltig if x["status"] == "entwurf"),
+            "zur_freigabe": sum(1 for x in gueltig if x["status"] == "festgeschrieben"),
+            "abrechenbar": sum(1 for x in gueltig if abrechenbar(x, personen.get(x["nutzer_id"]))),
+            "abrechnungen": [abrechnungen[a] for a in abr if a in abrechnungen],
+        })
+    return render_template("uebersicht.html", jahr=jahr, jahre=jahre, gruppen=gruppen, summe=summe,
+                           art_kurz=ART_KURZ, art_text=ART_TEXT, wer=wer, wer_titel=wer_titel, namen=namen,
+                           personen=_andere_personen(), einzelperson=wer.isdigit())
+
+
+# ---------------------------------------------------------------- Reise
+def _einzeilig(text: str) -> str:
+    """Einzeilige Felder: Zeilenumbrüche, Tabs und andere Steuerzeichen werden zu einem Leerzeichen."""
+    return " ".join("".join(c if c.isprintable() else " " for c in (text or "")).split())
+
+
+def _formular_daten(form) -> tuple[dict, list[str]]:
+    fehler = []
+    bd, bz = form.get("beginn_datum", ""), form.get("beginn_zeit", "") or "00:00"
+    ed, ez = form.get("ende_datum", ""), form.get("ende_zeit", "") or "00:00"
+    daten = {
+        "beginn": f"{bd}T{bz}", "ende": f"{ed}T{ez}",
+        "ziel": _einzeilig(form.get("ziel", "")), "land": _einzeilig(form.get("land", INLAND)) or INLAND,
+        "anlass": _einzeilig(form.get("anlass", "")), "kunde": _einzeilig(form.get("kunde", "")),
+        "ohne_uebernachtung": 1 if form.get("ohne_uebernachtung") else 0,
+        "fruehstueck_inkl": 1 if form.get("fruehstueck_inkl") else 0,
+        "laender_tageweise": 1 if form.get("laender_tageweise") else 0,
+        "notiz": form.get("notiz", "").strip(),
+    }
+    try:
+        daten["km"] = max(0.0, zahl(form.get("km")))
+    except ValueError:
+        daten["km"] = 0.0
+        fehler.append("Die Kilometer sind keine gültige Zahl.")
+    try:
+        tage = json.loads(form.get("tage_json") or "{}")
+        if not isinstance(tage, dict):
+            tage = {}
+    except json.JSONDecodeError:
+        tage = {}
+    tage = {k: v for k, v in tage.items() if isinstance(v, dict)}
+    daten["tage_json"] = json.dumps(tage, ensure_ascii=False)
+    # Übernachtungen ohne Hotelrechnung werden je Nacht in der Tagestabelle angehakt (Schlüssel „u“)
+    daten["naechte_pauschal"] = sum(1 for v in tage.values() if v.get("u"))
+    try:
+        b = datetime.fromisoformat(daten["beginn"])
+        e = datetime.fromisoformat(daten["ende"])
+        if e <= b:
+            fehler.append("Das Ende der Reise muss nach dem Beginn liegen.")
+        elif (e - b).days > 92:
+            fehler.append("Eine Reise kann höchstens drei Monate dauern.")
+    except ValueError:
+        fehler.append("Bitte Beginn und Ende mit Datum und Uhrzeit angeben.")
+    if not daten["ziel"]:
+        fehler.append("Bitte das Reiseziel angeben.")
+    if not daten["anlass"]:
+        fehler.append("Bitte den Anlass der Reise angeben – er gehört auf den Beleg.")
+    return daten, fehler
+
+
+def _vorschlaege():
+    """Eingabehilfen aus früheren Reisen – für Nutzer nur aus den eigenen."""
+    con = verbindung()
+    filter_, werte = ("", []) if ist_unternehmer() else (" AND nutzer_id = ?", [ich()["id"]])
+    out = {}
+    for feld in ("ziel", "anlass", "kunde"):
+        out[feld] = [z[0] for z in con.execute(
+            f"SELECT {feld}, MAX(id) m FROM reisen WHERE {feld} != ''{filter_} GROUP BY {feld} "
+            "ORDER BY m DESC LIMIT 40", werte)]
+    return out
+
+
+def _reise_laden(reise_id: int) -> dict:
+    z = verbindung().execute("SELECT * FROM reisen WHERE id = ?", (reise_id,)).fetchone()
+    if z is None or not darf_reise(dict(z)):
+        abort(404)
+    return dict(z)
+
+
+def _reisender_waehlen(gewuenscht, standard: int) -> dict:
+    """Reisende/r einer Reise: Nutzer immer selbst, Unternehmer dürfen eine aktive Person wählen."""
+    personen = alle_nutzer()
+    if ist_unternehmer() and gewuenscht is not None and gewuenscht in personen and (
+            personen[gewuenscht]["aktiv"] or gewuenscht == standard):
+        return personen[gewuenscht]
+    return personen.get(standard) or ich()
+
+
+def _reisende_liste(aktuell: int) -> list[dict]:
+    """Auswahl im Formular: aktive Personen plus die aktuell eingetragene."""
+    if not ist_unternehmer():
+        return []
+    e = einstellungen()
+    return [dict(n, anzeige=anzeigename(n), an=als_arbeitnehmer(n, e)) for n in alle_nutzer().values()
+            if n["aktiv"] or n["id"] == aktuell]
+
+
+@bp.route("/reise/neu", methods=["GET", "POST"])
+@bp.route("/reise/<int:reise_id>", methods=["GET", "POST"])
+def reise(reise_id=None):
+    con = verbindung()
+    e = einstellungen()
+    zeile = _reise_laden(reise_id) if reise_id is not None else None
+    # Nur Entwürfe sind änderbar; ab dem Festschreiben gilt der gespeicherte Stand
+    fest = bool(zeile and (zeile["status"] != "entwurf" or zeile["abrechnung_id"]))
+    verlauf = _verlauf(reise_id) if reise_id else []
+    kopie = None
+    if zeile:
+        # Reisende/r einer schon einmal festgeschriebenen Reise bleibt fest
+        aenderbar = not verlauf and not zeile["festgeschrieben_am"]
+        wunsch = request.form.get("nutzer_id", type=int) if (request.method == "POST" and aenderbar) else None
+        reisender = _reisender_waehlen(wunsch, zeile["nutzer_id"])
+    else:
+        kopie_id = request.values.get("kopie", type=int) or request.form.get("kopie_von", type=int)
+        if kopie_id:
+            k = con.execute("SELECT * FROM reisen WHERE id = ?", (kopie_id,)).fetchone()
+            kopie = dict(k) if k and darf(k["nutzer_id"]) else None
+        wunsch = request.values.get("nutzer_id", type=int) or request.values.get("fuer", type=int)
+        reisender = _reisender_waehlen(wunsch or (kopie["nutzer_id"] if kopie else None), ich()["id"])
+
+    def formular(werte, **mehr):
+        an = als_arbeitnehmer(reisender, e)
+        reisende = _reisende_liste(reisender["id"])
+        fest_erg = mehr.get("fest_erg")
+        # Spalte „Nacht“: bei Arbeitnehmern; wer zwischen Personen wählt, sieht sie immer,
+        # damit die Tabelle beim Wechsel der Person nicht springt
+        mit_nacht = an or len(reisende) > 1 or bool(fest_erg and fest_erg["summen"].get("uebernachtung"))
+        zurueck_url = (url_for("rk.uebersicht", jahr=werte["ende"][:4], wer=_ansicht_fuer(reisender["id"]))
+                       if darf(reisender["id"]) else url_for("rk.freigabe"))
+        if not darf(reisender["id"]):
+            g.menue = "freigabe"  # die Assistenz kommt von der Freigabe-Liste
+        return render_template("reise.html", r=werte, e=e, vorschlaege=_vorschlaege(), art_text=ART_TEXT,
+                               laender=lade_pauschalen().laender(), reisender=reisender, an=an,
+                               reisende=reisende, mit_nacht=mit_nacht,
+                               reisender_fest=bool(verlauf) or fest or bool(zeile and zeile["festgeschrieben_am"]),
+                               zurueck_url=zurueck_url, kopie=kopie, status=STATUS,
+                               verrechnet=_verrechnet_liste(fest_erg) if mehr.get("fest") else [],
+                               aktionen=_aktionen(zeile, verlauf) if zeile else {}, **mehr)
+
+    if request.method == "POST":
+        if zeile and not darf(zeile["nutzer_id"]):
+            abort(403)  # die Assistenz prüft fremde Reisen, ändert sie aber nicht
+        if fest:
+            flash("Diese Reise ist festgeschrieben und kann nicht mehr geändert werden. "
+                  "Du kannst sie stornieren und eine Kopie zum Korrigieren erstellen.", "fehler")
+            return redirect(url_for("rk.reise", reise_id=reise_id))
+        daten, fehler = _formular_daten(request.form)
+        daten["nutzer_id"] = reisender["id"]
+        if not fehler:
+            try:
+                alle_reisen(zusatz=daten, ohne_id=reise_id, nutzer=reisender["id"])
+            except ValueError as err:
+                fehler.append(str(err))
+        if fehler:
+            for f in fehler:
+                flash(f, "fehler")
+            werte = dict(daten, id=reise_id, nr=zeile["nr"] if zeile else "",
+                         erstellt=zeile["erstellt"] if zeile else None,
+                         erstattet_am=zeile["erstattet_am"] if zeile else None)
+            return formular(werte, fest=False, fest_erg=None, verlauf=verlauf, loeschbar=False)
+        spalten = ["beginn", "ende", "ziel", "land", "anlass", "kunde", "ohne_uebernachtung", "fruehstueck_inkl",
+                   "laender_tageweise", "km", "naechte_pauschal", "notiz", "tage_json", "nutzer_id"]
+        if zeile:
+            con.execute(f"UPDATE reisen SET {', '.join(s + ' = ?' for s in spalten)}, geaendert = ? WHERE id = ?",
+                        [daten[s] for s in spalten] + [jetzt(), reise_id])
+            nr = zeile["nr"]
+            protokolliere("Reise geändert", nr, {"vorher": {s: zeile[s] for s in spalten}, "nachher": daten})
+        else:
+            nr = naechste_nr(daten["beginn"])
+            con.execute(f"INSERT INTO reisen (nr, {', '.join(spalten)}, erstellt, geaendert, status, kopie_von) "
+                        f"VALUES (?, {', '.join('?' for _ in spalten)}, ?, ?, 'entwurf', ?)",
+                        [nr] + [daten[s] for s in spalten] + [jetzt(), jetzt(), kopie["id"] if kopie else None])
+            protokolliere("Reise angelegt", nr, dict(daten, kopie_von=kopie["nr"] if kopie else None))
+        con.commit()
+        flash(f"Reise {nr} gespeichert.", "ok")
+        if request.form.get("festschreiben"):
+            gespeichert = dict(con.execute("SELECT * FROM reisen WHERE nr = ?", (nr,)).fetchone())
+            if _aktionen(gespeichert, [])["festschreiben"]:
+                fehler_fest = _festschreiben(gespeichert, freigeben=False)
+                con.commit()
+                flash(fehler_fest or f"Reise {nr} festgeschrieben. Sie wartet jetzt auf die Freigabe.",
+                      "fehler" if fehler_fest else "ok")
+        fuer = reisender["id"] if ist_unternehmer() else None
+        if request.form.get("weitere"):
+            return redirect(url_for("rk.reise", fuer=fuer))
+        return redirect(url_for("rk.uebersicht", jahr=daten["ende"][:4], wer=_ansicht_fuer(reisender["id"])) + f"#r-{nr}")
+
+    if zeile:
+        werte = dict(zeile)
+        if not fest:
+            werte["tage_json"] = _naechte_als_haken(werte)
+    elif kopie:
+        # Genaue Kopie (gleiche Tage, Mahlzeiten, Nächte) – wird erst beim Speichern als neuer Entwurf angelegt
+        werte = {k: kopie[k] for k in ("beginn", "ende", "ziel", "land", "anlass", "kunde", "ohne_uebernachtung",
+                                       "fruehstueck_inkl", "laender_tageweise", "km", "naechte_pauschal", "notiz")}
+        werte.update(nr="", tage_json=_naechte_als_haken(kopie))
+    else:
+        heute = date.today().isoformat()
+        werte = {"beginn": f"{heute}T07:00", "ende": f"{heute}T17:00", "land": INLAND, "ziel": "", "anlass": "",
+                 "kunde": "", "ohne_uebernachtung": 0, "fruehstueck_inkl": 0, "laender_tageweise": 0, "km": 0,
+                 "naechte_pauschal": 0, "notiz": "", "tage_json": "{}", "nr": ""}
+        vorlage = request.args.get("vorlage", type=int)
+        if vorlage:
+            v = con.execute("SELECT * FROM reisen WHERE id = ?", (vorlage,)).fetchone()
+            if v and darf(v["nutzer_id"]):
+                if request.args.get("fuer") is None:
+                    reisender = _reisender_waehlen(v["nutzer_id"], ich()["id"])
+                for k in ("ziel", "land", "anlass", "kunde", "km", "fruehstueck_inkl", "notiz"):
+                    werte[k] = v[k]
+                werte["beginn"] = f"{heute}T{v['beginn'][11:16]}"
+                dauer = datetime.fromisoformat(v["ende"]) - datetime.fromisoformat(v["beginn"])
+                werte["ende"] = (datetime.fromisoformat(werte["beginn"]) + dauer).strftime("%Y-%m-%dT%H:%M")
+    abrechnung = None
+    fest_erg = None
+    if fest:
+        if zeile["abrechnung_id"]:
+            abrechnung = con.execute("SELECT * FROM abrechnungen WHERE id = ?", (zeile["abrechnung_id"],)).fetchone()
+        fest_erg = json.loads(zeile["ergebnis_json"]) if zeile["ergebnis_json"] else None
+    kopien = [dict(z) for z in con.execute("SELECT id, nr, status FROM reisen WHERE kopie_von = ?", (reise_id,))] \
+        if reise_id else []
+    quelle = con.execute("SELECT id, nr FROM reisen WHERE id = ?", (zeile["kopie_von"],)).fetchone() \
+        if zeile and zeile["kopie_von"] else None
+    return formular(werte, fest=fest, abrechnung=abrechnung, fest_erg=fest_erg, verlauf=verlauf,
+                    loeschbar=bool(zeile) and _aktionen(zeile, verlauf)["loeschen"], kopien=kopien, quelle=quelle)
+
+
+def _aktionen(z: dict, verlauf: list) -> dict:
+    """Was darf die angemeldete Person mit dieser Reise tun? (Ablauf: Entwurf → festgeschrieben →
+    freigegeben, jederzeit Kopie; Storno durch Mitarbeiter bis zur Freigabe, durch Unternehmer bis zur Abrechnung)"""
+    st = z["status"]
+    u = ist_unternehmer()
+    besitzer = alle_nutzer().get(z["nutzer_id"])
+    mitarbeiter_reise = ist_mitarbeiter(besitzer)
+    in_abrechnung = bool(z["abrechnung_id"])
+    eigene = darf(z["nutzer_id"])  # eigene Reise oder Unternehmer
+    # Prüfen dürfen Unternehmer und die Assistenz – diese nie ihre eigenen Reisen (Vier-Augen-Prinzip)
+    pruefer = u or prueft_fuer(z)
+    return {
+        "bearbeiten": eigene and st == "entwurf" and not in_abrechnung,
+        # Mitarbeiter-Reisen werden festgeschrieben und dann geprüft; Unternehmer geben ihre eigenen direkt frei
+        "festschreiben": eigene and st == "entwurf" and not in_abrechnung and mitarbeiter_reise,
+        "freigeben": pruefer and not in_abrechnung and (st == "festgeschrieben" or (u and st == "entwurf")),
+        "stornieren": not in_abrechnung and not z["erstattet_am"] and (
+            (st == "festgeschrieben" and (eigene or pruefer)) or (pruefer and st == "freigegeben")),
+        "erstatten": u and st != "storniert" and (st == "freigegeben" or in_abrechnung or not mitarbeiter_reise),
+        "loeschen": eigene and st == "entwurf" and not in_abrechnung and not z["festgeschrieben_am"] and not verlauf,
+        "kopieren": eigene,
+        "pruefer": pruefer and not eigene,
+        "in_abrechnung": in_abrechnung,
+    }
+
+
+def _stand_festhalten(z: dict) -> dict | None:
+    """Berechnet die Reise mit allen Regeln und liefert das Ergebnis zum Festschreiben."""
+    eintrag = next((x for x in alle_reisen(nutzer=z["nutzer_id"]) if x["id"] == z["id"]), None)
+    return eintrag["ergebnis"] if eintrag else None
+
+
+def _status_setzen(z: dict, neu: str, **felder) -> None:
+    con = verbindung()
+    werte = dict(felder, status=neu)
+    con.execute(f"UPDATE reisen SET {', '.join(k + ' = ?' for k in werte)}, geaendert = ? WHERE id = ?",
+                list(werte.values()) + [jetzt(), z["id"]])
+    aktion = {"festgeschrieben": "Reise festgeschrieben", "freigegeben": "Reise freigegeben",
+              "storniert": "Reise storniert"}[neu]
+    protokolliere(aktion, z["nr"], {k: v for k, v in werte.items() if k != "ergebnis_json"})
+
+
+def _festschreiben(z: dict, freigeben: bool) -> str | None:
+    """Entwurf festschreiben (und bei Bedarf gleich freigeben). Liefert eine Fehlermeldung oder None."""
+    felder = {}
+    if z["status"] == "entwurf":
+        erg = _stand_festhalten(z)
+        if erg is None:
+            return f"Reise {z['nr']} lässt sich nicht berechnen – bitte zuerst die Angaben prüfen."
+        felder.update(ergebnis_json=json.dumps(erg, ensure_ascii=False), festgeschrieben_am=jetzt())
+    if freigeben:
+        felder.update(freigegeben_am=jetzt(), freigegeben_von=ich()["benutzername"])
+    _status_setzen(z, "freigegeben" if freigeben else "festgeschrieben", **felder)
+    return None
+
+
+@bp.route("/reise/<int:reise_id>/festschreiben", methods=["POST"])
+def reise_festschreiben(reise_id):
+    z = _reise_laden(reise_id)
+    ziel = _zurueck(request.form.get("zurueck"), url_for("rk.reise", reise_id=reise_id))
+    if not _aktionen(z, [])["festschreiben"]:
+        flash(f"Reise {z['nr']} kann nicht festgeschrieben werden.", "fehler")
+        return redirect(ziel)
+    fehler = _festschreiben(z, freigeben=False)
+    if fehler:
+        flash(fehler, "fehler")
+        return redirect(ziel)
+    verbindung().commit()
+    flash(f"Reise {z['nr']} festgeschrieben. Sie wartet jetzt auf die Freigabe und lässt sich nicht mehr ändern.", "ok")
+    return redirect(ziel)
+
+
+@bp.route("/reise/<int:reise_id>/freigeben", methods=["POST"])
+@nur_pruefer
+def reise_freigeben(reise_id):
+    z = _reise_laden(reise_id)
+    ziel = _zurueck(request.form.get("zurueck"), url_for("rk.reise", reise_id=reise_id))
+    if not _aktionen(z, [])["freigeben"]:
+        flash(f"Reise {z['nr']} kann nicht freigegeben werden.", "fehler")
+        return redirect(ziel)
+    fehler = _festschreiben(z, freigeben=True)
+    if fehler:
+        flash(fehler, "fehler")
+        return redirect(ziel)
+    verbindung().commit()
+    flash(f"Reise {z['nr']} zur Erstattung freigegeben.", "ok")
+    return redirect(ziel)
+
+
+@bp.route("/reise/<int:reise_id>/stornieren", methods=["POST"])
+def reise_stornieren(reise_id):
+    z = _reise_laden(reise_id)
+    ziel = _zurueck(request.form.get("zurueck"), url_for("rk.reise", reise_id=reise_id))
+    a = _aktionen(z, [])
+    if not a["stornieren"]:
+        if a["in_abrechnung"]:
+            grund = "Sie steckt in einer Abrechnung – storniere zuerst die Abrechnung."
+        elif z["erstattet_am"]:
+            grund = "Sie ist schon als erstattet vermerkt – nimm zuerst den Vermerk zurück."
+        else:
+            grund = "Das ist in diesem Status nicht möglich."
+        flash(f"Reise {z['nr']} kann nicht storniert werden. {grund}", "fehler")
+        return redirect(ziel)
+    _status_setzen(z, "storniert", storniert_am=jetzt(), storniert_von=ich()["benutzername"],
+                   storno_grund=(request.form.get("grund") or "").strip()[:300] or None)
+    verbindung().commit()
+    flash(f"Reise {z['nr']} storniert. Sie bleibt im Verlauf; für eine korrigierte Fassung „Kopie erstellen“ nutzen.",
+          "ok")
+    return redirect(ziel)
+
+
+def _naechte_als_haken(zeile: dict) -> str:
+    """Reisen aus Version 1.8 und älter speichern nur die Anzahl pauschaler Nächte. Für das Formular
+    werden daraus Haken an den ersten Nächten (so hat die alte Version auch gerechnet)."""
+    try:
+        tage = json.loads(zeile.get("tage_json") or "{}")
+    except json.JSONDecodeError:
+        tage = {}
+    anzahl = int(zeile.get("naechte_pauschal") or 0)
+    if not anzahl or any("u" in (v or {}) for v in tage.values()):
+        return zeile.get("tage_json") or "{}"
+    beginn = datetime.fromisoformat(zeile["beginn"]).date()
+    ende = datetime.fromisoformat(zeile["ende"]).date()
+    for i in range(min(anzahl, (ende - beginn).days)):
+        tag = (beginn + timedelta(days=i)).isoformat()
+        tage[tag] = dict(tage.get(tag) or {}, u=True)
+    return json.dumps(tage, ensure_ascii=False)
+
+
+def _verlauf(reise_id: int) -> list[dict]:
+    return [dict(z) for z in verbindung().execute(
+        "SELECT a.* FROM reise_abrechnung ra JOIN abrechnungen a ON a.id = ra.abrechnung_id "
+        "WHERE ra.reise_id = ? ORDER BY a.erstellt", (reise_id,))]
+
+
+@bp.route("/reise/<int:reise_id>/erstattet", methods=["POST"])
+@nur_unternehmer
+def reise_erstattet(reise_id):
+    con = verbindung()
+    z = _reise_laden(reise_id)
+    if not _aktionen(z, [])["erstatten"]:
+        flash(f"Reise {z['nr']}: Eine Erstattung lässt sich erst nach der Freigabe vermerken.", "fehler")
+        return redirect(_zurueck(request.form.get("zurueck"), url_for("rk.reise", reise_id=reise_id)))
+    erstattet = request.form.get("erstattet") == "1"
+    wert = date.today().isoformat() if erstattet else None
+    con.execute("UPDATE reisen SET erstattet_am = ? WHERE id = ?", (wert, reise_id))
+    protokolliere("Erstattung vermerkt" if erstattet else "Erstattung zurückgenommen", z["nr"], {"erstattet_am": wert})
+    con.commit()
+    anker = (request.form.get("zurueck") or "").partition("#")[2]
+    return redirect(_zurueck(request.form.get("zurueck"), url_for("rk.reise", reise_id=reise_id))
+                    + (f"#{anker}" if anker else ""))
+
+
+@bp.route("/reise/<int:reise_id>/loeschen", methods=["POST"])
+def reise_loeschen(reise_id):
+    con = verbindung()
+    z = _reise_laden(reise_id)
+    if not _aktionen(z, _verlauf(reise_id))["loeschen"]:
+        flash("Diese Reise war schon festgeschrieben und bleibt deshalb erhalten. "
+              "Du kannst sie stornieren und eine Kopie zum Korrigieren erstellen.", "fehler")
+        return redirect(url_for("rk.reise", reise_id=reise_id))
+    con.execute("DELETE FROM reisen WHERE id = ?", (reise_id,))
+    protokolliere("Reise gelöscht", z["nr"], dict(z))
+    con.commit()
+    flash(f"Reise {z['nr']} gelöscht.", "ok")
+    return redirect(url_for("rk.uebersicht", jahr=z["ende"][:4], wer=_ansicht_fuer(z["nutzer_id"])))
+
+
+_VERRECHNET_TEXT = {
+    "gleicher_tag": ("Pauschale schon bei ", " berücksichtigt – bei mehreren Reisen am selben Tag gibt es sie nur einmal."),
+    "zusammen": ("Mit ", " zusammengerechnet ({stunden}) – die Pauschale wird hier angesetzt."),
+    "wechsel": ("An diesem Tag endet bzw. beginnt auch ", " – dort ist der höhere Pauschbetrag schon angesetzt."),
+    "differenz": ("An diesem Tag endet bzw. beginnt auch ", " – hier wird nur die Differenz zum Pauschbetrag dort angesetzt."),
+}
+
+
+def _verrechnet_liste(erg: dict | None) -> list[dict]:
+    """Tage, die mit einer anderen Reise derselben Person verrechnet wurden – für die Ergebnis-Spalte.
+    Die andere Reise wird verlinkt, wenn die angemeldete Person sie öffnen darf."""
+    tage = [t for t in ((erg or {}).get("tage") or []) if t.get("verrechnet")]
+    if not tage:
+        return []
+    con = verbindung()
+    links = {}
+    for i in {m["id"] for t in tage for m in t["verrechnet"]["mit"]}:
+        z = con.execute("SELECT * FROM reisen WHERE id = ?", (i,)).fetchone()
+        links[i] = url_for("rk.reise", reise_id=i) if z is not None and darf_reise(dict(z)) else None
+    liste = []
+    for t in tage:
+        v = t["verrechnet"]
+        vor, nach = _VERRECHNET_TEXT.get(v["art"], _VERRECHNET_TEXT["gleicher_tag"])
+        liste.append({"vor": f"{datum(t['datum'])[:-4]}: {vor}",
+                      "mit": [{"nr": m["nr"], "url": links.get(m["id"])} for m in v["mit"]],
+                      "nach": nach.replace("{stunden}", stunden(v.get("stunden", 0)))})
+    return liste
+
+
+def _tag_json(t: dict) -> dict:
+    return {
+        "datum": t["datum"], "datum_text": datum(t["datum"], True), "datum_kurz": datum(t["datum"], True)[:-4],
+        "art": t["art"], "art_text": ART_TEXT[t["art"]],
+        "stunden": stunden(t["stunden"]), "land": t["land"], "land_gewaehlt": t.get("land_gewaehlt", t["land"]),
+        "brutto": euro(t["brutto"]), "kuerzung": euro(-t["kuerzung"]) if t["kuerzung"] else "–",
+        "betrag": euro(t["betrag"]), "betrag_cent": t["betrag"], "voll": euro(t["voll"]), "f": t["f"], "m": t["m"],
+        "a": t["a"], "hinweise": t["hinweise"], "u": t.get("u", False), "nacht_moeglich": t.get("nacht_moeglich", False),
+        "nacht_satz": euro(t.get("nacht_satz", 0)),
+    }
+
+
+@bp.route("/api/berechnen", methods=["POST"])
+def api_berechnen():
+    daten, fehler = _formular_daten(request.form)
+    fehler = [f for f in fehler if "Reiseziel" not in f and "Anlass" not in f]
+    if fehler:
+        return jsonify({"ok": False, "fehler": fehler})
+    reise_id = request.form.get("id", type=int)
+    gespeichert = None
+    if reise_id:
+        z = verbindung().execute("SELECT nutzer_id FROM reisen WHERE id = ?", (reise_id,)).fetchone()
+        if z is None or not darf(z["nutzer_id"]):
+            reise_id = None
+        else:
+            gespeichert = z["nutzer_id"]
+    reisender = _reisender_waehlen(request.form.get("nutzer_id", type=int), gespeichert or ich()["id"])
+    daten["nutzer_id"] = reisender["id"]
+    try:
+        eintraege = alle_reisen(zusatz=daten, ohne_id=reise_id, nutzer=reisender["id"])
+    except ValueError as err:
+        return jsonify({"ok": False, "fehler": [str(err)]})
+    erg = next(x for x in eintraege if x["id"] == 10**9)["ergebnis"]
+    s = erg["summen"]
+    return jsonify({
+        "ok": True,
+        "tage": [_tag_json(t) for t in erg["tage"]],
+        "summen": {k: euro(v) for k, v in s.items() if k not in ("tage_teil", "tage_voll")},
+        "gesamt_cent": s["gesamt"],
+        "dauer": stunden(erg["dauer_h"]),
+        "anzahl_tage": erg["anzahl_tage"],
+        "warnungen": erg["warnungen"],
+        "verrechnet": _verrechnet_liste(erg),
+    })
+
+
+# ---------------------------------------------------------------- Abrechnung
+def _reisender_aus_anfrage(quelle) -> dict:
+    """Für wen wird abgerechnet? Nutzer immer für sich, Unternehmer für jede Person.
+    Ohne Angabe gilt die zuletzt gewählte Person (auch aus der Reiseübersicht)."""
+    personen = alle_nutzer()
+    me = ich()
+    if not ist_unternehmer():
+        return personen[me["id"]]
+    wunsch = quelle.get("fuer", type=int)
+    if wunsch in personen:
+        session["wer"] = "ich" if wunsch == me["id"] else str(wunsch)
+        return personen[wunsch]
+    gemerkt = session.get("wer", "ich")
+    if gemerkt.isdigit() and int(gemerkt) in personen:
+        return personen[int(gemerkt)]
+    return personen[me["id"]]
+
+
+def _zeitraum_aus_anfrage(quelle, nutzer_id: int) -> tuple[date, date]:
+    monat = quelle.get("monat")
+    von, bis = quelle.get("von"), quelle.get("bis")
+    if von and bis:
+        return date.fromisoformat(von), date.fromisoformat(bis)
+    if monat:
+        j, m = (int(x) for x in monat.split("-"))
+    else:  # Monat der ältesten Reise, die noch in keiner Abrechnung ist
+        offene = [x for x in alle_reisen(nutzer=nutzer_id) if not x["daten"].get("abrechnung_id")]
+        if offene:
+            ende = min(x["daten"]["ende"] for x in offene)
+            j, m = int(ende[:4]), int(ende[5:7])
+        else:
+            heute = date.today()
+            j, m = heute.year, heute.month
+    von = date(j, m, 1)
+    bis = date(j + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
+    return von, bis
+
+
+def _im_zeitraum(x: dict, von: date, bis: date) -> bool:
+    return von <= datetime.fromisoformat(x["daten"]["ende"]).date() <= bis
+
+
+def _stand_je_person(von: date, bis: date) -> dict[int, dict]:
+    """Für die Personenauswahl: wie viele Reisen warten auf Freigabe bzw. sind abrechenbar?"""
+    personen = alle_nutzer()
+    stand: dict[int, dict] = {}
+    for x in alle_reisen():
+        z = stand.setdefault(x["nutzer_id"], {"freigabe": 0, "abrechenbar": 0})
+        if x["status"] == "festgeschrieben":
+            z["freigabe"] += 1
+        if _im_zeitraum(x, von, bis) and abrechenbar(x, personen.get(x["nutzer_id"])):
+            z["abrechenbar"] += 1
+    return stand
+
+
+@bp.route("/abrechnung")
+def abrechnung():
+    e = einstellungen()
+    reisender = _reisender_aus_anfrage(request.args)
+    try:
+        von, bis = _zeitraum_aus_anfrage(request.args, reisender["id"])
+    except ValueError:
+        flash("Der Zeitraum ist ungültig.", "fehler")
+        return redirect(url_for("rk.abrechnung"))
+    con = verbindung()
+    alle_der_person = alle_reisen(nutzer=reisender["id"], mit_storniert=True)
+    gueltige = [x for x in alle_der_person if x["status"] != "storniert"]
+    im_zeitraum = [x for x in alle_der_person if _im_zeitraum(x, von, bis)]
+    # Abrechnung (PDF/DATEV): Mitarbeiter-Reisen erst nach der Freigabe, eigene Reisen von Unternehmern direkt
+    reisen = [x for x in im_zeitraum if abrechenbar(x, reisender)]
+    fehlerhaft = [x for x in im_zeitraum if x["ergebnis"] is None and x["status"] != "storniert"]
+    nicht_freigegeben = [x for x in im_zeitraum if not x["daten"].get("abrechnung_id")
+                         and x["status"] in ("entwurf", "festgeschrieben") and x not in reisen]
+    zur_freigabe = [x for x in gueltige if x["status"] == "festgeschrieben"]
+    entwuerfe = [x for x in im_zeitraum if x["status"] == "entwurf" and _aktionen(x["daten"], [])["festschreiben"]]
+    posten = buchungen(reisen, e, "RKA-Vorschau", bis, reisender)
+    summe = sum(x["ergebnis"]["summen"]["gesamt"] for x in reisen)
+    probleme = datev.pruefe(e, von, bis, konten_fuer(reisender, e)) if ist_unternehmer() else []
+    if ist_unternehmer():
+        bisher = [dict(z) for z in con.execute("SELECT * FROM abrechnungen ORDER BY erstellt DESC")]
+    else:
+        bisher = [dict(z) for z in con.execute("SELECT * FROM abrechnungen WHERE nutzer_id = ? ORDER BY erstellt DESC",
+                                               (ich()["id"],))]
+    namen = {i: anzeigename(n) for i, n in alle_nutzer().items()}
+    # Erstattung vom Firmenkonto: Stand je Abrechnung und Summe offener Beträge der Person
+    erstattung = {z[0]: {"reisen": z[1], "erstattet": z[2], "am": z[3]} for z in con.execute(
+        "SELECT abrechnung_id, COUNT(*), SUM(erstattet_am IS NOT NULL), MAX(erstattet_am) FROM reisen "
+        "WHERE abrechnung_id IS NOT NULL GROUP BY abrechnung_id")}
+    noch_offen = {"betrag": 0, "reisen": 0}
+    for x in gueltige:
+        betrag = (x["ergebnis"] or {}).get("summen", {}).get("gesamt", 0)
+        if betrag and not x["daten"].get("erstattet_am"):
+            noch_offen["betrag"] += betrag
+            noch_offen["reisen"] += 1
+    personen = []
+    if ist_unternehmer() and len(namen) > 1:
+        stand = _stand_je_person(von, bis)
+        personen = [dict(n, anzeige=anzeigename(n), **stand.get(i, {"freigabe": 0, "abrechenbar": 0}))
+                    for i, n in alle_nutzer().items() if n["aktiv"] or i in stand or i == reisender["id"]]
+    frei = request.args.get("von") is not None
+    fuer = reisender["id"] if ist_unternehmer() else None
+    aktionen = {x["id"]: _aktionen(x["daten"], []) for x in im_zeitraum + zur_freigabe}
+    return render_template("abrechnung.html", von=von, bis=bis, zeitraum=zeitraum_text(von, bis), reisen=reisen,
+                           posten=posten, summe=summe, probleme=probleme, bisher=bisher, e=e,
+                           fehlerhaft=fehlerhaft, frei=frei, monat=f"{von:%Y-%m}", reisender=reisender,
+                           reisender_name=anzeigename(reisender), fuer=fuer, personen=personen, namen=namen,
+                           erstattung=erstattung, noch_offen=noch_offen, hier=request.full_path,
+                           ohne_name=not (reisender.get("name") or "").strip(), im_zeitraum=im_zeitraum,
+                           zur_freigabe=zur_freigabe, entwuerfe=entwuerfe, nicht_freigegeben=nicht_freigegeben,
+                           aktionen=aktionen, mitarbeiter_person=ist_mitarbeiter(reisender))
+
+
+@bp.route("/abrechnung/festschreiben", methods=["POST"])
+def abrechnung_festschreiben():
+    """Alle Entwürfe der Person im Zeitraum festschreiben (Mitarbeiter: „zur Freigabe einreichen“)."""
+    reisender = _reisender_aus_anfrage(request.form)
+    von, bis = _zeitraum_aus_anfrage(request.form, reisender["id"])
+    con = verbindung()
+    erledigt, fehler = [], []
+    for x in alle_reisen(nutzer=reisender["id"]):
+        if x["status"] == "entwurf" and _im_zeitraum(x, von, bis):
+            z = dict(con.execute("SELECT * FROM reisen WHERE id = ?", (x["id"],)).fetchone())
+            if not _aktionen(z, [])["festschreiben"]:
+                continue
+            meldung = _festschreiben(z, freigeben=False)
+            (fehler.append(meldung) if meldung else erledigt.append(z["nr"]))
+    con.commit()
+    for meldung in fehler:
+        flash(meldung, "fehler")
+    if erledigt:
+        flash(f"{len(erledigt)} {'Reise' if len(erledigt) == 1 else 'Reisen'} festgeschrieben "
+              f"({', '.join(erledigt)}). Sie warten jetzt auf die Freigabe.", "ok")
+    return redirect(url_for("rk.abrechnung", von=von.isoformat(), bis=bis.isoformat(), fuer=reisender["id"]
+                            if ist_unternehmer() else None))
+
+
+@bp.route("/abrechnung/freigeben", methods=["POST"])
+@nur_pruefer
+def abrechnung_alle_freigeben():
+    """Alle festgeschriebenen Reisen einer Person zur Erstattung freigeben."""
+    reisender = alle_nutzer().get(request.form.get("fuer", type=int))
+    if reisender is None:
+        abort(404)
+    con = verbindung()
+    erledigt = []
+    for z in con.execute("SELECT * FROM reisen WHERE nutzer_id = ? AND status = 'festgeschrieben' "
+                         "AND abrechnung_id IS NULL ORDER BY beginn", (reisender["id"],)).fetchall():
+        z = dict(z)
+        if _aktionen(z, [])["freigeben"] and not _festschreiben(z, freigeben=True):
+            erledigt.append(z["nr"])
+    con.commit()
+    if erledigt:
+        flash(f"{len(erledigt)} {'Reise' if len(erledigt) == 1 else 'Reisen'} von {anzeigename(reisender)} "
+              f"zur Erstattung freigegeben ({', '.join(erledigt)}).", "ok")
+    return redirect(_zurueck(request.form.get("zurueck"), url_for("rk.abrechnung", fuer=reisender["id"])))
+
+
+@bp.route("/freigabe")
+@nur_pruefer
+def freigabe():
+    """Arbeitsliste für Unternehmer und Assistenz: alle festgeschriebenen Reisen der Mitarbeiter,
+    nach Person gruppiert, dazu die zuletzt getroffenen Entscheidungen."""
+    personen = alle_nutzer()
+    offen = {z["id"] for z in _offene_freigaben()}
+    mitarbeiter = [i for i, n in personen.items() if ist_mitarbeiter(n)]
+    eintraege = alle_reisen(nutzer=mitarbeiter, mit_storniert=True) if mitarbeiter else []
+    gruppen: dict[int, dict] = {}
+    for x in sorted(eintraege, key=lambda x: x["daten"]["beginn"]):
+        if x["id"] in offen:
+            g_ = gruppen.setdefault(x["nutzer_id"], {"person": personen[x["nutzer_id"]], "reisen": [], "summe": 0})
+            g_["reisen"].append(x)
+            g_["summe"] += (x["ergebnis"] or {}).get("summen", {}).get("gesamt", 0)
+    gruppen_liste = sorted(gruppen.values(), key=lambda g_: anzeigename(g_["person"]).lower())
+    # Zuletzt entschieden: Freigaben und Stornos durch Prüfer (nicht die eigenen Stornos der Reisenden)
+    entschieden = []
+    for x in eintraege:
+        d = x["daten"]
+        if not (ist_unternehmer() or prueft_fuer(d)):
+            continue
+        besitzer = personen[x["nutzer_id"]]["benutzername"].lower()
+        if x["status"] == "storniert" and d["storniert_von"] and d["storniert_von"].lower() != besitzer:
+            entschieden.append((d["storniert_am"], d["storniert_von"], x))
+        elif x["status"] == "freigegeben" and d["freigegeben_von"]:
+            entschieden.append((d["freigegeben_am"], d["freigegeben_von"], x))
+    entschieden.sort(key=lambda t: t[0] or "", reverse=True)
+    eigene_wartend = sum(1 for x in alle_reisen(nutzer=ich()["id"]) if x["status"] == "festgeschrieben") \
+        if ist_assistenz() else 0
+    namen = {i: anzeigename(n) for i, n in personen.items()}
+    return render_template("freigabe.html", gruppen=gruppen_liste, entschieden=entschieden[:12], namen=namen,
+                           anzahl=len(offen), eigene_wartend=eigene_wartend, hier=request.full_path)
+
+
+@bp.route("/abrechnung/vorschau.pdf")
+def abrechnung_vorschau():
+    e = einstellungen()
+    reisender = _reisender_aus_anfrage(request.args)
+    von, bis = _zeitraum_aus_anfrage(request.args, reisender["id"])
+    reisen = [x for x in reisen_im_zeitraum(von, bis, reisender["id"]) if x["ergebnis"] is not None
+              and (abrechenbar(x, reisender) or not ist_unternehmer())]
+    if not reisen:
+        flash("Im gewählten Zeitraum gibt es keine Reisen für eine Abrechnung.", "fehler")
+        return redirect(url_for("rk.abrechnung", monat=f"{von:%Y-%m}"))
+    nr = "Vorschau"
+    daten = pdf.erzeuge(reisen=reisen, posten=buchungen(reisen, e, nr, bis, reisender), e=e, nr=nr,
+                        zeitraum_text=zeitraum_text(von, bis), vorschau=True, logo=marke.logo_pfad("pdf", e),
+                        reisender=(reisender.get("name") or "").strip(), art=abrechnungsart(reisender, e))
+    return Response(daten, mimetype="application/pdf",
+                    headers={"Content-Disposition": "inline; filename=Vorschau_Reisekosten.pdf"})
+
+
+def _posten_json(posten: list[dict]) -> str:
+    return json.dumps([dict(p, datum=p["datum"].isoformat()) for p in posten], ensure_ascii=False)
+
+
+def _posten_aus_json(text: str) -> list[dict]:
+    return [dict(p, datum=date.fromisoformat(p["datum"])) for p in json.loads(text)]
+
+
+@bp.route("/abrechnung/erstellen", methods=["POST"])
+@nur_unternehmer
+def abrechnung_erstellen():
+    e = einstellungen()
+    reisender = _reisender_aus_anfrage(request.form)
+    von, bis = _zeitraum_aus_anfrage(request.form, reisender["id"])
+    fuer = reisender["id"] if ist_unternehmer() else None
+    zurueck = url_for("rk.abrechnung", von=von.isoformat(), bis=bis.isoformat(), fuer=fuer)
+    name = (reisender.get("name") or "").strip()
+    if not name:
+        flash("Für die Abrechnung fehlt der Name der reisenden Person. "
+              + ("Trag ihn unter „Benutzer“ ein." if reisender["id"] != ich()["id"] else "Trag ihn in deinem Profil ein."),
+              "fehler")
+        return redirect(zurueck)
+    reisen = [x for x in reisen_im_zeitraum(von, bis, reisender["id"]) if abrechenbar(x, reisender)]
+    if not reisen:
+        flash("Im gewählten Zeitraum gibt es keine Reisen, die abgerechnet werden können"
+              + (" – Reisen von Mitarbeitern müssen zuerst freigegeben werden." if ist_mitarbeiter(reisender) else "."),
+              "fehler")
+        return redirect(zurueck)
+    con = verbindung()
+    nr = naechste_abrechnungsnr(bis.year)
+    posten = buchungen(reisen, e, nr, bis, reisender)
+    text = zeitraum_text(von, bis)
+    art = abrechnungsart(reisender, e)
+    pdf_daten = pdf.erzeuge(reisen=reisen, posten=posten, e=e, nr=nr, zeitraum_text=text,
+                            logo=marke.logo_pfad("pdf", e), reisender=name, art=art)
+    csv_daten = datev.erzeuge(posten, e, von, bis, f"Reisekosten {nr}")
+    ordner = datenordner() / "abrechnungen"
+    pdf_name = f"{nr}_Reisekostenabrechnung.pdf"
+    csv_name = f"EXTF_Buchungsstapel_{nr}.csv"
+    (ordner / pdf_name).write_bytes(pdf_daten)
+    (ordner / csv_name).write_bytes(csv_daten)
+    summe = sum(x["ergebnis"]["summen"]["gesamt"] for x in reisen)
+    cur = con.execute(
+        "INSERT INTO abrechnungen (nr, von, bis, erstellt, summe, anzahl, pdf, csv, nutzer_id, posten_json, art)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (nr, von.isoformat(), bis.isoformat(), jetzt(), summe, len(reisen), pdf_name, csv_name, reisender["id"],
+         _posten_json(posten), art),
+    )
+    abr_id = cur.lastrowid
+    for x in reisen:
+        # Eigene Reisen von Unternehmern werden damit zugleich festgeschrieben und freigegeben
+        con.execute("UPDATE reisen SET abrechnung_id = ?, ergebnis_json = ?, status = 'freigegeben', "
+                    "festgeschrieben_am = COALESCE(festgeschrieben_am, ?), freigegeben_am = COALESCE(freigegeben_am, ?), "
+                    "freigegeben_von = COALESCE(freigegeben_von, ?) WHERE id = ?",
+                    (abr_id, json.dumps(x["ergebnis"], ensure_ascii=False), jetzt(), jetzt(), ich()["benutzername"],
+                     x["id"]))
+        con.execute("INSERT OR IGNORE INTO reise_abrechnung (reise_id, abrechnung_id) VALUES (?, ?)", (x["id"], abr_id))
+    protokolliere("Abrechnung erstellt", nr, {"zeitraum": text, "reisende": reisender["benutzername"],
+                                              "reisen": [x["nr"] for x in reisen], "summe": summe})
+    con.commit()
+    flash(f"Abrechnung {nr} erstellt: {len(reisen)} {'Reise' if len(reisen) == 1 else 'Reisen'}, {euro(summe)}. "
+          "PDF und DATEV-Datei stehen unter „Bisherige Abrechnungen“.", "ok")
+    return redirect(url_for("rk.abrechnung", monat=f"{von:%Y-%m}", fuer=fuer) + f"#a-{nr}")
+
+
+@bp.route("/abrechnung/<int:abr_id>/erstattet", methods=["POST"])
+@nur_unternehmer
+def abrechnung_erstattet(abr_id):
+    """Alle Reisen einer freigegebenen Abrechnung als vom Firmenkonto erstattet vermerken (oder zurücknehmen)."""
+    con = verbindung()
+    a = con.execute("SELECT * FROM abrechnungen WHERE id = ?", (abr_id,)).fetchone()
+    if a is None or a["status"] != "aktiv":
+        abort(404)
+    erstattet = request.form.get("erstattet") == "1"
+    if erstattet:  # schon einzeln vermerkte Reisen behalten ihr Datum
+        con.execute("UPDATE reisen SET erstattet_am = ? WHERE abrechnung_id = ? AND erstattet_am IS NULL",
+                    (date.today().isoformat(), abr_id))
+    else:
+        con.execute("UPDATE reisen SET erstattet_am = NULL WHERE abrechnung_id = ?", (abr_id,))
+    protokolliere("Erstattung vermerkt" if erstattet else "Erstattung zurückgenommen", a["nr"],
+                  {"abrechnung": a["nr"], "erstattet": erstattet})
+    con.commit()
+    flash(f"{a['nr']}: " + ("als vom Firmenkonto erstattet vermerkt." if erstattet else "Erstattung zurückgenommen."), "ok")
+    return redirect(_zurueck(request.form.get("zurueck"), url_for("rk.abrechnung", fuer=a["nutzer_id"])) + f"#a-{a['nr']}")
+
+
+def _zurueck(ziel: str | None, standard: str) -> str:
+    """Nur Rücksprünge innerhalb von PauschPilot zulassen."""
+    ziel = (ziel or "").split("#")[0]
+    return ziel if ziel.startswith("/") and not ziel.startswith("//") else standard
+
+
+def _storno_pdf(a) -> str | None:
+    """Liefert den Dateinamen des PDFs mit STORNIERT-Wasserzeichen (legt es bei Bedarf an)."""
+    if a["status"] != "storniert":
+        return None
+    ordner = datenordner() / "abrechnungen"
+    name = a["pdf_storno"] or f"{a['nr']}_Reisekostenabrechnung_STORNIERT.pdf"
+    if not (ordner / name).exists():
+        pdf.stempel_storniert(ordner / a["pdf"], ordner / name, datum(a["storniert"] or jetzt()))
+        con = verbindung()
+        con.execute("UPDATE abrechnungen SET pdf_storno = ? WHERE id = ?", (name, a["id"]))
+        con.commit()
+    return name
+
+
+@bp.route("/abrechnung/<int:abr_id>/<art>")
+def abrechnung_datei(abr_id, art):
+    con = verbindung()
+    a = con.execute("SELECT * FROM abrechnungen WHERE id = ?", (abr_id,)).fetchone()
+    if a is None or not darf(a["nutzer_id"]):
+        abort(404)
+    if art not in ("pdf", "original") and not ist_unternehmer():
+        abort(403)  # DATEV-Dateien gehen nur an Unternehmer
+    ordner = datenordner() / "abrechnungen"
+    storno_pdf = _storno_pdf(a)
+    if art == "pdf":
+        name = storno_pdf or a["pdf"]
+        return send_file(ordner / name, mimetype="application/pdf", download_name=name)
+    if art == "original":
+        return send_file(ordner / a["pdf"], mimetype="application/pdf", download_name=a["pdf"])
+    if art == "csv":
+        return send_file(ordner / a["csv"], mimetype="text/csv", as_attachment=True, download_name=a["csv"])
+    if art == "storno" and a["csv_storno"]:
+        return send_file(ordner / a["csv_storno"], mimetype="text/csv", as_attachment=True, download_name=a["csv_storno"])
+    if art == "zip":
+        puffer = io.BytesIO()
+        with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
+            if storno_pdf:
+                z.write(ordner / storno_pdf, storno_pdf)
+                if a["csv_storno"]:
+                    z.write(ordner / a["csv_storno"], a["csv_storno"])
+            else:
+                z.write(ordner / a["pdf"], a["pdf"])
+                z.write(ordner / a["csv"], a["csv"])
+        puffer.seek(0)
+        zusatz = "_STORNO" if storno_pdf else ""
+        return send_file(puffer, mimetype="application/zip", as_attachment=True,
+                         download_name=f"{a['nr']}{zusatz}_fuer_Steuerberater.zip")
+    abort(404)
+
+
+@bp.route("/abrechnung/<int:abr_id>/stornieren", methods=["POST"])
+@nur_unternehmer
+def abrechnung_stornieren(abr_id):
+    con = verbindung()
+    e = einstellungen()
+    a = con.execute("SELECT * FROM abrechnungen WHERE id = ?", (abr_id,)).fetchone()
+    if a is None or a["status"] != "aktiv":
+        abort(404)
+    zeilen = [dict(z) for z in con.execute("SELECT * FROM reisen WHERE abrechnung_id = ? ORDER BY beginn", (abr_id,))]
+    # DATEV-Storno (Generalumkehr) aus dem festgeschriebenen Stand, falls der Steuerberater schon gebucht hat
+    csv_storno = None
+    von, bis = date.fromisoformat(a["von"]), date.fromisoformat(a["bis"])
+    if a["posten_json"]:
+        posten = _posten_aus_json(a["posten_json"])  # genau die Buchungen von damals
+    else:  # Abrechnungen aus Version 1.6 und älter
+        eintraege = [{"daten": z, "ergebnis": json.loads(z["ergebnis_json"])} for z in zeilen if z["ergebnis_json"]]
+        posten = buchungen(eintraege, e, a["nr"], bis, alle_nutzer().get(a["nutzer_id"])) if eintraege else []
+    if posten:
+        csv_storno = f"EXTF_Buchungsstapel_{a['nr']}_STORNO.csv"
+        (datenordner() / "abrechnungen" / csv_storno).write_bytes(
+            datev.erzeuge(posten, e, von, bis, f"Storno {a['nr']}", storno=True))
+    jetzt_text = jetzt()
+    con.execute("UPDATE abrechnungen SET status = 'storniert', storniert = ?, csv_storno = ? WHERE id = ?",
+                (jetzt_text, csv_storno, abr_id))
+    personen = alle_nutzer()
+    for z in zeilen:
+        if ist_mitarbeiter(personen.get(z["nutzer_id"])):
+            # Freigabe bleibt bestehen; die Führungskraft kann einzelne Reisen jetzt stornieren
+            con.execute("UPDATE reisen SET abrechnung_id = NULL WHERE id = ?", (z["id"],))
+        else:  # eigene Reisen von Unternehmern: wieder bearbeitbar wie vor der Abrechnung
+            con.execute("UPDATE reisen SET abrechnung_id = NULL, ergebnis_json = NULL, status = 'entwurf', "
+                        "festgeschrieben_am = NULL, freigegeben_am = NULL, freigegeben_von = NULL WHERE id = ?",
+                        (z["id"],))
+    protokolliere("Abrechnung storniert", a["nr"], {"reisen": [z["nr"] for z in zeilen]})
+    con.commit()
+    try:
+        _storno_pdf(con.execute("SELECT * FROM abrechnungen WHERE id = ?", (abr_id,)).fetchone())
+    except Exception as fehler:  # noqa: BLE001 – Storno gilt trotzdem; PDF wird beim Abruf erneut erzeugt
+        current_app.logger.warning("Storno-PDF für %s nicht erzeugt: %s", a["nr"], fehler)
+    flash(f"Abrechnung {a['nr']} storniert. Sie bleibt mit dem Vermerk STORNIERT im Verlauf. "
+          + ("Die Reisen bleiben freigegeben; fehlerhafte kannst du jetzt einzeln stornieren. "
+             if ist_mitarbeiter(personen.get(a["nutzer_id"])) else
+             "Die Reisen sind wieder Entwürfe und können korrigiert werden. ")
+          + "Hatte der Steuerberater sie schon gebucht, gib ihm die DATEV-Storno-Datei.", "ok")
+    return redirect(url_for("rk.abrechnung", von=a["von"], bis=a["bis"], fuer=a["nutzer_id"]))
+
+
+# ---------------------------------------------------------------- Einstellungen
+FELDER = ["firma", "firma_strasse", "firma_plz", "firma_ort", "firma_land", "abrechnungsart", "skr", "konto_vma",
+          "konto_fahrt", "konto_uebernachtung", "gegenkonto", "an_konto_vma", "an_konto_fahrt",
+          "an_konto_uebernachtung", "an_gegenkonto", "datev_berater", "datev_mandant", "wj_beginn_monat",
+          "sachkontenlaenge", "diktatkuerzel", "buchung_je", "km_satz", "startort", "logo_kopf", "logo_pdf",
+          *farben.FELDER]
+
+
+@bp.route("/einstellungen", methods=["GET", "POST"])
+@nur_unternehmer
+def einstellungen_seite():
+    if request.method == "POST":
+        werte = {f: request.form.get(f, "").strip() for f in FELDER}
+        if werte["abrechnungsart"] not in ("unternehmer", "arbeitnehmer"):
+            werte["abrechnungsart"] = "unternehmer"
+        if werte["skr"] not in ("03", "04"):
+            werte["skr"] = "03"
+        try:
+            zahl(werte["km_satz"] or "0,30")
+        except ValueError:
+            flash("Der Kilometersatz ist keine gültige Zahl.", "fehler")
+            werte["km_satz"] = "0,30"
+        for art, name in (("kopf", "Kopfzeile"), ("pdf", "Abrechnung")):
+            if werte[f"logo_{art}"] not in ("eigen", "keins"):
+                werte[f"logo_{art}"] = "keins"
+            datei = request.files.get(f"logo_{art}_datei")
+            if datei and datei.filename:
+                fehler = marke.speichere(art, datei)
+                if fehler:
+                    flash(f"Logo für die {name}: {fehler}", "fehler")
+                else:
+                    werte[f"logo_{art}"] = "eigen"
+                    protokolliere("Logo hochgeladen", art, {"datei": datei.filename})
+            if werte[f"logo_{art}"] == "eigen" and marke.eigene_datei(art) is None:
+                flash(f"Für die {name} ist noch kein Logo hochgeladen – bitte eine Datei auswählen.", "fehler")
+                werte[f"logo_{art}"] = "keins"
+        bisher = einstellungen()
+        for f in farben.FELDER:
+            werte[f] = werte[f] or farben.werte(bisher)[f]  # leeres Feld = bisherige Farbe behalten
+        farbwerte, farbfehler = farben.pruefen(werte)
+        if farbfehler:
+            for f in farbfehler.values():
+                flash(f"{f['text']} Vorschlag: {f['vorschlag']}. Die Farben wurden nicht geändert.", "fehler")
+            farbwerte = farben.werte(bisher)
+        werte.update(farbwerte)
+        speichere_einstellungen(werte)
+        flash("Systemeinstellungen gespeichert.", "ok")
+        return redirect(url_for("rk.einstellungen_seite"))
+    konten = {f"{skr}-{art}": standardkonten(skr, art) for skr in ("03", "04") for art in ("unternehmer", "arbeitnehmer")}
+    e = einstellungen()
+    vorschau = {art: {"eigen": marke.eigene_datei(art) is not None,
+                      "aktiv": marke.logo_pfad(art, e) is not None,
+                      "v": marke.version(marke.logo_pfad(art, e))} for art in ("kopf", "pdf")}
+    return render_template("einstellungen.html", e=e, konten=konten, vorschau=vorschau, vorlagen=farben.VORLAGEN,
+                           farbwerte=farben.werte(e), standardfarben=farben.STANDARD)
+
+
+@bp.route("/einstellungen/farben", methods=["POST"])
+@nur_unternehmer
+def farben_vorschau():
+    """Live-Vorschau beim Auswählen: berechnete Farbvariablen und Prüfergebnis (speichert nichts)."""
+    w, fehler = farben.pruefen(request.form)
+    return jsonify({"variablen": farben.variablen(w), "fehler": fehler})
+
+
+def _steuersatz_pruefen(text: str) -> str | None:
+    try:
+        satz = zahl(text or "40")
+    except ValueError:
+        return None
+    if not 0 <= satz <= 100:
+        return None
+    return f"{satz:g}".replace(".", ",")
+
+
+@bp.route("/statistik")
+def statistik_seite():
+    me = ich()
+    ansicht = request.args.get("ansicht") if ist_unternehmer() else None
+    if ansicht == "mitarbeiter":
+        ids = [i for i, n in alle_nutzer().items() if ist_mitarbeiter(n)]
+    else:
+        ansicht, ids = "eigene", [me["id"]]
+    jahre = statistik.jahre_mit_reisen(ids) or [date.today().year]
+    jahr = request.args.get("jahr", type=int) or jahre[0]
+    if jahr not in jahre:
+        jahre = sorted(set(jahre) | {jahr}, reverse=True)
+    try:
+        satz = zahl(me.get("steuersatz") or "40")
+    except ValueError:
+        satz = 40.0
+    return render_template("statistik.html", s=statistik.auswerten(jahr, satz, ids), jahre=jahre, jahr=jahr,
+                           ansicht=ansicht, mitarbeiter_da=bool(ids) if ansicht == "mitarbeiter" else None,
+                           zeige_ersparnis=ist_unternehmer() and ansicht == "eigene")
+
+
+@bp.route("/profil", methods=["GET", "POST"])
+def profil():
+    me = ich()
+    if request.method == "POST":
+        name = _einzeilig(request.form.get("name", ""))
+        werte = {"name": name}
+        if ist_unternehmer():
+            satz = _steuersatz_pruefen(request.form.get("steuersatz", ""))
+            if satz is None:
+                flash("Der Steuersatz muss eine Zahl zwischen 0 und 100 sein.", "fehler")
+                return redirect(url_for("rk.profil"))
+            werte["steuersatz"] = satz
+        con = verbindung()
+        con.execute(f"UPDATE nutzer SET {', '.join(k + ' = ?' for k in werte)} WHERE id = ?",
+                    list(werte.values()) + [me["id"]])
+        protokolliere("Profil geändert", me["benutzername"], werte)
+        con.commit()
+        flash("Profil gespeichert.", "ok")
+        return redirect(url_for("rk.profil"))
+    return render_template("profil.html", n=me, rolle=ROLLEN.get(me["rolle"], ""),
+                           ist_admin=me["benutzername"] == ADMIN)
+
+
+@bp.route("/ueber")
+def ueber():
+    return render_template("ueber.html", komponenten=lizenzen.komponenten(), eigene=lizenzen.eigene_lizenz(),
+                           umgebung=lizenzen.laufzeit())
+
+
+@bp.route("/hilfe")
+def hilfe():
+    """Hilfe zu allen Bereichen, zugeschnitten auf die Rolle; Beträge aus den hinterlegten Pauschalen."""
+    e = einstellungen()
+    jahr = date.today().year
+    p = lade_pauschalen()
+    try:
+        satz = p.get(jahr, INLAND)
+    except ValueError:
+        satz = None
+    return render_template("hilfe.html", satz=satz, jahr=satz.jahr if satz else jahr, km=km_satz_cent(e),
+                           auslaender=max(len(p.laender(jahr)) - 1, 0), e=e,
+                           kuerzung_f=round(satz.voll * 0.2) if satz else 0,
+                           kuerzung_ma=round(satz.voll * 0.4) if satz else 0)
+
+
+# ---------------------------------------------------------------- Pauschalen
+@bp.route("/pauschalen", methods=["GET", "POST"])
+@nur_unternehmer
+def pauschalen():
+    con = verbindung()
+    jahre = [z[0] for z in con.execute("SELECT DISTINCT jahr FROM pauschalen ORDER BY jahr DESC")]
+    jahr = request.values.get("jahr", type=int) or (jahre[0] if jahre else date.today().year)
+    if request.method == "POST":
+        f = request.form
+        zeilen, fehler = [], []
+        for i, land in enumerate(f.getlist("land")):
+            if not land.strip() or str(i) in f.getlist("loeschen"):
+                continue
+            try:
+                zeilen.append((jahr, land.strip(), f.getlist("ort")[i].strip(), zahl(f.getlist("voll")[i]),
+                               zahl(f.getlist("teil")[i]), zahl(f.getlist("nacht")[i]), f.getlist("hinweis")[i].strip(), i))
+            except (ValueError, IndexError):
+                fehler.append(f"Zeile „{land.strip()}“ enthält keinen gültigen Betrag.")
+        if not any(z[1] == INLAND and not z[2] for z in zeilen):
+            fehler.append(f"Die Zeile „{INLAND}“ (Inland) muss erhalten bleiben.")
+        if fehler:  # nichts speichern – sonst ginge die fehlerhafte Zeile verloren
+            for text in fehler[:5]:
+                flash(text, "fehler")
+            flash(f"Die Pauschalen {jahr} wurden nicht gespeichert. Bitte korrigieren und erneut speichern.", "fehler")
+            return redirect(url_for("rk.pauschalen", jahr=jahr))
+        con.execute("DELETE FROM pauschalen WHERE jahr = ?", (jahr,))
+        con.executemany("INSERT OR REPLACE INTO pauschalen (jahr, land, ort, voll, teil, nacht, hinweis, sortierung)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", zeilen)
+        protokolliere("Pauschalen geändert", str(jahr), {"zeilen": len(zeilen)})
+        con.commit()
+        flash(f"Pauschalen {jahr} gespeichert ({len(zeilen)} Zeilen).", "ok")
+        return redirect(url_for("rk.pauschalen", jahr=jahr))
+    zeilen = [dict(z) for z in con.execute(
+        "SELECT * FROM pauschalen WHERE jahr = ? ORDER BY land != 'Deutschland', sortierung, land, ort", (jahr,))]
+    return render_template("pauschalen.html", jahr=jahr, jahre=jahre, zeilen=zeilen)
+
+
+@bp.route("/pauschalen/neues-jahr", methods=["POST"])
+@nur_unternehmer
+def pauschalen_neues_jahr():
+    con = verbindung()
+    quelle = request.form.get("quelle", type=int)
+    ziel = request.form.get("ziel", type=int)
+    if not quelle or not ziel or ziel < 2000 or ziel > 2100:
+        flash("Bitte ein gültiges Jahr angeben.", "fehler")
+        return redirect(url_for("rk.pauschalen"))
+    if con.execute("SELECT 1 FROM pauschalen WHERE jahr = ?", (ziel,)).fetchone():
+        flash(f"Für {ziel} gibt es schon Pauschalen.", "fehler")
+        return redirect(url_for("rk.pauschalen", jahr=ziel))
+    con.execute("INSERT INTO pauschalen (jahr, land, ort, voll, teil, nacht, hinweis, sortierung) "
+                "SELECT ?, land, ort, voll, teil, nacht, hinweis, sortierung FROM pauschalen WHERE jahr = ?",
+                (ziel, quelle))
+    protokolliere("Pauschalen-Jahr angelegt", str(ziel), {"kopie_von": quelle})
+    con.commit()
+    flash(f"Pauschalen {ziel} als Kopie von {quelle} angelegt. Bitte mit dem neuen BMF-Schreiben abgleichen.", "ok")
+    return redirect(url_for("rk.pauschalen", jahr=ziel))
+
+
+@bp.route("/pauschalen/import", methods=["POST"])
+@nur_unternehmer
+def pauschalen_import():
+    con = verbindung()
+    jahr = request.form.get("jahr", type=int)
+    datei = request.files.get("datei")
+    text = ""
+    if datei and datei.filename:
+        roh = datei.read()
+        for kodierung in ("utf-8-sig", "cp1252"):
+            try:
+                text = roh.decode(kodierung)
+                break
+            except UnicodeDecodeError:
+                continue
+    if not jahr or not text:
+        flash("Bitte Jahr und CSV-Datei angeben.", "fehler")
+        return redirect(url_for("rk.pauschalen", jahr=jahr))
+    try:
+        n = pauschalen_aus_csv(con, jahr, text)
+    except (ValueError, IndexError) as err:
+        flash(f"Import fehlgeschlagen: {err}", "fehler")
+        return redirect(url_for("rk.pauschalen", jahr=jahr))
+    protokolliere("Pauschalen importiert", str(jahr), {"zeilen": n})
+    con.commit()
+    flash(f"{n} Zeilen für {jahr} importiert.", "ok")
+    return redirect(url_for("rk.pauschalen", jahr=jahr))
+
+
+@bp.route("/pauschalen/export")
+@nur_unternehmer
+def pauschalen_export():
+    con = verbindung()
+    jahr = request.args.get("jahr", type=int)
+    zeilen = ["Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis"]
+    for z in con.execute("SELECT * FROM pauschalen WHERE jahr = ? ORDER BY land != 'Deutschland', sortierung, land, ort",
+                         (jahr,)):
+        def f(x):
+            return f"{x:g}".replace(".", ",")
+        zeilen.append(";".join([z["land"], z["ort"], f(z["voll"]), f(z["teil"]), f(z["nacht"]), z["hinweis"]]))
+    return Response("\r\n".join(zeilen) + "\r\n", mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename=Pauschalen_{jahr}.csv"})
+
+
+# ---------------------------------------------------------------- Sicherung
+@bp.route("/sicherung")
+@nur_unternehmer
+def sicherung():
+    con = verbindung()
+    protokoll = [dict(z) for z in con.execute("SELECT * FROM protokoll ORDER BY id DESC LIMIT 200")]
+    anzahl = con.execute("SELECT COUNT(*) FROM reisen").fetchone()[0]
+    return render_template("sicherung.html", protokoll=protokoll, anzahl=anzahl, ordner=str(datenordner()))
+
+
+def _sicherungs_zip() -> io.BytesIO:
+    puffer = io.BytesIO()
+    with tempfile.TemporaryDirectory() as tmp:
+        kopie = Path(tmp) / "reisekosten.sqlite"
+        ziel = sqlite3.connect(kopie)
+        verbindung().backup(ziel)
+        ziel.close()
+        with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
+            z.write(kopie, "reisekosten.sqlite")
+            for unterordner in ("abrechnungen", "logo"):
+                for datei in sorted((datenordner() / unterordner).glob("*")):
+                    if datei.is_file():
+                        z.write(datei, f"{unterordner}/{datei.name}")
+    puffer.seek(0)
+    return puffer
+
+
+@bp.route("/sicherung/herunterladen")
+@nur_unternehmer
+def sicherung_herunterladen():
+    return send_file(_sicherungs_zip(), mimetype="application/zip", as_attachment=True,
+                     download_name=f"PauschPilot_Sicherung_{datetime.now():%Y-%m-%d_%H%M}.zip")
+
+
+@bp.route("/sicherung/wiederherstellen", methods=["POST"])
+@nur_unternehmer
+def sicherung_wiederherstellen():
+    datei = request.files.get("datei")
+    if not datei or not datei.filename:
+        flash("Bitte eine Sicherungsdatei auswählen.", "fehler")
+        return redirect(url_for("rk.sicherung"))
+    try:
+        archiv = zipfile.ZipFile(io.BytesIO(datei.read()))
+        if "reisekosten.sqlite" not in archiv.namelist():
+            raise ValueError("In der Datei fehlt reisekosten.sqlite.")
+        with tempfile.TemporaryDirectory() as tmp:
+            pfad = Path(tmp) / "reisekosten.sqlite"
+            pfad.write_bytes(archiv.read("reisekosten.sqlite"))
+            pruef = sqlite3.connect(pfad)
+            pruef.execute("SELECT COUNT(*) FROM reisen").fetchone()
+            pruef.close()
+            ordner = datenordner()
+            (ordner / f"vor_wiederherstellung_{datetime.now():%Y%m%d_%H%M%S}.zip").write_bytes(
+                _sicherungs_zip().getvalue())
+            schliessen()
+            for rest in ("-wal", "-shm"):
+                Path(str(db_pfad()) + rest).unlink(missing_ok=True)
+            shutil.copy(pfad, db_pfad())
+            aktualisieren(verbindung())  # ältere Sicherungen auf den aktuellen Stand bringen
+            schliessen()
+            for name in archiv.namelist():
+                for unterordner in ("abrechnungen", "logo"):
+                    if name.startswith(f"{unterordner}/") and not name.endswith("/") and ".." not in name:
+                        (ordner / unterordner).mkdir(exist_ok=True)
+                        (ordner / unterordner / Path(name).name).write_bytes(archiv.read(name))
+    except (zipfile.BadZipFile, sqlite3.DatabaseError, ValueError) as err:
+        flash(f"Wiederherstellen nicht möglich: {err}", "fehler")
+        return redirect(url_for("rk.sicherung"))
+    flash("Sicherung wiederhergestellt. Der vorherige Stand liegt zusätzlich im Datenordner.", "ok")
+    return redirect(url_for("rk.uebersicht"))

@@ -1,0 +1,8 @@
+# Laufende Daten der App (Datenbank, erstellte Abrechnungen) gehoeren nicht ins Repo
+data/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.zip

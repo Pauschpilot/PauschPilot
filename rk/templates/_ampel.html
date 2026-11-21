@@ -1,0 +1,13 @@
+{# Status einer Reise als Ampel: rot = Entwurf, gelb = festgeschrieben (wartet auf Freigabe),
+   grün = freigegeben, aus = storniert. Der Text steht immer dabei – die Farbe allein trägt keine Information. #}
+{% macro ampel(status, erstattet_am=None, gross=False) -%}
+{% set info = status_info.get(status) or status_info['entwurf'] %}
+{# Freigegeben und erstattet = Endzustand: grüne Ampel mit „Erstattet“ #}
+{% set fertig = erstattet_am and status == 'freigegeben' %}
+<span class="status status-{{ status }}{{ ' status-erstattet' if fertig }}{{ ' gross' if gross }}"
+      title="{% if fertig %}Am {{ erstattet_am|datum }} vom Firmenkonto erstattet{% else %}{{ info.text }} – {{ info.hinweis }}{% endif %}">
+  <span class="ampel ampel-{{ info.ampel }}" aria-hidden="true"><i class="lampe l-rot"></i><i class="lampe l-gelb"></i><i class="lampe l-gruen"></i></span>
+  <span class="status-text">{% if fertig %}Erstattet{% else %}{{ info.text }}{% endif %}</span>
+  {%- if erstattet_am and not fertig and status != 'storniert' %}<span class="erstattet-marke" title="Am {{ erstattet_am|datum }} vom Firmenkonto erstattet">erstattet</span>{% endif %}
+</span>
+{%- endmacro %}

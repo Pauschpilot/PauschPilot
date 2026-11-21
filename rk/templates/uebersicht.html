@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block titel %}Reisen {{ jahr }}{% endblock %}
+{% from "_ampel.html" import ampel with context %}
+{% block inhalt %}
+<div class="leiste">
+  <div class="jahrwahl">
+    <h1>Reisen {{ jahr }}{% if wer_titel %} <span class="wer-titel">– {{ wer_titel }}</span>{% endif %}</h1>
+    <form method="get" class="inline auswahlzeile">
+      {% if jahre|length > 1 %}
+      <label class="unsichtbar" for="jahr">Jahr wählen</label>
+      <select id="jahr" name="jahr" onchange="this.form.submit()">
+        {% for j in jahre %}<option value="{{ j }}" {% if j == jahr %}selected{% endif %}>{{ j }}</option>{% endfor %}
+      </select>
+      {% else %}<input type="hidden" name="jahr" value="{{ jahr }}">{% endif %}
+      {% if personen %}
+      <label class="unsichtbar" for="wer">Wessen Reisen?</label>
+      <select id="wer" name="wer" onchange="this.form.submit()">
+        <option value="ich" {% if wer == 'ich' %}selected{% endif %}>Meine Reisen</option>
+        <option value="mitarbeiter" {% if wer == 'mitarbeiter' %}selected{% endif %}>Alle Mitarbeiter</option>
+        <option value="alle" {% if wer == 'alle' %}selected{% endif %}>Alle Personen</option>
+        <optgroup label="Einzelne Person">
+          {% for pe in personen %}<option value="{{ pe.id }}" {% if wer == pe.id|string %}selected{% endif %}>{{ pe.anzeige }}{% if not pe.aktiv %} (deaktiviert){% endif %}</option>{% endfor %}
+        </optgroup>
+      </select>
+      {% endif %}
+      <noscript><button class="knopf knopf-klein" type="submit">Anzeigen</button></noscript>
+    </form>
+  </div>
+  <a class="knopf knopf-haupt" href="{{ url_for('rk.reise', fuer=wer if einzelperson else None) }}">Neue Reise erfassen</a>
+</div>
+
+{% if summe.anzahl %}
+<dl class="kennzahlen">
+  <div><dt>Verpflegung</dt><dd>{{ summe.vma|euro }}</dd></div>
+  <div><dt>{% if summe.uebernachtung %}Fahrt und Übernachtung{% else %}Fahrtkosten{% endif %}</dt><dd>{{ summe.fahrt|euro }}</dd></div>
+  <div><dt>Reisen</dt><dd>{{ summe.anzahl }}</dd></div>
+  <div><dt>Noch nicht abgerechnet</dt><dd>{{ summe.offen }}</dd></div>
+</dl>
+{% endif %}
+
+{% for g in gruppen %}
+<section class="monat" id="m-{{ g.monat }}">
+  <header class="monat-kopf">
+    <h2>{{ g.name }}</h2>
+    <span class="monat-summe">{{ g.summe|euro }}</span>
+    <span class="monat-status">
+      {% set monat_link = url_for('rk.abrechnung', monat='%d-%02d'|format(jahr, g.monat), fuer=wer if einzelperson else None) %}
+      {% if ist_unternehmer %}
+        {% if g.zur_freigabe %}<a class="knopf knopf-klein knopf-freigabe" href="{{ monat_link }}#zur-freigabe">{{ g.zur_freigabe }} zur Freigabe</a>{% endif %}
+        {% if g.abrechenbar %}<a class="knopf knopf-klein" href="{{ monat_link }}">{{ g.abrechenbar }} abrechnen</a>{% endif %}
+      {% elif g.entwuerfe %}
+        <a class="knopf knopf-klein" href="{{ monat_link }}">{{ g.entwuerfe }} {{ "Entwurf" if g.entwuerfe == 1 else "Entwürfe" }} – festschreiben</a>
+      {% endif %}
+      {% for a in g.abrechnungen %}
+        <a class="marke-abgerechnet" href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='pdf') }}" title="Abrechnung als PDF öffnen">abgerechnet mit {{ a.nr }}{% if wer in ('mitarbeiter', 'alle') %} ({{ namen.get(a.nutzer_id, '') }}){% endif %}</a>
+      {% endfor %}
+    </span>
+  </header>
+  <ol class="reiseliste">
+    {% for x in g.reisen %}
+    {% set d = x.daten %}{% set erg = x.ergebnis %}
+    <li id="r-{{ d.nr }}" class="reise {% if x.status == 'storniert' %}ist-storniert{% endif %}">
+      <a href="{{ url_for('rk.reise', reise_id=d.id) }}" class="reise-link">
+        <span class="reise-zeit">{{ d.beginn|zeitraum(d.ende) }}</span>
+        <span class="reise-ziel"><strong>{{ d.ziel }}</strong>{% if d.land != 'Deutschland' %} <em class="land">{{ d.land }}</em>{% endif %}
+          <small>{% if wer in ('mitarbeiter', 'alle') %}<span class="person">{{ namen.get(d.nutzer_id, '') }}</span> · {% endif %}{{ d.anlass }}{% if d.kunde %} – {{ d.kunde }}{% endif %}</small></span>
+        {% if erg %}
+        <span class="tagstreifen" aria-label="{{ erg.anzahl_tage }} Kalendertage">
+          {% for t in erg.tage %}
+            <i class="tag tag-{{ 'voll' if t.art == 'voll' else ('null' if not t.betrag else 'teil') }}{% if t.kuerzung %} tag-gekuerzt{% endif %}"
+               title="{{ t.datum|datum(true) }}: {{ art_text[t.art] }}, {{ t.betrag|euro }}"></i>
+          {% endfor %}
+        </span>
+        <span class="reise-betrag">{{ erg.summen.gesamt|euro }}
+          {% if erg.summen.fahrt %}<small>davon Fahrt {{ erg.summen.fahrt|euro }}</small>{% endif %}</span>
+        {% else %}
+        <span class="reise-betrag fehler-text">Bitte prüfen</span>
+        {% endif %}
+        <span class="reise-nr">{{ d.nr }}
+          {{ ampel(x.status, d.erstattet_am) }}
+          {% if erg and erg.warnungen and x.status != 'storniert' %}<span class="warnpunkt" title="{{ erg.warnungen|join(' ') }}">Hinweis</span>{% endif %}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% else %}
+<section class="leer">
+  <div>
+    <h2>Noch keine Reisen in {{ jahr }}{% if wer_titel %} ({{ wer_titel }}){% endif %}</h2>
+    {% if wer == 'ich' %}
+    <p>Trag deine erste Reise ein: Beginn, Ende und Ziel genügen. Die Pauschalen rechnet PauschPilot selbst aus.</p>
+    <a class="knopf knopf-haupt" href="{{ url_for('rk.reise') }}">Erste Reise erfassen</a>
+    {% elif einzelperson %}
+    <p>Du kannst eine Reise für {{ wer_titel }} erfassen, zum Beispiel wenn die Person selbst keinen Zugang nutzt.</p>
+    <a class="knopf knopf-haupt" href="{{ url_for('rk.reise', fuer=wer) }}">Reise für {{ wer_titel }} erfassen</a>
+    {% else %}
+    <p>Sobald Mitarbeiter Reisen erfassen, erscheinen sie hier.</p>
+    {% endif %}
+  </div>
+  <img class="leer-pilot" src="{{ url_for('static', filename='pp/pilot.webp') }}" alt="" width="130" height="160">
+</section>
+{% endfor %}
+
+{% if gruppen %}
+<p class="legende">
+  <span>{{ ampel('entwurf') }}</span><span>{{ ampel('festgeschrieben') }} wartet auf Freigabe</span>
+  <span>{{ ampel('freigegeben') }}</span><span>{{ ampel('freigegeben', '2026-01-01') }}</span><span>{{ ampel('storniert') }}</span>
+</p>
+<p class="legende">
+  <span><i class="tag tag-teil"></i> An-/Abreise oder eintägig</span>
+  <span><i class="tag tag-voll"></i> voller Tag</span>
+  <span><i class="tag tag-teil tag-gekuerzt"></i> wegen Mahlzeit gekürzt</span>
+  <span><i class="tag tag-null"></i> keine Pauschale</span>
+</p>
+{% endif %}
+{% endblock %}

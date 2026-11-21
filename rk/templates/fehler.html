@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block titel %}{{ titel }}{% endblock %}
+{% block inhalt %}
+<section class="leer">
+  <div>
+    <h1>{{ titel }}</h1>
+    <p>{{ text }}</p>
+    <a class="knopf knopf-haupt" href="{{ url_for('rk.uebersicht') }}">Zur Übersicht</a>
+  </div>
+  <img class="leer-pilot" src="{{ url_for('static', filename='pp/pilot.webp') }}" alt="" width="130" height="160">
+</section>
+{% endblock %}

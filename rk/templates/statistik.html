@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% block titel %}Statistik {{ jahr }}{% endblock %}
+{% block inhalt %}
+{% set mitarbeiter = ansicht == 'mitarbeiter' %}
+<div class="leiste">
+  <div class="jahrwahl">
+    <h1>Statistik {{ jahr }}</h1>
+    {% if jahre|length > 1 %}
+    <form method="get" class="inline">
+      {% if mitarbeiter %}<input type="hidden" name="ansicht" value="mitarbeiter">{% endif %}
+      <label class="unsichtbar" for="jahr">Jahr wählen</label>
+      <select id="jahr" name="jahr" onchange="this.form.submit()">
+        {% for j in jahre %}<option value="{{ j }}" {% if j == jahr %}selected{% endif %}>{{ j }}</option>{% endfor %}
+      </select>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if ist_unternehmer %}
+<nav class="reiter" aria-label="Auswertung für">
+  <a href="{{ url_for('rk.statistik_seite', jahr=jahr) }}" {% if not mitarbeiter %}aria-current="page"{% endif %}>Meine Reisen</a>
+  <a href="{{ url_for('rk.statistik_seite', jahr=jahr, ansicht='mitarbeiter') }}" {% if mitarbeiter %}aria-current="page"{% endif %}>Mitarbeiter</a>
+</nav>
+{% endif %}
+
+{% if zeige_ersparnis %}
+<section class="ersparnis" aria-labelledby="ersparnis-titel">
+  <div>
+    <p class="ersparnis-vor" id="ersparnis-titel">Durch die Nutzung von PauschPilot</p>
+    <p class="ersparnis-wert">{{ s.ersparnis|euro_ganz }}</p>
+    <p class="ersparnis-nach">nicht dem Finanzamt geschenkt</p>
+    <p class="ersparnis-rechnung">Geschätzt: {{ s.summe.gesamt|euro }} abgesetzte Pauschalen × {{ s.steuersatz|zahl }} % Steuersatz
+      (<a href="{{ url_for('rk.profil') }}">im Profil anpassen</a>).</p>
+  </div>
+  <img class="ersparnis-pilot" src="{{ url_for('static', filename='pp/pilot.webp') }}" alt="" width="130" height="160">
+</section>
+{% elif mitarbeiter and s.anzahl %}
+<section class="ersparnis ersparnis-team" aria-labelledby="team-titel">
+  <div>
+    <p class="ersparnis-vor" id="team-titel">Deine Mitarbeiter haben {{ jahr }}</p>
+    <p class="ersparnis-wert">{{ s.summe.gesamt|euro_ganz }}</p>
+    <p class="ersparnis-nach">an Reisepauschalen erhalten</p>
+    <p class="ersparnis-rechnung">{{ s.anzahl_personen }} {{ "Person" if s.anzahl_personen == 1 else "Personen" }}, {{ s.anzahl }} {{ "Reise" if s.anzahl == 1 else "Reisen" }}.
+      Bis zur Höhe der Pauschalen steuer- und sozialversicherungsfrei (§ 3 Nr. 16 EStG).</p>
+  </div>
+  <img class="ersparnis-pilot" src="{{ url_for('static', filename='pp/pilot.webp') }}" alt="" width="130" height="160">
+</section>
+{% endif %}
+
+{% if mitarbeiter and not mitarbeiter_da %}
+<section class="leer">
+  <div>
+    <h2>Noch keine Mitarbeiter angelegt</h2>
+    <p>Lege unter „Benutzer“ Zugänge mit der Rolle Nutzer oder Assistenz an. Ihre Reisen erscheinen dann hier zusammengefasst.</p>
+    <a class="knopf knopf-haupt" href="{{ url_for('rk.benutzer') }}#neu">Benutzer anlegen</a>
+  </div>
+</section>
+{% elif not s.anzahl %}
+<p class="leer-text">{% if mitarbeiter %}Deine Mitarbeiter haben für {{ jahr }} noch keine Reisen erfasst.{% else %}Für {{ jahr }} sind noch keine Reisen erfasst. Sobald du Reisen einträgst, erscheinen hier die Auswertungen.{% endif %}</p>
+{% else %}
+
+<dl class="kacheln">
+  {% if mitarbeiter %}
+  <div><dt>Noch nicht erstattet{% if s.nicht_erstattet.reisen %} ({{ s.nicht_erstattet.reisen }} {{ "Reise" if s.nicht_erstattet.reisen == 1 else "Reisen" }}){% endif %}</dt><dd>{{ s.nicht_erstattet.betrag|euro }}</dd></div>
+  {% else %}
+  <div><dt>Pauschalen gesamt</dt><dd>{{ s.summe.gesamt|euro }}</dd></div>
+  {% endif %}
+  <div><dt>Reisen</dt><dd>{{ s.anzahl }}</dd></div>
+  <div><dt>Reisetage</dt><dd>{{ s.summe.tage }}</dd></div>
+  <div><dt>Stunden unterwegs</dt><dd>{{ s.summe.stunden|round|int }}</dd></div>
+  <div><dt>Durchschnitt je Reise</dt><dd>{{ s.schnitt|euro }}</dd></div>
+  <div><dt>Kürzung für Mahlzeiten</dt><dd>{{ s.summe.kuerzung|euro }}</dd></div>
+</dl>
+
+{% set g = s.saeulen %}
+<section class="karte diagramm">
+  <div class="diagramm-kopf">
+    <h2>Pauschalen je Monat</h2>
+    <ul class="legende-liste">
+      <li><i style="background: #2a78d6"></i>Verpflegung</li>
+      <li><i style="background: #eb6834"></i>{{ s.fahrt_name }}</li>
+    </ul>
+  </div>
+  <div class="saeulen-rahmen">
+  <svg class="saeulen" viewBox="0 0 {{ g.breite }} {{ g.hoehe }}" role="img" aria-label="Pauschalen je Monat {{ jahr }}, gestapelt nach Verpflegung und {{ s.fahrt_name }}">
+    {% for l in g.linien %}
+      <line x1="{{ g.links }}" x2="{{ g.rechts }}" y1="{{ l.y }}" y2="{{ l.y }}" class="{{ 'achse' if loop.first else 'gitter' }}"/>
+      <text x="{{ g.links - 8 }}" y="{{ l.y + 4 }}" class="ticks" text-anchor="end">{{ l.text }}</text>
+    {% endfor %}
+    {% for sp in g.spalten %}
+      <g class="spalte" tabindex="0"
+         data-titel="{{ sp.name }} {{ jahr }}"
+         data-zeilen='{{ [[sp.vma|euro, "Verpflegung", "#2a78d6"], [sp.fahrt|euro, s.fahrt_name, "#eb6834"], [sp.gesamt|euro, "Gesamt", ""], [sp.reisen|string, "Reisen", ""]]|tojson }}'>
+        <rect class="treffer" x="{{ sp.treffer_x }}" y="{{ g.oben }}" width="{{ sp.treffer_b }}" height="{{ g.basis - g.oben }}"/>
+        {% for seg in sp.segmente %}<path d="{{ seg.pfad }}" fill="{{ seg.farbe }}"/>{% endfor %}
+        {% if sp.beschriften %}<text x="{{ sp.mitte }}" y="{{ sp.kappe }}" class="wert" text-anchor="middle">{{ sp.gesamt|euro }}</text>{% endif %}
+        <text x="{{ sp.mitte }}" y="{{ g.unten_text }}" class="ticks" text-anchor="middle">{{ sp.kurz }}</text>
+      </g>
+    {% endfor %}
+  </svg>
+  </div>
+  <details class="tabellenansicht">
+    <summary>Als Tabelle anzeigen</summary>
+    <table class="liste">
+      <thead><tr><th>Monat</th><th class="r">Reisen</th><th class="r">Verpflegung</th><th class="r">{{ s.fahrt_name }}</th><th class="r">Gesamt</th></tr></thead>
+      <tbody>
+      {% for m in s.monate %}
+        <tr><td>{{ m.name }}</td><td class="r">{{ m.reisen }}</td><td class="r">{{ m.vma|euro }}</td><td class="r">{{ m.fahrt|euro }}</td><td class="r">{{ m.gesamt|euro }}</td></tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><td>Summe</td><td class="r">{{ s.anzahl }}</td><td class="r">{{ s.summe.vma|euro }}</td><td class="r">{{ s.summe.fahrt|euro }}</td><td class="r"><strong>{{ s.summe.gesamt|euro }}</strong></td></tr></tfoot>
+    </table>
+  </details>
+</section>
+
+<div class="diagramm-raster{% if mitarbeiter %} vier{% endif %}">
+  {% if mitarbeiter %}
+  <section class="karte diagramm">
+    <h2>Mitarbeiter</h2>
+    <p class="hilfe">Pauschalen je Person, die größten zuerst</p>
+    <ol class="rangliste breite-namen">
+      {% for z in s.personen.eintraege %}
+      <li tabindex="0" data-titel="{{ z.name }}" data-zeilen='{{ [[z.betrag|euro, z.reisen|string ~ (" Reise" if z.reisen == 1 else " Reisen"), "#2a78d6"], [z.offen|euro, "noch nicht erstattet", ""]]|tojson }}'>
+        <span class="rang-name">{{ z.name }}</span>
+        <span class="rang-spur"><span class="rang-balken{% if z.weitere %} grau{% endif %}" style="width: calc((100% - 5.5rem) * {{ z.breite / 100 }})"></span><span class="rang-wert">{{ z.betrag|euro }}</span></span>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% endif %}
+
+  <section class="karte diagramm">
+    <h2>Reisetage nach Art</h2>
+    <p class="hilfe">{{ s.tagesarten.gesamt }} Kalendertage unterwegs</p>
+    <div class="segmentbalken" role="img" aria-label="{% for t in s.tagesarten.teile %}{{ t.name }}: {{ t.anzahl }} Tage{% if not loop.last %}, {% endif %}{% endfor %}">
+      {% for t in s.tagesarten.teile %}
+      <div class="segment" tabindex="0" style="flex-grow: {{ t.anzahl }}; background: {{ t.farbe }}"
+           data-titel="{{ t.name }}" data-zeilen='{{ [[t.anzahl|string ~ " Tage", (t.anteil|round|int)|string ~ " %", ""]]|tojson }}'>
+        {% if t.beschriften %}<span class="{{ 'hell' if t.text_hell else 'dunkel' }}">{{ t.anteil|round|int }} %</span>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <ul class="legende-liste unten">
+      {% for t in s.tagesarten.teile %}<li><i style="background: {{ t.farbe }}"></i>{{ t.name }} <span class="leise">{{ t.anzahl }}</span></li>{% endfor %}
+    </ul>
+  </section>
+
+  <section class="karte diagramm">
+    <h2>Reiseziele</h2>
+    <p class="hilfe">Pauschalen nach Ziel, die größten zuerst</p>
+    <ol class="rangliste">
+      {% for z in s.ziele.eintraege %}
+      <li tabindex="0" data-titel="{{ z.name }}" data-zeilen='{{ [[z.betrag|euro, z.reisen|string ~ (" Reise" if z.reisen == 1 else " Reisen"), "#2a78d6"]]|tojson }}'>
+        <span class="rang-name">{{ z.name }}</span>
+        <span class="rang-spur"><span class="rang-balken{% if z.weitere %} grau{% endif %}" style="width: calc((100% - 5.5rem) * {{ z.breite / 100 }})"></span><span class="rang-wert">{{ z.betrag|euro }}</span></span>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+
+  <section class="karte diagramm">
+    <h2>Länder</h2>
+    <p class="hilfe">Verpflegungspauschalen nach Land</p>
+    <ol class="rangliste">
+      {% for z in s.laender.eintraege %}
+      <li tabindex="0" data-titel="{{ z.name }}" data-zeilen='{{ [[z.betrag|euro, z.tage|string ~ (" Tag" if z.tage == 1 else " Tage"), "#2a78d6"]]|tojson }}'>
+        <span class="rang-name">{{ z.name }}</span>
+        <span class="rang-spur"><span class="rang-balken{% if z.weitere %} grau{% endif %}" style="width: calc((100% - 5.5rem) * {{ z.breite / 100 }})"></span><span class="rang-wert">{{ z.betrag|euro }}</span></span>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+</div>
+{% endif %}
+
+<div class="tooltip" id="tooltip" role="status" hidden></div>
+{% endblock %}
+
+{% block skripte %}
+<script>
+(function () {
+  "use strict";
+  const tip = document.getElementById("tooltip");
+  function zeige(el, x, y) {
+    let zeilen = [];
+    try { zeilen = JSON.parse(el.dataset.zeilen || "[]"); } catch (e) { zeilen = []; }
+    tip.replaceChildren();
+    const titel = document.createElement("div");
+    titel.className = "tip-titel";
+    titel.textContent = el.dataset.titel || "";
+    tip.appendChild(titel);
+    for (const [wert, name, farbe] of zeilen) {
+      const z = document.createElement("div");
+      z.className = "tip-zeile";
+      if (farbe) { const k = document.createElement("i"); k.style.background = farbe; z.appendChild(k); }
+      const w = document.createElement("strong"); w.textContent = wert; z.appendChild(w);
+      if (name) { const n = document.createElement("span"); n.textContent = name; z.appendChild(n); }
+      tip.appendChild(z);
+    }
+    tip.hidden = false;
+    const r = tip.getBoundingClientRect();
+    let left = x + 14, top = y + 14;
+    if (left + r.width > window.innerWidth - 8) left = x - r.width - 14;
+    if (top + r.height > window.innerHeight - 8) top = y - r.height - 14;
+    tip.style.left = Math.max(8, left) + "px";
+    tip.style.top = Math.max(8, top) + "px";
+  }
+  function verstecke() { tip.hidden = true; }
+  document.querySelectorAll("[data-titel]").forEach(function (el) {
+    el.addEventListener("pointermove", function (e) { zeige(el, e.clientX, e.clientY); });
+    el.addEventListener("pointerleave", verstecke);
+    el.addEventListener("focus", function () { const r = el.getBoundingClientRect(); zeige(el, r.left + r.width / 2, r.top); });
+    el.addEventListener("blur", verstecke);
+  });
+})();
+</script>
+{% endblock %}

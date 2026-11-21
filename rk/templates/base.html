@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titel %}Reisen{% endblock %} – PauschPilot</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ VERSION }}">
+{% if farben_css %}<style id="firmenfarben">:root{ {{- farben_css -}} }</style>{% endif %}
+<link rel="icon" href="{{ url_for('static', filename='pp/favicon.ico') }}" sizes="any">
+<link rel="icon" href="{{ url_for('static', filename='pp/favicon.svg') }}" type="image/svg+xml">
+<link rel="icon" href="{{ url_for('static', filename='pp/icons/favicon-32.png') }}" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='pp/apple-touch-icon.png') }}" sizes="180x180">
+<link rel="manifest" href="{{ url_for('static', filename='pp/site.webmanifest') }}">
+<meta name="theme-color" content="{{ kopffarbe }}">
+<meta name="description" content="PauschPilot – die clevere Abrechnung von Verpflegungspauschalen: Verpflegungsmehraufwand nach § 9 Abs. 4a EStG, PDF-Abrechnung und DATEV-Export.">
+</head>
+<body>
+<header class="kopf">
+  <a class="marke" href="{{ url_for('rk.uebersicht') }}">
+    <img class="marke-pp" src="{{ url_for('static', filename='pp/logo-dunkel.svg') }}" alt="PauschPilot – zur Übersicht" width="189" height="34">
+  </a>
+  {% set ep = request.endpoint or '' %}
+  {% if nutzer %}
+  <nav class="navi" aria-label="Hauptmenü">
+    <a href="{{ url_for('rk.uebersicht') }}" {% if ep in ('rk.uebersicht', 'rk.reise') and g.menue != 'freigabe' %}aria-current="page"{% endif %}>Reisen</a>
+    {% if ist_pruefer %}
+    <a href="{{ url_for('rk.freigabe') }}" {% if ep == 'rk.freigabe' or g.menue == 'freigabe' %}aria-current="page"{% endif %}>Freigabe{% if freigabe_anzahl %}
+      <span class="zaehler" title="{{ freigabe_anzahl }} {{ 'Reise wartet' if freigabe_anzahl == 1 else 'Reisen warten' }} auf Freigabe">{{ freigabe_anzahl }}</span>{% endif %}</a>
+    {% endif %}
+    <a href="{{ url_for('rk.abrechnung') }}" {% if ep == 'rk.abrechnung' %}aria-current="page"{% endif %}>Abrechnung</a>
+    <a href="{{ url_for('rk.statistik_seite') }}" {% if ep == 'rk.statistik_seite' %}aria-current="page"{% endif %}>Statistik</a>
+  </nav>
+  <div class="kopf-rechts">
+    <a class="hilfe-kopf" href="{{ url_for('rk.hilfe') }}" {% if ep == 'rk.hilfe' %}aria-current="page"{% endif %}>
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="8.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7.6 7.6a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="10" cy="14.6" r="1" fill="currentColor"/></svg>
+      Hilfe</a>
+    {% if marke.logo %}
+      <span class="firma-kopf"><img src="{{ url_for('rk.logo', art='kopf') }}?v={{ marke.v }}" alt="{{ marke.firma or 'Firmenlogo' }}"></span>
+    {% elif marke.firma %}
+      <span class="firma-kopf">{{ marke.firma }}</span>
+    {% endif %}
+    {% set im_konto = ep in ('rk.profil', 'rk.einstellungen_seite', 'rk.pauschalen', 'rk.sicherung', 'rk.benutzer', 'rk.benutzer_bearbeiten', 'rk.ueber') %}
+    <div class="konto" id="konto">
+      <button type="button" class="konto-knopf {{ 'aktiv' if im_konto }}" aria-expanded="false" aria-controls="konto-menue" aria-label="Konto und Einstellungen">
+        <span class="avatar" aria-hidden="true">{% if nutzer.kuerzel %}{{ nutzer.kuerzel }}{% else %}<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="currentColor"/></svg>{% endif %}</span>
+        <span class="konto-name">{{ nutzer.name or 'Konto' }}</span>
+        <svg class="pfeil" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+      </button>
+      <div class="konto-menue" id="konto-menue" hidden>
+        <div class="konto-kopf">
+          <strong>{{ nutzer.name }}</strong>
+          <small>{{ nutzer.rolle }}{% if marke.firma %} bei {{ marke.firma }}{% endif %}</small>
+        </div>
+        <nav aria-label="Persönlich">
+          <p class="menue-titel">Persönlich</p>
+          <a href="{{ url_for('rk.profil') }}" {% if ep == 'rk.profil' %}aria-current="page"{% endif %}>Profil und Passwort</a>
+          <a href="{{ url_for('rk.hilfe') }}" {% if ep == 'rk.hilfe' %}aria-current="page"{% endif %}>Hilfe<small>Alles zu Reisen, Freigabe und Abrechnung</small></a>
+        </nav>
+        {% if ist_unternehmer %}
+        <nav aria-label="System">
+          <p class="menue-titel">System</p>
+          <a href="{{ url_for('rk.einstellungen_seite') }}" {% if ep == 'rk.einstellungen_seite' %}aria-current="page"{% endif %}>Systemeinstellungen<small>Firma, Logo, Konten, DATEV</small></a>
+          <a href="{{ url_for('rk.benutzer') }}" {% if ep in ('rk.benutzer', 'rk.benutzer_bearbeiten') %}aria-current="page"{% endif %}>Benutzer<small>Mitarbeiter anlegen, Rollen, Passwörter</small></a>
+          <a href="{{ url_for('rk.pauschalen') }}" {% if ep == 'rk.pauschalen' %}aria-current="page"{% endif %}>Pauschalen<small>Inland und Ausland je Jahr</small></a>
+          <a href="{{ url_for('rk.sicherung') }}" {% if ep == 'rk.sicherung' %}aria-current="page"{% endif %}>Sicherung und Protokoll</a>
+        </nav>
+        {% endif %}
+        <div class="konto-fuss">
+          <a href="{{ url_for('rk.ueber') }}" class="ueber-link" {% if ep == 'rk.ueber' %}aria-current="page"{% endif %}>Über PauschPilot</a>
+          <a href="{{ url_for('rk.abmelden') }}" class="abmelden">Abmelden</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</header>
+<main class="seite">
+  {% with meldungen = get_flashed_messages(with_categories=true) %}
+    {% if meldungen %}
+    <div class="meldungen" role="status">
+      {% for art, text in meldungen %}<p class="meldung meldung-{{ art }}">{{ text }}</p>{% endfor %}
+    </div>
+    {% endif %}
+  {% endwith %}
+  {% block inhalt %}{% endblock %}
+</main>
+<footer class="fuss">PauschPilot {{ VERSION }} – Die clevere Abrechnung von Verpflegungspauschalen. Berechnung nach § 9 Abs. 4a EStG, ohne Gewähr.
+  <span class="fuss-zeile">Zu Risiken und Nebenwirkungen Ihrer Reisekostenabrechnung fragen Sie Ihren Steuerberater.</span>
+  <span class="fuss-links">© {{ URHEBER.jahr }} {{ URHEBER.name }} · <a href="{{ KONTAKT.website }}" rel="noopener noreferrer" target="_blank">{{ KONTAKT.website_anzeige }}</a>{% if nutzer %} · <a href="{{ url_for('rk.hilfe') }}">Hilfe</a> · <a href="{{ KONTAKT.mailto }}">Fehler &amp; Wünsche</a> · <a href="{{ url_for('rk.ueber') }}">Über PauschPilot</a> · <a href="{{ url_for('rk.ueber') }}#impressum">Impressum</a> · <a href="{{ url_for('rk.ueber') }}#fremdsoftware">Lizenzen</a> · <a href="{{ url_for('rk.ueber') }}#haftung">Haftungsausschluss</a>{% endif %}</span></footer>
+<script>
+// Rückfrage vor dem Absenden: der Text steht im Attribut data-frage (so kann kein Name Skript einschleusen)
+document.addEventListener("submit", function (e) {
+  const frage = e.target.dataset ? e.target.dataset.frage : "";
+  if (frage && !window.confirm(frage)) e.preventDefault();
+});
+(function () {
+  const knopf = document.querySelector(".konto-knopf");
+  const menue = document.getElementById("konto-menue");
+  if (!knopf || !menue) return;
+  function setze(offen) { menue.hidden = !offen; knopf.setAttribute("aria-expanded", offen ? "true" : "false"); }
+  knopf.addEventListener("click", function (e) { e.stopPropagation(); setze(menue.hidden); });
+  document.addEventListener("click", function (e) { if (!menue.hidden && !menue.contains(e.target)) setze(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !menue.hidden) { setze(false); knopf.focus(); } });
+})();
+</script>
+{% block skripte %}{% endblock %}
+</body>
+</html>

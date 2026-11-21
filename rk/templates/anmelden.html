@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block titel %}Anmelden{% endblock %}
+{% block inhalt %}
+<section class="start">
+  <h1 class="unsichtbar">PauschPilot – Die clevere Abrechnung von Verpflegungspauschalen</h1>
+  <img class="start-logo" src="{{ url_for('static', filename='pp/logo-comic.webp') }}" alt="PauschPilot" width="360" height="239">
+  <p class="claim">Die clevere Abrechnung von Verpflegungspauschalen</p>
+
+  <ol class="schritte" aria-label="So funktioniert PauschPilot">
+    <li><img src="{{ url_for('static', filename='pp/schritte/reise.webp') }}" alt="" width="99" height="72"><span>Dienstreise erfassen</span></li>
+    <li><img src="{{ url_for('static', filename='pp/schritte/verpflegung.webp') }}" alt="" width="87" height="72"><span>Verpflegungs&shy;mehraufwand</span></li>
+    <li><img src="{{ url_for('static', filename='pp/schritte/pauschalen.webp') }}" alt="" width="82" height="72"><span>Pauschalen anwenden</span></li>
+    <li><img src="{{ url_for('static', filename='pp/schritte/abrechnung.webp') }}" alt="" width="76" height="72"><span>Abrechnung erstellen</span></li>
+  </ol>
+
+  <form method="post" class="karte anmelde-karte">
+    <h2>Anmelden</h2>
+    <label class="feld">Benutzername
+      <input type="text" name="benutzername" value="{{ benutzername }}" {% if not benutzername %}autofocus{% endif %} required
+             autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+    </label>
+    <label class="feld">Passwort
+      <input type="password" name="passwort" {% if benutzername %}autofocus{% endif %} required autocomplete="current-password">
+    </label>
+    <p class="hilfe">Noch kein Zugang? Den bekommst du von deinem Arbeitgeber bzw. vom Administrator.</p>
+    <button class="knopf knopf-haupt" type="submit">Anmelden</button>
+  </form>
+</section>
+{% endblock %}

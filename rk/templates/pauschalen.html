@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block titel %}Pauschalen {{ jahr }}{% endblock %}
+{% block inhalt %}
+<div class="leiste">
+  <div class="jahrwahl">
+    <h1>Pauschalen {{ jahr }}</h1>
+    <form method="get" class="inline">
+      <label class="unsichtbar" for="jahr">Jahr</label>
+      <select id="jahr" name="jahr" onchange="this.form.submit()">
+        {% for j in jahre %}<option value="{{ j }}" {% if j == jahr %}selected{% endif %}>{{ j }}</option>{% endfor %}
+      </select>
+    </form>
+  </div>
+  <a class="leise" href="{{ url_for('rk.pauschalen_export', jahr=jahr) }}">Als CSV herunterladen</a>
+</div>
+
+<p class="hilfe breit">Inland: 28 € für einen vollen Tag, 14 € für An- und Abreisetage und eintägige Reisen über 8 Stunden.
+  Die Auslandswerte für 2026 stammen aus dem BMF-Schreiben vom 05.12.2025. Neue Werte veröffentlicht das BMF meist im Dezember für das Folgejahr.
+  Fehlt ein Land, gilt nach BMF der Satz für Luxemburg.</p>
+
+<details class="karte abschnitt">
+  <summary>Neues Jahr anlegen oder Tabelle importieren</summary>
+  <div class="zeile zwei">
+    <form method="post" action="{{ url_for('rk.pauschalen_neues_jahr') }}" class="formular-klein">
+      <h3>Neues Jahr als Kopie</h3>
+      <input type="hidden" name="quelle" value="{{ jahr }}">
+      <label class="feld">Jahr <input type="number" name="ziel" value="{{ (jahre|max) + 1 if jahre else jahr }}" min="2000" max="2100"></label>
+      <button class="knopf" type="submit">Kopie von {{ jahr }} anlegen</button>
+    </form>
+    <form method="post" action="{{ url_for('rk.pauschalen_import') }}" enctype="multipart/form-data" class="formular-klein">
+      <h3>CSV importieren</h3>
+      <label class="feld">Jahr <input type="number" name="jahr" value="{{ jahr }}" min="2000" max="2100"></label>
+      <label class="feld">Datei (Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis)
+        <input type="file" name="datei" accept=".csv,text/csv"></label>
+      <button class="knopf" type="submit" onclick="return confirm('Alle Werte des gewählten Jahres werden ersetzt. Fortfahren?');">Importieren</button>
+    </form>
+  </div>
+</details>
+
+<form method="post" class="pauschalformular">
+  <input type="hidden" name="jahr" value="{{ jahr }}">
+  <label class="feld suche"><span class="unsichtbar">Land suchen</span>
+    <input type="search" id="suche" placeholder="Land oder Stadt suchen"></label>
+  <div class="tabellenrahmen">
+  <table class="liste pauschalen" id="pauschaltabelle">
+    <thead><tr><th>Land</th><th>Ort</th><th class="r">24 Std.</th><th class="r">An-/Abreise, &gt; 8 Std.</th><th class="r">Übernachtung</th><th>Hinweis</th><th class="m">Löschen</th></tr></thead>
+    <tbody>
+    {% for z in zeilen %}
+      <tr>
+        <td><input type="text" name="land" value="{{ z.land }}" aria-label="Land"></td>
+        <td><input type="text" name="ort" value="{{ z.ort }}" aria-label="Ort"></td>
+        <td class="r"><input type="text" name="voll" value="{{ z.voll|zahl }}" inputmode="decimal" class="betrag" aria-label="24 Stunden"></td>
+        <td class="r"><input type="text" name="teil" value="{{ z.teil|zahl }}" inputmode="decimal" class="betrag" aria-label="An- und Abreisetag"></td>
+        <td class="r"><input type="text" name="nacht" value="{{ z.nacht|zahl }}" inputmode="decimal" class="betrag" aria-label="Übernachtung"></td>
+        <td><input type="text" name="hinweis" value="{{ z.hinweis }}" aria-label="Hinweis"></td>
+        <td class="m"><input type="checkbox" name="loeschen" value="{{ loop.index0 }}" aria-label="Zeile löschen"></td>
+      </tr>
+    {% endfor %}
+      <tr class="neu">
+        <td><input type="text" name="land" placeholder="Neues Land" aria-label="Neues Land"></td>
+        <td><input type="text" name="ort" placeholder="Ort (optional)" aria-label="Ort"></td>
+        <td class="r"><input type="text" name="voll" class="betrag" inputmode="decimal" aria-label="24 Stunden"></td>
+        <td class="r"><input type="text" name="teil" class="betrag" inputmode="decimal" aria-label="An- und Abreisetag"></td>
+        <td class="r"><input type="text" name="nacht" class="betrag" inputmode="decimal" aria-label="Übernachtung"></td>
+        <td><input type="text" name="hinweis" aria-label="Hinweis"></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="knoepfe"><button class="knopf knopf-haupt" type="submit">Pauschalen {{ jahr }} speichern</button></div>
+</form>
+{% endblock %}
+{% block skripte %}
+<script>
+document.getElementById("suche").addEventListener("input", function () {
+  const q = this.value.trim().toLowerCase();
+  for (const tr of document.querySelectorAll("#pauschaltabelle tbody tr:not(.neu)")) {
+    const t = Array.from(tr.querySelectorAll("input[type=text]")).map(i => i.value.toLowerCase()).join(" ");
+    tr.hidden = q && !t.includes(q);
+  }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,271 @@
+{% extends "base.html" %}
+{% block titel %}{{ r.nr or 'Neue Reise' }}{% endblock %}
+{% from "_ampel.html" import ampel with context %}
+{% block inhalt %}
+{% set fremd = reisender.id != nutzer_id_ich %}
+<div class="leiste">
+  <h1>{% if r.nr %}Reise {{ r.nr }}{% else %}Neue Reise{% endif %}{% if fremd %} <span class="wer-titel">– {{ reisender.name or reisender.benutzername }}</span>{% endif %}</h1>
+  <a class="leise" id="zurueck" href="{{ zurueck_url }}">{{ 'Zurück zur Freigabe' if g.menue == 'freigabe' else 'Zurück zur Übersicht' }}</a>
+</div>
+
+{% if r.id %}
+{% set a = aktionen %}
+{% set st = r.status %}
+<section class="statuskarte status-karte-{{ st }}" aria-label="Status der Reise">
+  <div class="statuskarte-kopf">
+    {{ ampel(st, r.erstattet_am, gross=True) }}
+    <p class="status-erklaerung">
+      {% if st == 'entwurf' %}Die Reise lässt sich noch ändern{% if loeschbar %} oder löschen{% endif %}.
+        {% if a.festschreiben and not ist_unternehmer %}Mit „Speichern und festschreiben“ reichst du sie zur Freigabe ein – danach ist sie nicht mehr änderbar.
+        {% elif a.festschreiben %}Festschreiben reicht sie zur Freigabe ein, „Zur Erstattung freigeben“ erledigt beides auf einmal.{% endif %}
+      {% elif st == 'festgeschrieben' and a.pruefer %}Wartet auf deine Freigabe. Prüfe die Angaben unten. Stimmt alles, gib die Reise zur Erstattung frei;
+        stimmt etwas nicht, storniere sie mit einem Grund – dann kann {{ reisender.name or reisender.benutzername }} eine korrigierte Kopie festschreiben.
+      {% elif st == 'festgeschrieben' %}Wartet auf die Freigabe{% if not ist_unternehmer %} durch deinen Arbeitgeber{% endif %}. Ändern geht nicht mehr; stornieren oder eine Kopie erstellen schon.
+      {% elif st == 'freigegeben' %}Zur Erstattung freigegeben{% if r.freigegeben_von %} von {{ wer_text(r.freigegeben_von) }}{% endif %}{% if r.freigegeben_am %} am {{ r.freigegeben_am|datum }}{% endif %}.
+        {% if r.erstattet_am %}Vom Firmenkonto erstattet am {{ r.erstattet_am|datum }}.{% elif not ist_unternehmer %}Die Erstattung folgt.{% endif %}
+        {% if abrechnung %}In Abrechnung {{ abrechnung.nr }}.{% endif %}
+      {% else %}Storniert{% if r.storniert_von %} von {{ wer_text(r.storniert_von) }}{% endif %} am {{ r.storniert_am|datum }}{% if r.storno_grund %}: „{{ r.storno_grund }}“{% endif %}.
+        Sie zählt nirgends mehr mit.{% if kopien %} Ersetzt durch {% for k in kopien %}<a href="{{ url_for('rk.reise', reise_id=k.id) }}">{{ k.nr }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}
+      {% endif %}
+    </p>
+  </div>
+  <div class="statuskarte-aktionen">
+    {% set hier_reise = url_for('rk.reise', reise_id=r.id) %}
+    {% if a.festschreiben and ist_unternehmer %}{# Mitarbeiter nutzen „Speichern und festschreiben“ im Formular #}
+    <form method="post" action="{{ url_for('rk.reise_festschreiben', reise_id=r.id) }}" class="inline"
+          onsubmit="return confirm('Reise {{ r.nr }} festschreiben? Danach kann sie nicht mehr geändert, nur noch storniert werden. Nicht gespeicherte Änderungen gehen verloren.');">
+      <input type="hidden" name="zurueck" value="{{ hier_reise }}">
+      <button class="knopf" type="submit">Festschreiben</button>
+    </form>
+    {% endif %}
+    {% if a.freigeben %}
+    <form method="post" action="{{ url_for('rk.reise_freigeben', reise_id=r.id) }}" class="inline"
+          onsubmit="return confirm('Reise {{ r.nr }} zur Erstattung freigeben?');">
+      <input type="hidden" name="zurueck" value="{{ hier_reise }}">
+      <button class="knopf knopf-haupt" type="submit">Zur Erstattung freigeben</button>
+    </form>
+    {% endif %}
+    {% if a.erstatten %}
+    <form method="post" action="{{ url_for('rk.reise_erstattet', reise_id=r.id) }}" class="inline">
+      <input type="hidden" name="zurueck" value="{{ hier_reise }}">
+      <input type="hidden" name="erstattet" value="{{ '0' if r.erstattet_am else '1' }}">
+      {% if r.erstattet_am %}<button class="knopf" type="submit">Erstattung zurücknehmen</button>
+      {% else %}<button class="knopf {{ 'knopf-haupt' if st == 'freigegeben' }}" type="submit">Als erstattet vermerken</button>{% endif %}
+    </form>
+    {% endif %}
+    {% if a.stornieren %}
+    <details class="storno-auswahl">
+      <summary class="knopf knopf-gefahr-leise">Stornieren …</summary>
+      <form method="post" action="{{ url_for('rk.reise_stornieren', reise_id=r.id) }}" class="storno-form"
+            onsubmit="return confirm('Reise {{ r.nr }} stornieren? Sie bleibt im Verlauf, zählt aber nicht mehr.');">
+        <input type="hidden" name="zurueck" value="{{ hier_reise }}">
+        <label class="feld">Grund <span class="optional">optional, sieht {{ 'die reisende Person' if fremd else 'auch die Führungskraft' }}</span>
+          <input type="text" name="grund" maxlength="300" placeholder="z. B. falsches Rückreisedatum"></label>
+        <button class="knopf knopf-gefahr" type="submit">Reise stornieren</button>
+      </form>
+    </details>
+    {% endif %}
+    {% if a.kopieren %}
+    <a class="knopf" href="{{ url_for('rk.reise', kopie=r.id) }}" title="Neue Reise mit denselben Angaben, z. B. zum Korrigieren">Kopie erstellen</a>
+    {% endif %}
+  </div>
+</section>
+{% elif kopie %}
+<p class="meldung meldung-info">Kopie von Reise {{ kopie.nr }}: Prüfe und korrigiere die Angaben und speichere sie als neue Reise.</p>
+{% endif %}
+
+<form method="post" id="reiseform" class="reise-raster" novalidate>
+  <input type="hidden" name="id" value="{{ r.id or '' }}">
+  <input type="hidden" name="tage_json" id="tage_json" value="{{ r.tage_json }}">
+  {% if kopie %}<input type="hidden" name="kopie_von" value="{{ kopie.id }}">{% endif %}
+  <fieldset class="formular" {% if fest %}disabled{% endif %}>
+
+    {% if reisende|length > 1 %}
+    <section class="abschnitt">
+      <h2>Wer ist gereist?</h2>
+      {% if reisender_fest %}
+      <p>{{ reisender.name or reisender.benutzername }} <span class="hilfe">– die Reise war schon festgeschrieben und bleibt deshalb dieser Person zugeordnet.</span></p>
+      <input type="hidden" name="nutzer_id" value="{{ reisender.id }}">
+      {% else %}
+      <label class="feld kurz">Reisende/r
+        <select name="nutzer_id" id="reisender">
+          {% for pe in reisende %}<option value="{{ pe.id }}" data-an="{{ '1' if pe.an else '0' }}" {% if pe.id == reisender.id %}selected{% endif %}>{{ pe.anzeige }}{% if pe.id == nutzer_id_ich %} (ich){% elif pe.rolle == 'nutzer' %} – Mitarbeiter{% endif %}</option>{% endfor %}
+        </select></label>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <section class="abschnitt">
+      <h2>Wann warst du unterwegs?</h2>
+      <p class="hilfe">Gezählt wird ab dem Verlassen der Wohnung bzw. des Büros bis zur Rückkehr.</p>
+      <div class="zeile zwei">
+        <div class="feldgruppe">
+          <span class="feldtitel">Beginn</span>
+          <div class="datumzeit">
+            <input type="date" name="beginn_datum" value="{{ r.beginn[:10] }}" required aria-label="Datum Beginn">
+            <input type="time" name="beginn_zeit" value="{{ r.beginn[11:16] }}" required aria-label="Uhrzeit Beginn">
+          </div>
+        </div>
+        <div class="feldgruppe">
+          <span class="feldtitel">Ende</span>
+          <div class="datumzeit">
+            <input type="date" name="ende_datum" value="{{ r.ende[:10] }}" required aria-label="Datum Ende">
+            <input type="time" name="ende_zeit" value="{{ r.ende[11:16] }}" required aria-label="Uhrzeit Ende">
+          </div>
+        </div>
+      </div>
+      <label class="haken" id="feld-ohne-uebernachtung">
+        <input type="checkbox" name="ohne_uebernachtung" value="1" {% if r.ohne_uebernachtung %}checked{% endif %}>
+        Ohne Übernachtung <span class="optional">nur bei Reisen über zwei Kalendertage, z. B. Rückfahrt nach Mitternacht</span>
+      </label>
+    </section>
+
+    <section class="abschnitt">
+      <h2>Wohin und warum?</h2>
+      <div class="zeile zwei">
+        <label class="feld">Reiseziel (Ort)
+          <input type="text" name="ziel" value="{{ r.ziel }}" list="liste-ziel" required placeholder="z. B. Hamburg">
+        </label>
+        <label class="feld">Land
+          <select name="land" id="land">
+            {% if r.land not in laender %}<option value="{{ r.land }}" selected>{{ r.land }}</option>{% endif %}
+            {% for l in laender %}<option value="{{ l }}" {% if l == r.land %}selected{% endif %}>{{ l }}{% if l == 'Deutschland' %} (Inland){% endif %}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+      <div class="zeile zwei">
+        <label class="feld">Anlass
+          <input type="text" name="anlass" value="{{ r.anlass }}" list="liste-anlass" required placeholder="z. B. Abnahme Messmaschine">
+        </label>
+        <label class="feld">Kunde / Projekt <span class="optional">optional</span>
+          <input type="text" name="kunde" value="{{ r.kunde }}" list="liste-kunde">
+        </label>
+      </div>
+    </section>
+
+    <section class="abschnitt">
+      <h2>Tage und Mahlzeiten</h2>
+      <p class="hilfe">Hak an, wenn eine Mahlzeit gestellt wurde, zum Beispiel das Frühstück im Hotelpreis oder ein Essen, das die Firma oder der Kunde bezahlt hat.
+        Die Pauschale wird dann automatisch gekürzt.</p>
+      <div class="zeile">
+        <label class="haken"><input type="checkbox" name="fruehstueck_inkl" id="fruehstueck_inkl" value="1" {% if r.fruehstueck_inkl %}checked{% endif %}>
+          Frühstück im Hotelpreis enthalten</label>
+        <label class="haken"><input type="checkbox" name="laender_tageweise" id="laender_tageweise" value="1" {% if r.laender_tageweise %}checked{% endif %}>
+          Mehrere Länder: Land je Tag wählen</label>
+      </div>
+      <div class="tagtabelle-rahmen">
+        <table class="tagtabelle" id="tagtabelle">
+          <thead><tr>
+            <th scope="col" class="sp-tag">Tag</th><th scope="col" class="sp-art">Art</th><th scope="col" class="r sp-zeit">Abwesend</th>
+            <th scope="col" class="sp-land">Land</th>
+            <th scope="col" class="m sp-haken" title="Frühstück">Frühst.</th><th scope="col" class="m sp-haken" title="Mittagessen">Mittag</th><th scope="col" class="m sp-haken" title="Abendessen">Abend</th>
+            <th scope="col" class="m sp-nacht spalte-nacht" {% if not mit_nacht %}hidden{% endif %}
+                title="Übernachtung ohne Hotelrechnung in der Nacht nach diesem Tag – Pauschale des Landes, in dem übernachtet wurde">Nacht</th>
+            <th scope="col" class="r sp-betrag">Pauschale</th><th scope="col" class="r sp-betrag">Kürzung</th><th scope="col" class="r sp-betrag">Betrag</th>
+          </tr></thead>
+          <tbody>
+          {% if fest and fest_erg %}
+            {% for t in fest_erg.tage %}
+            <tr class="art-{{ t.art }}"><td title="{{ t.datum|datum(true) }}">{{ (t.datum|datum(true))[:-4] }}</td><td class="sp-art">{{ art_text[t.art] }}</td><td class="r">{{ t.stunden|stunden }}</td>
+              <td class="sp-land" title="{{ t.land }}">{{ t.land }}</td>
+              <td class="m">{{ 'ja' if t.f else '' }}</td><td class="m">{{ 'ja' if t.m else '' }}</td><td class="m">{{ 'ja' if t.a else '' }}</td>
+              {% if mit_nacht %}<td class="m">{% if t.u is defined and t.u %}<span class="nacht-zelle"><span>ja</span><span class="nacht-betrag aktiv">{{ t.nacht|euro }}</span></span>{% endif %}</td>{% endif %}
+              <td class="r">{{ t.brutto|euro }}</td><td class="r">{{ (-t.kuerzung)|euro if t.kuerzung else '–' }}</td><td class="r"><strong>{{ t.betrag|euro }}</strong></td></tr>
+            {% endfor %}
+          {% else %}
+            <tr><td colspan="11" class="leise">Wird berechnet …</td></tr>
+          {% endif %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="abschnitt">
+      <h2>Fahrt</h2>
+      <div class="zeile zwei">
+        <label class="feld">Kilometer mit eigenem Pkw <span class="optional">optional, {{ e.km_satz }} € je km</span>
+          <input type="text" inputmode="decimal" name="km" value="{{ r.km|zahl if r.km else '' }}" placeholder="0">
+        </label>
+        <p class="hilfe randnotiz">
+          {% if mit_nacht %}Übernachtungen ohne Hotelrechnung hakst du oben in der Spalte „Nacht“ an{% if not an %} – das geht nur bei
+          Mitarbeitern{% endif %}. Es gilt die Pauschale des Landes, in dem übernachtet wurde. Hotels mit Rechnung laufen über den Beleg.
+          {% else %}Hotel, Bahn und Flug buchst du wie gewohnt mit der Rechnung. Hier geht es nur um Pauschalen.{% endif %}
+        </p>
+      </div>
+      <label class="feld">Notiz <span class="optional">optional, erscheint auf der Abrechnung</span>
+        <textarea name="notiz" rows="2">{{ r.notiz }}</textarea>
+      </label>
+    </section>
+  </fieldset>
+
+  <aside class="ergebnis" aria-live="polite">
+    <h2>Ergebnis</h2>
+    {% set s = fest_erg.summen if (fest and fest_erg) else None %}
+    <dl class="ergebnis-liste">
+      <div><dt>Pauschalen</dt><dd id="s-brutto">{{ s.brutto|euro if s else '–' }}</dd></div>
+      <div><dt>Kürzung Mahlzeiten</dt><dd id="s-kuerzung">{{ (-s.kuerzung)|euro if s else '–' }}</dd></div>
+      <div><dt>Verpflegung</dt><dd id="s-vma">{{ s.vma|euro if s else '–' }}</dd></div>
+      <div><dt>Fahrtkosten</dt><dd id="s-fahrt">{{ s.fahrt|euro if s else '–' }}</dd></div>
+      {% if mit_nacht %}<div><dt>Übernachtung</dt><dd id="s-uebernachtung">{{ s.uebernachtung|euro if s else '–' }}</dd></div>{% endif %}
+    </dl>
+    <p class="ergebnis-gesamt"><span>Gesamt</span> <strong id="s-gesamt">{{ s.gesamt|euro if s else '–' }}</strong></p>
+    <p class="ergebnis-dauer" id="s-dauer">{% if fest and fest_erg %}{{ fest_erg.dauer_h|stunden }} unterwegs{% endif %}</p>
+    {% if not fest %}
+    <div class="knoepfe">
+      <button class="knopf knopf-haupt" type="submit">Reise speichern</button>
+      {% if not ist_unternehmer %}
+      <button class="knopf" type="submit" name="festschreiben" value="1"
+              onclick="return confirm('Speichern und festschreiben? Danach kann die Reise nicht mehr geändert werden.');">Speichern und festschreiben</button>
+      {% endif %}
+      <button class="knopf" type="submit" name="weitere" value="1">Speichern und nächste erfassen</button>
+    </div>
+    {% endif %}
+    {# Hinweise unter den Knöpfen: wenn sie erscheinen oder verschwinden, bleiben die Knöpfe stehen #}
+    <ul class="warnungen" id="warnungen">
+      {% for v in verrechnet %}<li class="verrechnet">{{ v.vor }}{% for m in v.mit %}{% if m.url %}<a href="{{ m.url }}">{{ m.nr }}</a>{% else %}{{ m.nr }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{{ v.nach }}</li>{% endfor %}
+      {% if fest and fest_erg %}{% for w in fest_erg.warnungen %}<li>{{ w }}</li>{% endfor %}{% endif %}
+    </ul>
+    {% if r.id and aktionen.kopieren %}
+    <p class="nebenaktionen"><a href="{{ url_for('rk.reise', vorlage=r.id) }}">Als Vorlage für neue Reise nutzen</a></p>
+    {% endif %}
+  </aside>
+</form>
+
+{% if r.id %}
+<section class="abschnitt karte reise-status">
+  <h2>Verlauf</h2>
+  <ul class="verlauf">
+    <li>Erfasst am {{ r.erstellt|datum if r.erstellt else '–' }}{% if quelle %} als Kopie von <a href="{{ url_for('rk.reise', reise_id=quelle.id) }}">{{ quelle.nr }}</a>{% endif %}</li>
+    {% if r.festgeschrieben_am %}<li>Festgeschrieben am {{ r.festgeschrieben_am|datum }}</li>{% endif %}
+    {% if r.freigegeben_am %}<li>Zur Erstattung freigegeben am {{ r.freigegeben_am|datum }}{% if r.freigegeben_von %} von {{ wer_text(r.freigegeben_von) }}{% endif %}</li>{% endif %}
+    {% for a in verlauf %}
+      <li>Abgerechnet mit {% if aktionen.kopieren %}<a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='pdf') }}" target="_blank">{{ a.nr }}</a>{% else %}{{ a.nr }}{% endif %} am {{ a.erstellt|datum }}
+        {% if a.status == 'storniert' %}<span class="marke-storniert">Abrechnung storniert am {{ a.storniert|datum }}</span>{% endif %}</li>
+    {% endfor %}
+    {% if r.erstattet_am %}<li>Vom Firmenkonto erstattet am {{ r.erstattet_am|datum }}</li>{% endif %}
+    {% if r.storniert_am %}<li>Storniert am {{ r.storniert_am|datum }}{% if r.storniert_von %} von {{ wer_text(r.storniert_von) }}{% endif %}{% if r.storno_grund %}: „{{ r.storno_grund }}“{% endif %}</li>{% endif %}
+    {% for k in kopien %}<li>Kopie erstellt: <a href="{{ url_for('rk.reise', reise_id=k.id) }}">{{ k.nr }}</a></li>{% endfor %}
+  </ul>
+  {% if loeschbar %}
+  <form method="post" action="{{ url_for('rk.reise_loeschen', reise_id=r.id) }}" class="loeschen"
+        onsubmit="return confirm('Reise {{ r.nr }} wirklich löschen?');">
+    <button class="knopf knopf-gefahr" type="submit">Reise löschen</button>
+  </form>
+  {% elif (r.status != 'entwurf' or verlauf) and aktionen.kopieren %}
+  <p class="hilfe">Festgeschriebene Reisen bleiben dauerhaft erhalten. Für eine korrigierte Fassung „Kopie erstellen“ nutzen.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<datalist id="liste-ziel">{% for v in vorschlaege.ziel %}<option value="{{ v }}">{% endfor %}</datalist>
+<datalist id="liste-anlass">{% for v in vorschlaege.anlass %}<option value="{{ v }}">{% endfor %}</datalist>
+<datalist id="liste-kunde">{% for v in vorschlaege.kunde %}<option value="{{ v }}">{% endfor %}</datalist>
+{% endblock %}
+
+{% block skripte %}
+{% if not fest %}
+<script>window.RK = {api: "{{ url_for('rk.api_berechnen') }}", laender: {{ laender|tojson }}, an: {{ 'true' if an else 'false' }},
+  nachtSpalte: {{ 'true' if mit_nacht else 'false' }}, ich: {{ nutzer_id_ich }}};</script>
+<script src="{{ url_for('static', filename='reise.js') }}?v={{ VERSION }}"></script>
+{% endif %}
+{% endblock %}

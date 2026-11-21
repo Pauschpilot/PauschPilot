@@ -1,0 +1,109 @@
+# PauschPilot – holt das Programm bei jedem Start von GitHub (immer die aktuelle veröffentlichte Version).
+#
+# Einrichten: auf deinem Server (zum Beispiel dem NAS im Büro) einen Ordner pauschpilot anlegen,
+#   diese Datei hineinlegen und als Compose-Projekt starten – über die Docker-Oberfläche
+#   des Servers oder im Ordner mit "docker compose up -d".
+# Neue Version aus Git holen: Projekt stoppen und wieder starten.
+
+services:
+
+  # Lädt den aktuellen Stand aus dem Git-Repo (beim ersten Start klonen, danach aktualisieren).
+  code:
+    image: alpine/git:latest
+    container_name: pauschpilot-code
+    restart: "no"
+    environment:
+      GIT_REPO: "https://github.com/pauschpilot/PauschPilot.git"
+      GIT_BRANCH: "main"
+      # Nur für eine eigene Kopie in einem privaten Git-Server (z. B. Forgejo, Gitea, GitLab):
+      # Benutzername und Zugangstoken mit Leserecht eintragen. Für GitHub leer lassen.
+      GIT_BENUTZER: ""
+      GIT_TOKEN: ""
+    volumes:
+      - code:/code
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        export GIT_TERMINAL_PROMPT=0
+        fehler() { echo; echo "FEHLER: $$1"; echo; exit 1; }
+        URL="$$GIT_REPO"
+        if [ -n "$$GIT_TOKEN" ]; then
+          URL=$$(echo "$$GIT_REPO" | sed "s#://#://$$GIT_BENUTZER:$$GIT_TOKEN@#")
+          echo "Lade $$GIT_REPO (Zweig $$GIT_BRANCH) mit Zugangstoken ..."
+        else
+          echo "Lade $$GIT_REPO (Zweig $$GIT_BRANCH) ohne Zugangstoken ..."
+        fi
+        PRUEFUNG=$$(git ls-remote --heads "$$URL" "$$GIT_BRANCH" 2>&1)
+        if [ $$? -ne 0 ]; then
+          if [ -n "$$GIT_TOKEN" ]; then
+            echo "$$PRUEFUNG" | sed "s#$$GIT_TOKEN#***#g" | tail -3
+          else
+            echo "$$PRUEFUNG" | tail -3
+          fi
+          case "$$PRUEFUNG" in
+            *"could not read Username"*|*"Authentication failed"*|*" 401"*|*" 403"*)
+              if [ -z "$$GIT_TOKEN" ]; then
+                fehler "Das Repo verlangt eine Anmeldung. Bitte beim Git-Server einen Zugangstoken mit Leserecht erzeugen und bei GIT_BENUTZER und GIT_TOKEN eintragen."
+              else
+                fehler "Der Git-Server lehnt den Zugangstoken ab. Bitte GIT_TOKEN und GIT_BENUTZER pruefen."
+              fi ;;
+            *"not found"*|*" 404"*)
+              fehler "Das Repo wurde nicht gefunden. Bitte GIT_REPO pruefen." ;;
+            *)
+              fehler "Das Repo ist nicht erreichbar. Hat der Server Internet bzw. Zugang zum Git-Server, und stimmt die Adresse in GIT_REPO?" ;;
+          esac
+        fi
+        [ -n "$$PRUEFUNG" ] || fehler "Im Repo gibt es den Zweig $$GIT_BRANCH nicht. Wurde schon etwas hochgeladen?"
+        set -e
+        if [ -d /code/.git ]; then
+          git -C /code remote set-url origin "$$URL"
+          git -C /code fetch --quiet --depth 1 origin "$$GIT_BRANCH"
+          git -C /code reset --quiet --hard FETCH_HEAD
+          git -C /code clean -fdq
+        else
+          rm -rf /code/* /code/.[!.]* 2>/dev/null || true
+          git clone --quiet --depth 1 --branch "$$GIT_BRANCH" "$$URL" /code
+        fi
+        git -C /code remote set-url origin "$$GIT_REPO"
+        echo "PauschPilot-Stand: $$(git -C /code log -1 --format='%h %s (%ci)')"
+
+  # Die App selbst. Startet erst, wenn der Code geladen ist.
+  pauschpilot:
+    image: python:3.12-slim
+    container_name: pauschpilot
+    restart: unless-stopped
+    depends_on:
+      code:
+        condition: service_completed_successfully
+    ports:
+      - "8091:8000"            # links: Port auf dem Server, rechts nicht ändern
+    environment:
+      RK_PASSWORT: "BitteAendern"    # Startpasswort für das Konto „admin“ – bei der ersten Anmeldung wird ein eigenes verlangt
+      # RK_PASSWORT_ZURUECKSETZEN: "ja"   # nur wenn das admin-Passwort vergessen wurde, kurz aktivieren
+      RK_DATEN: "/data"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - code:/app:ro
+      - venv:/venv
+      - ./data:/data           # alle Reisen, Abrechnungen und Einstellungen
+      - /etc/localtime:/etc/localtime:ro
+    working_dir: /app
+    # Die Startlogik steht in start.sh im Repo und kommt bei jedem Neustart mit aus dem Git-Repo.
+    # Sie richtet die Python-Pakete (Volume venv) automatisch neu ein, wenn sich die
+    # Python-Version oben bei image ändert – ein Wechsel braucht also nur einen Neustart.
+    command:
+      - /bin/sh
+      - -c
+      - |
+        [ -f /app/start.sh ] || { echo; echo "FEHLER: /app/start.sh fehlt. Bitte pruefen, ob GIT_REPO auf ein aktuelles PauschPilot-Repo zeigt, und das Projekt neu starten."; echo; exit 1; }
+        exec /bin/sh /app/start.sh
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 60s
+      timeout: 5s
+      start_period: 90s
+
+volumes:
+  code:
+  venv:

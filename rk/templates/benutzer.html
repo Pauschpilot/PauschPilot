@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block titel %}Benutzer{% endblock %}
+{% block inhalt %}
+<div class="leiste"><h1>Benutzer</h1></div>
+
+<section class="abschnitt">
+  <div class="tabellenrahmen">
+  <table class="liste benutzerliste">
+    <thead><tr><th>Name</th><th>Benutzername</th><th>Rolle</th><th>Status</th><th class="r">Reisen</th><th>Letzte Anmeldung</th><th></th></tr></thead>
+    <tbody>
+    {% for b in liste %}
+      <tr class="{{ 'inaktiv' if not b.aktiv }}">
+        <td><strong>{{ b.name or '–' }}</strong></td>
+        <td><code>{{ b.benutzername }}</code></td>
+        <td><span class="rolle rolle-{{ b.rolle }}">{{ rollen[b.rolle] }}</span></td>
+        <td>{% if not b.aktiv %}deaktiviert{% elif b.muss_aendern %}wartet auf erste Anmeldung{% else %}aktiv{% endif %}</td>
+        <td class="r">{{ b.reisen }}</td>
+        <td>{% if b.letzte_anmeldung %}{{ b.letzte_anmeldung|datum }} {{ b.letzte_anmeldung[11:16] }}{% else %}<span class="leise">noch nie</span>{% endif %}</td>
+        <td><a href="{{ url_for('rk.benutzer_bearbeiten', uid=b.id) }}">Bearbeiten</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="abschnitt karte" id="neu">
+  <h2>Neuen Benutzer anlegen</h2>
+  <form method="post" autocomplete="off">
+    <div class="zeile drei">
+      <label class="feld">Name <span class="optional">steht auf der Abrechnung</span>
+        <input type="text" name="name" value="{{ werte.name }}" required placeholder="z. B. Erika Musterfrau"></label>
+      <label class="feld">Benutzername <span class="optional">klein, ohne Leerzeichen</span>
+        <input type="text" name="benutzername" value="{{ werte.benutzername }}" required pattern="[a-z0-9][a-z0-9._\-]{1,31}"
+               autocapitalize="none" spellcheck="false" placeholder="z. B. erika"></label>
+      <label class="feld">Rolle
+        <select name="rolle">
+          <option value="nutzer" {% if werte.rolle not in ('unternehmer', 'assistenz') %}selected{% endif %}>Nutzer (Mitarbeiter)</option>
+          <option value="assistenz" {% if werte.rolle == 'assistenz' %}selected{% endif %}>Assistenz (Mitarbeiter mit Freigabe)</option>
+          <option value="unternehmer" {% if werte.rolle == 'unternehmer' %}selected{% endif %}>Unternehmer</option>
+        </select></label>
+    </div>
+    <div class="zeile drei">
+      <label class="feld">Startpasswort <span class="optional">mind. 8 Zeichen</span>
+        <input type="text" name="passwort" id="startpasswort" minlength="8" required autocomplete="new-password" spellcheck="false"></label>
+      <label class="feld">Startpasswort wiederholen
+        <input type="text" name="passwort2" id="startpasswort2" minlength="8" required autocomplete="new-password" spellcheck="false"></label>
+      <div class="feld"><span class="feldtitel">&nbsp;</span><button type="button" class="knopf" id="vorschlag">Passwort vorschlagen</button></div>
+    </div>
+    <p class="hilfe">Das Startpasswort gibst du der Person persönlich weiter. Bei der ersten Anmeldung muss sie ein eigenes festlegen.</p>
+    <button class="knopf knopf-haupt" type="submit">Benutzer anlegen</button>
+  </form>
+</section>
+
+<section class="abschnitt karte rollen-erklaerung">
+  <h2>Was dürfen die Rollen?</h2>
+  <div class="zeile drei rollen-spalten">
+    <div>
+      <h3><span class="rolle rolle-nutzer">Nutzer</span> – Mitarbeiter</h3>
+      <ul class="liste-punkte">
+        <li>erfasst eigene Reisen und schreibt sie fest (reicht sie zur Freigabe ein)</li>
+        <li>storniert eigene festgeschriebene Reisen bis zur Freigabe und erstellt Kopien zum Korrigieren</li>
+        <li>sieht nur die eigenen Reisen mit Status-Ampel, Abrechnungen (PDF) und die eigene Statistik</li>
+        <li>Pauschalen werden steuerfrei erstattet, gebucht auf die Mitarbeiterkonten</li>
+      </ul>
+    </div>
+    <div>
+      <h3><span class="rolle rolle-assistenz">Assistenz</span> – Mitarbeiter mit Freigabe</h3>
+      <ul class="liste-punkte">
+        <li>alles, was ein Nutzer darf</li>
+        <li>übernimmt die Freigaben: sieht unter „Freigabe“ die festgeschriebenen Reisen aller Mitarbeiter, gibt sie frei oder storniert sie mit Grund</li>
+        <li>gibt nie die eigenen Reisen frei – die prüft ein Unternehmer</li>
+        <li>sieht keine Entwürfe anderer, keine Reisen von Unternehmern; kein DATEV, keine Erstattung, keine Einstellungen</li>
+      </ul>
+    </div>
+    <div>
+      <h3><span class="rolle rolle-unternehmer">Unternehmer</span></h3>
+      <ul class="liste-punkte">
+        <li>alles, was ein Nutzer darf, dazu die Reisen und Abrechnungen aller Personen</li>
+        <li>gibt festgeschriebene Reisen zur Erstattung frei oder storniert sie, vermerkt die Erstattung</li>
+        <li>erstellt Abrechnungen mit DATEV-Datei und storniert sie bei Bedarf</li>
+        <li>Systemeinstellungen, Benutzer, Pauschalen, Sicherung</li>
+        <li>Statistik mit Steuerersparnis und Reiter „Mitarbeiter“</li>
+      </ul>
+    </div>
+  </div>
+  <p class="hilfe">Mit der Rolle Assistenz gibst du das Freigeben ab, ohne den Überblick zu verlieren: Im Verlauf jeder Reise
+    steht, wer sie freigegeben hat, und du kannst jederzeit selbst freigeben oder stornieren.
+    Selbst registrieren kann sich niemand. Neue Zugänge gibt es nur hier.</p>
+</section>
+{% endblock %}
+{% block skripte %}
+<script>
+(function () {
+  const knopf = document.getElementById("vorschlag");
+  knopf.addEventListener("click", function () {
+    const zeichen = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const zufall = new Uint32Array(12);
+    crypto.getRandomValues(zufall);
+    let pw = "";
+    for (let i = 0; i < zufall.length; i++) {
+      if (i === 4 || i === 8) pw += "-";
+      pw += zeichen[zufall[i] % zeichen.length];
+    }
+    document.getElementById("startpasswort").value = pw;
+    document.getElementById("startpasswort2").value = pw;
+  });
+})();
+</script>
+{% endblock %}

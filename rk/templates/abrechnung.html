@@ -1,0 +1,274 @@
+{% extends "base.html" %}
+{% block titel %}Abrechnung{% endblock %}
+{% from "_ampel.html" import ampel with context %}
+{% macro erstattet_haken(action, gesetzt, am=None, teilweise=False, text_offen="erstattet?") -%}
+  {% set titel %}{% if gesetzt %}Am {{ am|datum }} vom Firmenkonto erstattet{% elif teilweise %}Teilweise erstattet{% else %}Noch nicht vom Firmenkonto erstattet{% endif %}{% endset %}
+  {% set kasten %}<span class="kasten" aria-hidden="true">{% if gesetzt %}<svg viewBox="0 0 16 16" width="14" height="14"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>{% elif teilweise %}<svg viewBox="0 0 16 16" width="14" height="14"><path d="M4 8h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>{% endif %}</span>{% endset %}
+  {% set beschriftung %}<span class="erstattet-text">{% if gesetzt %}{{ am|datum }}{% elif teilweise %}teilweise{% else %}{{ text_offen }}{% endif %}</span>{% endset %}
+  {% if ist_unternehmer and action %}
+  <form method="post" action="{{ action }}" class="erstattet-form">
+    <input type="hidden" name="zurueck" value="{{ hier }}">
+    <input type="hidden" name="erstattet" value="{{ '0' if gesetzt else '1' }}">
+    <button type="submit" class="erstattet-haken {{ 'ist-erstattet' if gesetzt }} {{ 'teilweise' if teilweise }}"
+            aria-pressed="{{ 'true' if gesetzt else ('mixed' if teilweise else 'false') }}"
+            title="{{ titel }} – {{ 'klicken zum Zurücknehmen' if gesetzt else 'klicken zum Vermerken' }}">{{ kasten }}{{ beschriftung }}</button>
+  </form>
+  {% else %}
+  <span class="erstattet-form"><span class="erstattet-haken nur-anzeige {{ 'ist-erstattet' if gesetzt }} {{ 'teilweise' if teilweise }}" title="{{ titel }}">{{ kasten }}{{ beschriftung }}</span></span>
+  {% endif %}
+{%- endmacro %}
+
+{% block inhalt %}
+{% set fremd = reisender.id != nutzer_id_ich %}
+<div class="leiste">
+  <h1>{% if ist_unternehmer %}Freigabe und Abrechnung{% else %}Meine Abrechnung{% endif %}</h1>
+</div>
+
+<section class="abschnitt karte">
+  <h2>{% if personen %}Person und Zeitraum wählen{% else %}Zeitraum wählen{% endif %}</h2>
+  <form method="get" class="zeitraumwahl">
+    {% if personen %}
+      <label class="feld">Reisende/r
+        <select name="fuer" onchange="this.form.submit()">
+          {% for pe in personen %}<option value="{{ pe.id }}" {% if pe.id == reisender.id %}selected{% endif %}>{{ pe.anzeige }}{% if pe.id == nutzer_id_ich %} (ich){% endif %}{% if pe.freigabe %} – {{ pe.freigabe }} zur Freigabe{% endif %}{% if pe.abrechenbar %} – {{ pe.abrechenbar }} abrechenbar{% endif %}</option>{% endfor %}
+        </select></label>
+    {% endif %}
+    {% if frei %}
+      <label class="feld">Von <input type="date" name="von" value="{{ von.isoformat() }}"></label>
+      <label class="feld">Bis <input type="date" name="bis" value="{{ bis.isoformat() }}"></label>
+      <button class="knopf" type="submit">Anzeigen</button>
+      <a class="leise" href="{{ url_for('rk.abrechnung', monat=monat, fuer=fuer) }}">Lieber nach Monat</a>
+    {% else %}
+      <label class="feld">Monat <input type="month" name="monat" value="{{ monat }}" onchange="this.form.submit()"></label>
+      <noscript><button class="knopf" type="submit">Anzeigen</button></noscript>
+      <a class="leise" href="{{ url_for('rk.abrechnung', von=von.isoformat(), bis=bis.isoformat(), fuer=fuer) }}">Eigenen Zeitraum wählen</a>
+    {% endif %}
+  </form>
+  <p class="hilfe">Eine Reise gehört in den Monat, in dem die Rückkehr war.
+    {% if personen %}Jede Abrechnung gilt für eine Person.{% endif %}</p>
+</section>
+
+<dl class="kennzahlen erstattung-summe">
+  <div><dt>{% if ist_unternehmer %}Noch nicht vom Firmenkonto erstattet{% else %}Noch nicht erstattet{% endif %}{% if fremd %} – {{ reisender_name }}{% endif %}
+    {% if noch_offen.reisen %}({{ noch_offen.reisen }} {{ "Reise" if noch_offen.reisen == 1 else "Reisen" }}, alle Zeiträume){% endif %}</dt>
+    <dd>{{ noch_offen.betrag|euro }}</dd></div>
+</dl>
+
+{% macro reise_zellen(x) -%}
+  <td><a href="{{ url_for('rk.reise', reise_id=x.id) }}">{{ x.daten.nr }}</a></td>
+  <td>{{ x.daten.beginn|zeitraum(x.daten.ende) }}</td>
+  <td>{{ x.daten.ziel }} <small class="leise">{{ x.daten.anlass }}</small>
+    {% if x.ergebnis and x.ergebnis.warnungen and x.status != 'storniert' %}<br><small class="warn-text">{{ x.ergebnis.warnungen|join(' ') }}</small>{% endif %}</td>
+{%- endmacro %}
+
+{% if ist_unternehmer and mitarbeiter_person %}
+<section class="abschnitt" id="zur-freigabe">
+  <h2>Zur Freigabe – {{ reisender_name }}</h2>
+  {% if zur_freigabe %}
+  <p class="hilfe">Festgeschriebene Reisen aus allen Zeiträumen. Gib sie zur Erstattung frei oder storniere sie, wenn etwas nicht stimmt –
+    die reisende Person kann dann eine korrigierte Kopie festschreiben.</p>
+  <div class="tabellenrahmen">
+  <table class="liste">
+    <thead><tr><th>Nr.</th><th>Zeitraum</th><th>Ziel / Anlass</th><th class="r">Gesamt</th><th>Festgeschrieben</th><th>Entscheidung</th></tr></thead>
+    <tbody>
+    {% for x in zur_freigabe %}
+      <tr>
+        {{ reise_zellen(x) }}
+        <td class="r"><strong>{{ x.ergebnis.summen.gesamt|euro if x.ergebnis else '–' }}</strong></td>
+        <td>{{ x.daten.festgeschrieben_am|datum if x.daten.festgeschrieben_am else '–' }}</td>
+        <td><div class="entscheidung">
+          <form method="post" action="{{ url_for('rk.reise_freigeben', reise_id=x.id) }}" class="inline">
+            <input type="hidden" name="zurueck" value="{{ hier }}">
+            <button class="knopf knopf-klein knopf-haupt" type="submit">Freigeben</button>
+          </form>
+          <details class="storno-auswahl">
+            <summary class="knopf knopf-klein knopf-gefahr-leise">Stornieren …</summary>
+            <form method="post" action="{{ url_for('rk.reise_stornieren', reise_id=x.id) }}" class="storno-form">
+              <input type="hidden" name="zurueck" value="{{ hier }}">
+              <label class="feld">Grund <span class="optional">optional, sieht die reisende Person</span>
+                <input type="text" name="grund" maxlength="300" placeholder="z. B. falsches Rückreisedatum"></label>
+              <button class="knopf knopf-gefahr knopf-klein" type="submit">Reise {{ x.daten.nr }} stornieren</button>
+            </form>
+          </details>
+        </div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if zur_freigabe|length > 1 %}
+  <form method="post" action="{{ url_for('rk.abrechnung_alle_freigeben') }}" class="knoepfe"
+        data-frage="Alle {{ zur_freigabe|length }} Reisen von {{ reisender_name }} zur Erstattung freigeben?">
+    <input type="hidden" name="fuer" value="{{ reisender.id }}"><input type="hidden" name="zurueck" value="{{ hier }}">
+    <button class="knopf" type="submit">Alle {{ zur_freigabe|length }} freigeben</button>
+  </form>
+  {% endif %}
+  {% else %}
+  <p class="leer-text">Keine Reisen warten auf Freigabe.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if ist_unternehmer %}
+<section class="abschnitt">
+  <h2>Abrechnung für den Steuerberater{% if fremd %} – {{ reisender_name }}{% endif %}: {{ zeitraum }}</h2>
+  {% if fehlerhaft %}
+  <p class="meldung meldung-fehler">{{ fehlerhaft|length }} Reise(n) lassen sich nicht berechnen und werden nicht abgerechnet:
+    {% for x in fehlerhaft %}<a href="{{ url_for('rk.reise', reise_id=x.id) }}">{{ x.nr }}</a> {% endfor %}</p>
+  {% endif %}
+  {% if nicht_freigegeben %}
+  <p class="meldung meldung-info">{{ nicht_freigegeben|length }} {{ "Reise ist" if nicht_freigegeben|length == 1 else "Reisen sind" }} im Zeitraum noch nicht freigegeben
+    und {{ "kommt" if nicht_freigegeben|length == 1 else "kommen" }} nicht in die Abrechnung:
+    {% for x in nicht_freigegeben %}<a href="{{ url_for('rk.reise', reise_id=x.id) }}">{{ x.nr }}</a> ({{ status_info[x.status].text }}){% if not loop.last %}, {% endif %}{% endfor %}</p>
+  {% endif %}
+  {% if reisen %}
+  <div class="tabellenrahmen">
+  <table class="liste">
+    <thead><tr><th>Nr.</th><th>Zeitraum</th><th>Ziel / Anlass</th><th class="r">Verpflegung</th><th class="r">Fahrt</th><th class="r">Gesamt</th><th>Status</th><th class="m">Erstattet</th></tr></thead>
+    <tbody>
+    {% for x in reisen %}{% set s = x.ergebnis.summen %}
+      <tr>
+        {{ reise_zellen(x) }}
+        <td class="r">{{ s.vma|euro }}</td><td class="r">{{ (s.fahrt + s.uebernachtung)|euro }}</td><td class="r"><strong>{{ s.gesamt|euro }}</strong></td>
+        <td>{{ ampel(x.status, x.daten.erstattet_am) }}</td>
+        <td class="m">{{ erstattet_haken(url_for('rk.reise_erstattet', reise_id=x.id) if aktionen[x.id].erstatten else None, x.daten.erstattet_am, x.daten.erstattet_am) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="5">Summe</td><td class="r"><strong>{{ summe|euro }}</strong></td><td colspan="2"></td></tr></tfoot>
+  </table>
+  </div>
+
+  <h3>Buchungen für DATEV</h3>
+  <div class="tabellenrahmen">
+  <table class="liste">
+    <thead><tr><th>Belegdatum</th><th>Beleg</th><th>Buchungstext</th><th>Konto</th><th>Gegenkonto</th><th class="r">Betrag</th></tr></thead>
+    <tbody>
+    {% for p in posten %}
+      <tr><td>{{ p.datum|datum }}</td><td>{{ p.beleg if p.beleg != 'RKA-Vorschau' else 'neue Nr.' }}</td><td>{{ p.text }}</td><td>{{ p.konto }}</td><td>{{ p.gegenkonto }}</td><td class="r">{{ p.betrag|euro }}</td></tr>
+    {% else %}
+      <tr><td colspan="6" class="leise">Keine Buchungen – alle Reisen in diesem Zeitraum ergeben 0 €. Sie stehen trotzdem als Nachweis im PDF.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="hilfe">Konten und Gegenkonto stellst du unter <a href="{{ url_for('rk.einstellungen_seite') }}">Systemeinstellungen</a> ein
+    {%- if mitarbeiter_person %} (Abschnitt „Konten für Reisen der Mitarbeiter“){% endif %}. Stimm sie einmal mit deinem Steuerberater ab.</p>
+
+  {% if probleme %}
+  <div class="meldung meldung-warn">
+    <p><strong>Bevor der Steuerberater die Datei einlesen kann:</strong></p>
+    <ul>{% for p in probleme %}<li>{{ p }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  {% if ohne_name %}
+  <p class="meldung meldung-warn">Auf der Abrechnung fehlt noch der Name der reisenden Person.
+    {% if fremd %}Trag ihn unter <a href="{{ url_for('rk.benutzer_bearbeiten', uid=reisender.id) }}">Benutzer</a> ein.
+    {% else %}Trag ihn in deinem <a href="{{ url_for('rk.profil') }}">Profil</a> ein.{% endif %}</p>
+  {% endif %}
+
+  <div class="knoepfe">
+    <a class="knopf" target="_blank" href="{{ url_for('rk.abrechnung_vorschau', von=von.isoformat(), bis=bis.isoformat(), fuer=fuer) }}">PDF-Vorschau ansehen</a>
+    <form method="post" action="{{ url_for('rk.abrechnung_erstellen') }}" class="inline"
+          data-frage="Abrechnung {% if fremd %}von {{ reisender_name }} {% endif %}für {{ zeitraum }} erstellen? Die {{ reisen|length }} Reisen kommen damit in die DATEV-Datei.">
+      <input type="hidden" name="von" value="{{ von.isoformat() }}"><input type="hidden" name="bis" value="{{ bis.isoformat() }}">
+      {% if fuer %}<input type="hidden" name="fuer" value="{{ fuer }}">{% endif %}
+      <button class="knopf knopf-haupt" type="submit" {% if ohne_name %}disabled{% endif %}>Abrechnung erstellen</button>
+    </form>
+  </div>
+  <p class="hilfe">Dabei entstehen das PDF (Beleg zum Unterschreiben) und die DATEV-Datei. Danach kannst du beides als ZIP herunterladen,
+    in DATEV Unternehmen online hochladen oder per E-Mail an die Kanzlei schicken.
+    {% if not mitarbeiter_person %}Deine eigenen Reisen werden dabei zugleich festgeschrieben und freigegeben.{% endif %}</p>
+  {% else %}
+  <p class="leer-text">In diesem Zeitraum gibt es keine Reisen, die abgerechnet werden können{% if mitarbeiter_person %} – Reisen von Mitarbeitern kommen nach der Freigabe hierher{% endif %}.</p>
+  {% endif %}
+</section>
+{% else %}
+<section class="abschnitt">
+  <h2>Meine Reisen: {{ zeitraum }}</h2>
+  {% if im_zeitraum %}
+  <div class="tabellenrahmen">
+  <table class="liste">
+    <thead><tr><th>Nr.</th><th>Zeitraum</th><th>Ziel / Anlass</th><th class="r">Gesamt</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for x in im_zeitraum %}
+      <tr class="{{ 'storniert' if x.status == 'storniert' }}">
+        {{ reise_zellen(x) }}
+        <td class="r"><strong>{{ x.ergebnis.summen.gesamt|euro if x.ergebnis else '–' }}</strong></td>
+        <td>{{ ampel(x.status, x.daten.erstattet_am) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if entwuerfe %}
+  <form method="post" action="{{ url_for('rk.abrechnung_festschreiben') }}" class="knoepfe"
+        onsubmit="return confirm('{{ entwuerfe|length }} {{ 'Entwurf' if entwuerfe|length == 1 else 'Entwürfe' }} festschreiben? Danach lassen sich die Reisen nicht mehr ändern, nur noch stornieren.');">
+    <input type="hidden" name="von" value="{{ von.isoformat() }}"><input type="hidden" name="bis" value="{{ bis.isoformat() }}">
+    <button class="knopf knopf-haupt" type="submit">{{ entwuerfe|length }} {{ 'Entwurf' if entwuerfe|length == 1 else 'Entwürfe' }} festschreiben</button>
+    <a class="knopf" target="_blank" href="{{ url_for('rk.abrechnung_vorschau', von=von.isoformat(), bis=bis.isoformat()) }}">PDF-Vorschau ansehen</a>
+  </form>
+  <p class="hilfe">Festgeschriebene Reisen prüft dein Arbeitgeber und gibt sie zur Erstattung frei. Ist etwas falsch, storniere die Reise
+    und schreib eine korrigierte Kopie fest.</p>
+  {% endif %}
+  {% else %}
+  <p class="leer-text">In diesem Zeitraum hast du keine Reisen erfasst.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="abschnitt">
+  <h2>Bisherige Abrechnungen</h2>
+  {% if bisher %}
+  <div class="tabellenrahmen">
+  <table class="liste">
+    <thead><tr><th>Nr.</th>{% if ist_unternehmer %}<th>Reisende/r</th>{% endif %}<th>Zeitraum</th><th>Erstellt</th><th>Status</th><th class="r">Reisen</th><th class="r">Betrag</th><th class="m">Erstattet</th><th>Dateien</th>{% if ist_unternehmer %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for a in bisher %}
+      <tr id="a-{{ a.nr }}" class="{% if a.status != 'aktiv' %}storniert{% endif %}">
+        <td class="nowrap">{{ a.nr }}</td>
+        {% if ist_unternehmer %}<td>{{ namen.get(a.nutzer_id, '–') }}</td>{% endif %}
+        <td>{{ a.von|datum }} – {{ a.bis|datum }}</td>
+        <td>{{ a.erstellt|datum }}</td>
+        <td>{% if a.status == 'aktiv' %}gültig{% else %}<span class="marke-storniert">storniert am {{ a.storniert|datum }}</span>{% endif %}</td>
+        <td class="r">{{ a.anzahl }}</td>
+        <td class="r">{{ a.summe|euro }}</td>
+        <td class="m">{% set er = erstattung.get(a.id) %}
+          {% if a.status == 'aktiv' and er %}
+            {{ erstattet_haken(url_for('rk.abrechnung_erstattet', abr_id=a.id), er.erstattet == er.reisen, er.am,
+                               teilweise=(0 < er.erstattet < er.reisen)) }}
+          {% else %}<span class="leise">–</span>{% endif %}</td>
+        <td class="dateien">
+          {% if not ist_unternehmer %}
+          <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='pdf') }}" target="_blank">PDF{% if a.status != 'aktiv' %} (storniert){% endif %}</a>
+          {% elif a.status == 'aktiv' %}
+          <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='pdf') }}" target="_blank">PDF</a>
+          <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='csv') }}">DATEV-CSV</a>
+          <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='zip') }}">beides als ZIP</a>
+          {% else %}
+          <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='pdf') }}" target="_blank">PDF (storniert)</a>
+          {% if a.csv_storno %}<a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='storno') }}" title="Hebt die ursprünglichen Buchungen in DATEV wieder auf">DATEV-Storno</a>{% endif %}
+          <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='zip') }}">beides als ZIP</a>
+          {% endif %}
+        </td>
+        {% if ist_unternehmer %}
+        <td>
+          {% if a.status == 'aktiv' %}
+          <form method="post" action="{{ url_for('rk.abrechnung_stornieren', abr_id=a.id) }}" class="inline"
+                onsubmit="return confirm('Abrechnung {{ a.nr }} stornieren? Sie bleibt mit dem Vermerk STORNIERT erhalten, die Reisen werden wieder offen und können korrigiert werden.');">
+            <button class="knopf-link gefahr" type="submit">Stornieren</button>
+          </form>
+          {% endif %}
+        </td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="leer-text">Noch keine Abrechnungen erstellt.</p>
+  {% endif %}
+</section>
+{% endblock %}

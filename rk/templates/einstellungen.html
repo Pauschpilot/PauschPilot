@@ -1,0 +1,254 @@
+{% extends "base.html" %}
+{% block titel %}Systemeinstellungen{% endblock %}
+{% block inhalt %}
+<div class="leiste"><h1>Systemeinstellungen</h1>
+  <a class="leise" href="{{ url_for('rk.profil') }}">Dein Name, Passwort und Steuersatz stehen im Profil</a></div>
+
+<form method="post" class="einstellungen" enctype="multipart/form-data">
+  <section class="abschnitt karte">
+    <h2>Firma</h2>
+    <label class="feld">Firmenname
+      <input type="text" name="firma" value="{{ e.firma }}" autocomplete="organization" placeholder="z. B. Muster GmbH"></label>
+    <div class="zeile adresse">
+      <label class="feld breit">Straße und Hausnummer
+        <input type="text" name="firma_strasse" value="{{ e.firma_strasse }}" autocomplete="address-line1" placeholder="z. B. Musterstraße 1"></label>
+      <label class="feld plz">PLZ
+        <input type="text" name="firma_plz" value="{{ e.firma_plz }}" autocomplete="postal-code" inputmode="numeric" maxlength="10" placeholder="12345"></label>
+      <label class="feld">Ort
+        <input type="text" name="firma_ort" value="{{ e.firma_ort }}" autocomplete="address-level2" placeholder="Musterstadt"></label>
+      <label class="feld">Land
+        <input type="text" name="firma_land" value="{{ e.firma_land }}" autocomplete="country-name" placeholder="leer = Deutschland"></label>
+    </div>
+    <p class="hilfe">Firmenname und Anschrift stehen auf jeder Abrechnung. Ohne Logo erscheint der Firmenname auch oben rechts in der Kopfzeile.</p>
+
+    <h3>Firmenlogo</h3>
+    <div class="zeile zwei logos">
+      {% for art, titel, hinweis, formate, klasse in [
+           ('kopf', 'In der Kopfzeile', 'SVG, PNG oder JPG – helle bzw. weiße Fassung für den dunklen Hintergrund', '.svg,.png,.jpg,.jpeg', 'dunkel'),
+           ('pdf', 'Auf der Abrechnung (PDF)', 'PNG oder JPG – normale Fassung für weißes Papier', '.png,.jpg,.jpeg', 'hell')] %}
+      {% set wahl = 'eigen' if e['logo_' ~ art] == 'eigen' else 'keins' %}
+      <fieldset class="logowahl">
+        <legend>{{ titel }}</legend>
+        <div class="logovorschau {{ klasse }}">
+          {% if vorschau[art].aktiv %}<img src="{{ url_for('rk.logo', art=art) }}?v={{ vorschau[art].v }}" alt="Aktuelles Firmenlogo {{ titel }}">
+          {% else %}<span>{% if art == 'kopf' and e.firma %}{{ e.firma }}{% else %}kein Logo{% endif %}</span>{% endif %}
+        </div>
+        <label class="haken"><input type="radio" name="logo_{{ art }}" value="eigen" {% if wahl == 'eigen' %}checked{% endif %}> Logo anzeigen{% if not vorschau[art].eigen %} <span class="optional">(erst hochladen)</span>{% endif %}</label>
+        <label class="haken"><input type="radio" name="logo_{{ art }}" value="keins" {% if wahl == 'keins' %}checked{% endif %}> Kein Logo{% if art == 'kopf' %}, nur Firmenname{% endif %}</label>
+        <label class="feld">Logo hochladen <span class="optional">{{ hinweis }}</span>
+          <input type="file" name="logo_{{ art }}_datei" accept="{{ formate }}"></label>
+      </fieldset>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="abschnitt karte" id="farben">
+    <h2>Farben</h2>
+    <p class="hilfe">Passe PauschPilot an die Farben deiner Firma an. Die Wirkung siehst du sofort auf dieser Seite;
+      für alle übernommen wird sie mit „Systemeinstellungen speichern“.</p>
+    <div class="vorlagen" role="group" aria-label="Farbvorlagen">
+      {% for v in vorlagen %}
+      <button type="button" class="vorlage" data-farbe_kopf="{{ v.farbe_kopf }}" data-farbe_akzent="{{ v.farbe_akzent }}"
+              data-farbe_zweit="{{ v.farbe_zweit }}"
+              aria-pressed="{{ 'true' if (v.farbe_kopf, v.farbe_akzent, v.farbe_zweit) == (farbwerte.farbe_kopf, farbwerte.farbe_akzent, farbwerte.farbe_zweit) else 'false' }}">
+        <span class="muster" aria-hidden="true"><i style="background: {{ v.farbe_kopf }}"></i><i style="background: {{ v.farbe_akzent }}"></i><i style="background: {{ v.farbe_zweit }}"></i></span>
+        {{ v.name }}{% if loop.first %} <span class="leise">(Standard)</span>{% endif %}
+      </button>
+      {% endfor %}
+    </div>
+    <div class="zeile drei farbwahl">
+      {% for feld, titel, hinweis in [
+           ('farbe_kopf', 'Kopfzeile', 'Hintergrund der oberen Leiste'),
+           ('farbe_akzent', 'Akzentfarbe', 'Hauptknöpfe und Markierungen'),
+           ('farbe_zweit', 'Zweitfarbe', 'Links, Auswahl, Überschriften im PDF')] %}
+      <div class="feld">
+        <label class="feldtitel" for="{{ feld }}">{{ titel }} <span class="optional">{{ hinweis }}</span></label>
+        <div class="farbeingabe">
+          <input type="color" value="{{ farbwerte[feld] }}" data-fuer="{{ feld }}" aria-label="{{ titel }} auswählen">
+          <input type="text" id="{{ feld }}" name="{{ feld }}" value="{{ farbwerte[feld] }}" maxlength="7"
+                 spellcheck="false" autocomplete="off" class="hexfeld" aria-describedby="fehler-{{ feld }}">
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="farbfehler-box" aria-live="polite">
+      {% for feld in ('farbe_kopf', 'farbe_akzent', 'farbe_zweit') %}
+      <p class="farbfehler" id="fehler-{{ feld }}" hidden><span class="text"></span>
+        <button type="button" class="knopf-link" data-vorschlag="">Vorschlag übernehmen</button></p>
+      {% endfor %}
+    </div>
+    <p class="hilfe">PauschPilot prüft beim Speichern, ob alles lesbar bleibt: Die Kopfzeile muss dunkel genug für die weiße Schrift sein,
+      die Zweitfarbe dunkel genug für Text auf hellem Grund. Die Schrift auf den Knöpfen wird automatisch hell oder dunkel.
+      Warnhinweise, Diagramme und die Tagesmarkierungen (An-/Abreise gelb, voller Tag blau) behalten ihre Farben,
+      weil dort die Farbe eine Bedeutung hat.</p>
+  </section>
+
+  <section class="abschnitt karte">
+    <h2>Wie rechnen Unternehmer ab?</h2>
+    <p class="hilfe">Gilt für alle Benutzer mit der Rolle Unternehmer. Mitarbeiter (Rollen Nutzer und Assistenz) erhalten die Pauschalen immer steuerfrei erstattet.</p>
+    <fieldset class="auswahl">
+      <legend class="unsichtbar">Abrechnungsart</legend>
+      <label class="option">
+        <input type="radio" name="abrechnungsart" value="unternehmer" {% if e.abrechnungsart != 'arbeitnehmer' %}checked{% endif %}>
+        <span><strong>Als Unternehmer bzw. Gesellschafter</strong>
+          <small>Einzelunternehmen, Freiberufler, Personengesellschaft (z. B. GmbH &amp; Co. KG als Kommanditist). Die Pauschalen sind Betriebsausgaben.</small></span>
+      </label>
+      <label class="option">
+        <input type="radio" name="abrechnungsart" value="arbeitnehmer" {% if e.abrechnungsart == 'arbeitnehmer' %}checked{% endif %}>
+        <span><strong>Als angestellter Geschäftsführer</strong>
+          <small>Deine GmbH erstattet dir die Pauschalen steuerfrei. Dann sind auch Übernachtungspauschalen möglich.</small></span>
+      </label>
+    </fieldset>
+    <p class="hilfe">Unsicher? Frag deinen Steuerberater, er sagt dir das in einem Satz.</p>
+  </section>
+
+  <section class="abschnitt karte">
+    <h2>Konten für Reisen der Unternehmer</h2>
+    <div class="zeile drei">
+      <label class="feld">Kontenrahmen
+        <select name="skr" id="skr">
+          <option value="03" {% if e.skr == '03' %}selected{% endif %}>SKR 03</option>
+          <option value="04" {% if e.skr == '04' %}selected{% endif %}>SKR 04</option>
+        </select></label>
+      <label class="feld">Verpflegungsmehraufwand <input type="text" name="konto_vma" value="{{ e.konto_vma }}" inputmode="numeric"></label>
+      <label class="feld">Fahrtkosten (km-Pauschale) <input type="text" name="konto_fahrt" value="{{ e.konto_fahrt }}" inputmode="numeric"></label>
+    </div>
+    <div class="zeile drei">
+      <label class="feld">Übernachtungspauschale <input type="text" name="konto_uebernachtung" value="{{ e.konto_uebernachtung }}" inputmode="numeric"></label>
+      <label class="feld">Gegenkonto <input type="text" name="gegenkonto" value="{{ e.gegenkonto }}" inputmode="numeric"></label>
+      <div class="feld"><span class="feldtitel">&nbsp;</span><button type="button" class="knopf" id="standardkonten">Standardkonten eintragen</button></div>
+    </div>
+    <p class="hilfe">Voreingestellt sind die DATEV-Standardkonten (Unternehmer: SKR 03 4674 / SKR 04 6674 gegen Privateinlage 1890 / 2180).
+      Das Gegenkonto hängt davon ab, wie du dir das Geld erstattest – im Zweifel trägt es dein Steuerberater ein.</p>
+  </section>
+
+  <section class="abschnitt karte">
+    <h2>Konten für Reisen der Mitarbeiter</h2>
+    <div class="zeile drei">
+      <label class="feld">Verpflegungsmehraufwand <input type="text" name="an_konto_vma" value="{{ e.an_konto_vma }}" inputmode="numeric"></label>
+      <label class="feld">Fahrtkosten (km-Pauschale) <input type="text" name="an_konto_fahrt" value="{{ e.an_konto_fahrt }}" inputmode="numeric"></label>
+      <label class="feld">Übernachtungspauschale <input type="text" name="an_konto_uebernachtung" value="{{ e.an_konto_uebernachtung }}" inputmode="numeric"></label>
+    </div>
+    <div class="zeile drei">
+      <label class="feld">Gegenkonto <input type="text" name="an_gegenkonto" value="{{ e.an_gegenkonto }}" inputmode="numeric"></label>
+      <div class="feld"><span class="feldtitel">&nbsp;</span><button type="button" class="knopf" id="standardkonten_an">Standardkonten eintragen</button></div>
+    </div>
+    <p class="hilfe">Für Benutzer mit den Rollen Nutzer und Assistenz (steuerfreie Erstattung nach § 3 Nr. 16 EStG). Voreingestellt: SKR 03 4664 / 4668 / 4666 gegen Bank 1200,
+      SKR 04 6664 / 6668 / 6660 gegen Bank 1800. Zahlst du die Erstattung mit dem Gehalt aus, nimmt dein Steuerberater meist ein Verrechnungskonto.</p>
+  </section>
+
+  <section class="abschnitt karte">
+    <h2>DATEV</h2>
+    <div class="zeile drei">
+      <label class="feld">Beraternummer <input type="text" name="datev_berater" value="{{ e.datev_berater }}" inputmode="numeric" placeholder="vom Steuerberater"></label>
+      <label class="feld">Mandantennummer <input type="text" name="datev_mandant" value="{{ e.datev_mandant }}" inputmode="numeric" placeholder="vom Steuerberater"></label>
+      <label class="feld">Wirtschaftsjahr beginnt im
+        <select name="wj_beginn_monat">
+          {% for m in range(1, 13) %}<option value="{{ m }}" {% if e.wj_beginn_monat|string == m|string %}selected{% endif %}>{{ ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'][m-1] }}</option>{% endfor %}
+        </select></label>
+    </div>
+    <div class="zeile drei">
+      <label class="feld">Sachkontenlänge <input type="number" name="sachkontenlaenge" min="4" max="8" value="{{ e.sachkontenlaenge }}"></label>
+      <label class="feld">Diktatkürzel <input type="text" name="diktatkuerzel" maxlength="2" value="{{ e.diktatkuerzel }}"></label>
+      <label class="feld">Buchungen
+        <select name="buchung_je">
+          <option value="reise" {% if e.buchung_je != 'monat' %}selected{% endif %}>eine Buchung je Reise</option>
+          <option value="monat" {% if e.buchung_je == 'monat' %}selected{% endif %}>eine Sammelbuchung je Monat</option>
+        </select></label>
+    </div>
+  </section>
+
+  <section class="abschnitt karte">
+    <h2>Fahrtkosten</h2>
+    <div class="zeile zwei">
+      <label class="feld">Kilometersatz eigener Pkw in € <input type="text" name="km_satz" value="{{ e.km_satz }}" inputmode="decimal"></label>
+      <p class="hilfe randnotiz">Für Dienstreisen mit dem privaten Pkw gelten 0,30 € je gefahrenem Kilometer. Mit Firmenwagen bleibt das Feld bei den Reisen einfach leer.</p>
+    </div>
+    <input type="hidden" name="startort" value="{{ e.startort }}">
+  </section>
+
+  <div class="knoepfe"><button class="knopf knopf-haupt" type="submit">Systemeinstellungen speichern</button></div>
+</form>
+
+{% endblock %}
+{% block skripte %}
+<script>
+(function () {
+  const konten = {{ konten|tojson }};
+  document.getElementById("standardkonten").addEventListener("click", function () {
+    const skr = document.getElementById("skr").value;
+    const art = document.querySelector("input[name=abrechnungsart]:checked").value;
+    const k = konten[skr + "-" + art];
+    for (const feld in k) document.querySelector("[name=" + feld + "]").value = k[feld];
+  });
+  document.getElementById("standardkonten_an").addEventListener("click", function () {
+    const k = konten[document.getElementById("skr").value + "-arbeitnehmer"];
+    for (const feld in k) document.querySelector("[name=an_" + feld + "]").value = k[feld];
+  });
+
+  // Farben: Live-Vorschau mit der Prüfung auf dem Server (speichert nichts)
+  const felder = ["farbe_kopf", "farbe_akzent", "farbe_zweit"];
+  const url = "{{ url_for('rk.farben_vorschau') }}";
+  const wurzel = document.documentElement;
+  const meta = document.querySelector("meta[name=theme-color]");
+  let timer = null, laufend = 0;
+
+  function hex(t) {
+    t = (t || "").trim().replace(/^#/, "");
+    if (/^[0-9a-fA-F]{3}$/.test(t)) t = t.split("").map((c) => c + c).join("");
+    return /^[0-9a-fA-F]{6}$/.test(t) ? "#" + t.toUpperCase() : null;
+  }
+  function textfeld(f) { return document.getElementById(f); }
+  function waehler(f) { return document.querySelector("input[type=color][data-fuer=" + f + "]"); }
+
+  function vorlagenMarkieren() {
+    document.querySelectorAll(".vorlage").forEach((b) => {
+      const gleich = felder.every((f) => hex(textfeld(f).value) === b.dataset[f]);
+      b.setAttribute("aria-pressed", gleich ? "true" : "false");
+    });
+  }
+
+  async function pruefe() {
+    const nr = ++laufend;
+    const daten = new FormData();
+    felder.forEach((f) => daten.append(f, textfeld(f).value));
+    let j;
+    try {
+      const antwort = await fetch(url, {method: "POST", body: daten});
+      if (!antwort.ok) return;
+      j = await antwort.json();
+    } catch (e) { return; }
+    if (nr !== laufend) return;
+    for (const [name, wert] of Object.entries(j.variablen)) wurzel.style.setProperty(name, wert);
+    if (meta) meta.content = j.variablen["--kopf"];
+    felder.forEach((f) => {
+      const box = document.getElementById("fehler-" + f);
+      const fehler = j.fehler[f];
+      box.hidden = !fehler;
+      textfeld(f).classList.toggle("ungueltig", !!fehler);
+      if (fehler) {
+        box.querySelector(".text").textContent = fehler.text;
+        const knopf = box.querySelector("button");
+        knopf.dataset.vorschlag = fehler.vorschlag;
+        knopf.textContent = "Vorschlag " + fehler.vorschlag + " übernehmen";
+      }
+    });
+    vorlagenMarkieren();
+  }
+  function spaeter() { clearTimeout(timer); timer = setTimeout(pruefe, 120); }
+  function setze(f, wert) { textfeld(f).value = wert; waehler(f).value = wert.toLowerCase(); }
+
+  felder.forEach((f) => {
+    waehler(f).addEventListener("input", () => { textfeld(f).value = waehler(f).value.toUpperCase(); spaeter(); });
+    textfeld(f).addEventListener("input", () => { const h = hex(textfeld(f).value); if (h) waehler(f).value = h.toLowerCase(); spaeter(); });
+    document.querySelector("#fehler-" + f + " button").addEventListener("click", (ev) => {
+      setze(f, ev.currentTarget.dataset.vorschlag); pruefe();
+    });
+  });
+  document.querySelectorAll(".vorlage").forEach((b) => b.addEventListener("click", () => {
+    felder.forEach((f) => setze(f, b.dataset[f]));
+    pruefe();
+  }));
+})();
+</script>
+{% endblock %}

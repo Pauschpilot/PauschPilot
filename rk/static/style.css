@@ -1,0 +1,641 @@
+/* PauschPilot – Farben aus dem Logo-Paket: Dunkelblau #0B2146, Gelb #FFBE00.
+   Kopf-, Akzent- und Zweitfarbe lassen sich in den Systemeinstellungen ändern (rk/farben.py setzt
+   dann die Variablen unten neu). Warnfarben und Tagesmarkierungen bleiben fest. */
+:root {
+  --kopf: #0B2146;
+  --tinte: #0B2146;
+  --auf-gelb: #0B2146;
+  --petrol-rand: #BCD0EA;
+  --warn: #FFBE00;
+  --warn-hell: #FFF3CC;
+  --warn-text: #6B5300;
+  --tag-gelb: #FFBE00;
+  --tag-blau: #1F5FAF;
+  --grau: #556274;
+  --papier: #F1F4F8;
+  --flaeche: #FFFFFF;
+  --linie: #D2DAE4;
+  --petrol: #1F5FAF;
+  --petrol-dunkel: #174C8C;
+  --petrol-hell: #E5EEF9;
+  --gelb: #FFBE00;
+  --gelb-hell: #FFF3CC;
+  --gelb-dunkel: #EBAE00;
+  --rot: #A9432B;
+  --rot-hell: #F7E4DE;
+  --radius-klein: 4px;
+  --radius: 8px;
+  --schrift: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Roboto, Arial, sans-serif;
+  --titel: Bahnschrift, "DIN Alternate", "DIN 2014", "Barlow", "Arial Narrow", var(--schrift);
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+  font: 15px/1.5 var(--schrift);
+  color: var(--tinte);
+  background: var(--papier);
+  font-variant-numeric: tabular-nums;
+}
+a { color: var(--petrol-dunkel); }
+a:hover { color: var(--tinte); }
+:focus-visible { outline: 3px solid var(--petrol); outline-offset: 2px; }
+h1, h2, h3 { font-family: var(--titel); font-weight: 600; letter-spacing: 0.005em; line-height: 1.2; margin: 0; }
+h1 { font-size: 1.9rem; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1.05rem; margin: 1.4rem 0 0.5rem; }
+small { font-size: 0.85em; }
+code { font-size: 0.9em; background: var(--papier); padding: 0 0.3em; border-radius: 3px; }
+[hidden] { display: none !important; }
+.unsichtbar { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.leise { color: var(--grau); }
+.r { text-align: right; }
+.m { text-align: center; }
+
+/* Kopf */
+.kopf {
+  display: flex; align-items: center; gap: 2rem; flex-wrap: wrap;
+  padding: 0.8rem clamp(1rem, 3vw, 2.5rem);
+  background: var(--kopf); color: #fff;
+}
+.marke { display: block; line-height: 0; }
+.marke-pp { display: block; height: 34px; width: auto; }
+.kopf-rechts { margin-left: auto; display: flex; align-items: center; gap: 1.2rem; }
+.firma-kopf { color: #C9D3E0; font-family: var(--titel); font-size: 0.95rem; }
+
+/* Konto-Menü rechts: Profil, System, Abmelden – bewusst vom Hauptmenü getrennt */
+.konto { position: relative; }
+.konto-knopf {
+  font: inherit; background: transparent; cursor: pointer; display: flex; align-items: center; gap: 0.55rem;
+  padding: 0.3rem 0.5rem 0.3rem 0.3rem; border-radius: 999px; color: #D8E1EC;
+  border: 1px solid rgba(255,255,255,0.18);
+}
+.konto-knopf:hover, .konto-knopf[aria-expanded="true"], .konto-knopf.aktiv { background: rgba(255,255,255,0.1); color: #fff; }
+.konto-knopf.aktiv { border-color: var(--gelb); }
+.avatar {
+  display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--gelb); color: var(--auf-gelb); font-family: var(--titel); font-weight: 600; font-size: 0.85rem;
+}
+.konto-name { font-size: 0.92rem; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.konto .pfeil { transition: transform 0.15s; }
+.konto-knopf[aria-expanded="true"] .pfeil { transform: rotate(180deg); }
+.konto-menue {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: 280px;
+  background: var(--flaeche); color: var(--tinte); border: 1px solid var(--linie); border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgba(11, 33, 70, 0.18); padding: 0.4rem 0;
+}
+.konto-kopf { padding: 0.6rem 1rem 0.7rem; border-bottom: 1px solid var(--linie); }
+.konto-kopf strong { display: block; }
+.konto-kopf small { color: var(--grau); }
+.menue-titel { margin: 0.6rem 1rem 0.2rem; font-size: 0.78rem; color: var(--grau); }
+.konto-menue nav a { display: block; padding: 0.45rem 1rem; color: var(--tinte); text-decoration: none; }
+.konto-menue nav a small { display: block; color: var(--grau); font-size: 0.8rem; }
+.konto-menue nav a:hover { background: var(--papier); }
+.konto-menue nav a[aria-current="page"] { box-shadow: inset 3px 0 0 var(--gelb); background: var(--papier); }
+.konto-fuss { margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid var(--linie); }
+.konto-fuss .abmelden { display: block; padding: 0.45rem 1rem; color: var(--rot); text-decoration: none; }
+.konto-fuss .abmelden:hover { background: var(--rot-hell); }
+.firma-kopf img { display: block; height: 26px; width: auto; max-width: 180px; }
+.navi { display: flex; gap: 0.25rem; flex-wrap: wrap; }
+.navi a { color: #D5DEE3; text-decoration: none; padding: 0.35rem 0.7rem; border-radius: var(--radius-klein); }
+.navi a:hover { color: #fff; background: rgba(255,255,255,0.08); }
+.navi a[aria-current="page"] { color: #fff; box-shadow: inset 0 -2px 0 var(--gelb); border-radius: 0; }
+.navi .leise { color: #9FB0BA; }
+.navi a { color: #D8E1EC; }
+
+.seite { flex: 1 0 auto; width: 100%; max-width: 1180px; margin: 0 auto; padding: 1.6rem clamp(1rem, 3vw, 2.5rem) 3rem; }
+.fuss { width: 100%; padding: 1.2rem clamp(1rem, 3vw, 2.5rem); color: var(--grau); font-size: 0.8rem; text-align: center; border-top: 1px solid var(--linie); }
+
+.leiste { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.2rem; }
+.jahrwahl { display: flex; align-items: center; gap: 0.8rem; }
+.inline { display: inline; }
+
+/* Meldungen */
+.meldungen { margin-bottom: 1rem; }
+.meldung { margin: 0 0 0.5rem; padding: 0.7rem 1rem; border-radius: var(--radius); border-left: 4px solid; background: var(--flaeche); }
+.meldung ul { margin: 0.3rem 0 0; padding-left: 1.2rem; }
+.meldung p { margin: 0; }
+.meldung-ok { border-color: var(--petrol); background: var(--petrol-hell); }
+.meldung-fehler { border-color: var(--rot); background: var(--rot-hell); }
+.meldung-warn { border-color: var(--warn); background: var(--warn-hell); }
+.meldung-info { border-color: var(--grau); }
+.fehler-text { color: var(--rot); }
+.warn-text { color: #7A5A00; }
+
+/* Knöpfe */
+.knopf {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+  font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+  padding: 0.5rem 1rem; border-radius: var(--radius-klein);  /* gleiche Höhe wie Eingabefelder */
+  border: 1px solid var(--linie); background: var(--flaeche); color: var(--tinte);
+}
+.knopf:hover { border-color: var(--tinte); color: var(--tinte); }
+.knopf-haupt { background: var(--gelb); border-color: var(--gelb); color: var(--auf-gelb); }
+.knopf-haupt:hover { background: var(--gelb-dunkel); border-color: var(--gelb-dunkel); color: var(--auf-gelb); }
+.knopf-klein { padding: 0.25rem 0.6rem; font-size: 0.85rem; }
+.knopf-gefahr { color: var(--rot); border-color: transparent; background: transparent; padding-left: 0; }
+.knopf-gefahr:hover { color: var(--rot); text-decoration: underline; border-color: transparent; }
+.knopf-link { font: inherit; background: none; border: 0; padding: 0; cursor: pointer; color: var(--petrol-dunkel); text-decoration: underline; }
+.knopf-link.gefahr { color: var(--rot); }
+.knoepfe { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 1rem; align-items: center; }
+
+/* Formulare */
+.formular { border: 0; padding: 0; margin: 0; min-width: 0; }
+.abschnitt { margin-bottom: 1.6rem; }
+.abschnitt > h2 { margin-bottom: 0.6rem; }
+.karte { background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--radius); padding: 1.1rem 1.3rem; }
+/* Felder einer Zeile stehen unten bündig: unterschiedlich lange Beschriftungen verschieben die Eingabefelder nicht */
+.zeile { display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; margin-bottom: 0.6rem; align-items: flex-end; }
+.zeile:has(> .karte), .zeile:has(> fieldset), .zeile:has(> form) { align-items: stretch; }
+.zeile.zwei > * { flex: 1 1 260px; }
+.zeile.drei > * { flex: 1 1 200px; }
+.feldgruppe { display: flex; flex-direction: column; gap: 0.25rem; font-weight: 600; font-size: 0.9rem; margin-bottom: 0.4rem; }
+.feld { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 0.4rem; }
+.feld > input, .feld > select, .feld > textarea { display: block; margin-top: 0.3rem; }
+.feld > .knopf { margin-top: 0.3rem; }
+.feld > .feldtitel { display: block; }
+.feld .optional { font-size: 0.85rem; margin-left: 0.25rem; }
+.feldtitel { font-weight: 600; font-size: 0.9rem; }
+.optional { font-weight: 400; color: var(--grau); }
+input[type=text], input[type=number], input[type=date], input[type=time], input[type=month], input[type=password],
+input[type=search], select, textarea {
+  font: inherit; font-weight: 400; color: var(--tinte); background: var(--flaeche);
+  border: 1px solid #B9C4CB; border-radius: var(--radius-klein); padding: 0.5rem 0.6rem; min-height: 2.5rem; width: 100%;
+}
+input:focus, select:focus, textarea:focus { border-color: var(--petrol); outline: 2px solid var(--petrol-hell); outline-offset: 0; }
+fieldset[disabled] input, fieldset[disabled] select, fieldset[disabled] textarea { background: var(--papier); color: var(--grau); }
+.datumzeit { display: grid; grid-template-columns: 1.4fr 1fr; gap: 0.4rem; }
+.haken { display: inline-flex; align-items: center; gap: 0.5rem; margin: 0.2rem 1.2rem 0.4rem 0; cursor: pointer; }
+.haken input, td input[type=checkbox] { width: 1.15rem; height: 1.15rem; accent-color: var(--petrol); }
+.hilfe { color: var(--grau); font-size: 0.88rem; margin: 0 0 0.7rem; max-width: 72ch; }
+.hilfe.breit { max-width: 90ch; }
+form + .hilfe { margin-top: 0.9rem; }
+.randnotiz { align-self: center; margin: 0; }
+.auswahl { border: 0; padding: 0; margin: 0 0 0.5rem; display: grid; gap: 0.6rem; }
+.option { display: flex; gap: 0.7rem; align-items: flex-start; padding: 0.7rem 0.9rem; border: 1px solid var(--linie); border-radius: var(--radius); cursor: pointer; }
+.option:has(input:checked) { border-color: var(--petrol); background: var(--petrol-hell); }
+.option input { margin-top: 0.3rem; accent-color: var(--petrol); }
+.option small { display: block; color: var(--grau); }
+.logos { margin-top: 0.4rem; }
+.adresse > .breit { flex: 2 1 280px; }
+.adresse > .plz { flex: 0 1 7rem; }
+.adresse > * { flex: 1 1 180px; }
+.feld.kurz { max-width: 30rem; }
+.logowahl { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; }
+.logowahl > .feld:last-child { margin-top: auto; }
+.logowahl legend { font-weight: 600; font-size: 0.9rem; margin-bottom: 0.4rem; padding: 0; }
+.logowahl .haken { display: flex; margin-right: 0; }
+.logovorschau { display: flex; align-items: center; height: 72px; padding: 0 1.1rem; border-radius: var(--radius); margin-bottom: 0.5rem; }
+.logovorschau img { max-height: 40px; max-width: 100%; width: auto; }
+.logovorschau.dunkel { background: var(--kopf); color: #fff; font-family: var(--titel); font-weight: 600; }
+.logovorschau.hell { background: #fff; border: 1px solid var(--linie); color: var(--grau); }
+
+/* Reiseformular: Formular links, Ergebnis rechts */
+.reise-raster { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 1.5rem; align-items: start; }
+.ergebnis {
+  position: sticky; top: 1rem;
+  background: var(--flaeche); border: 1px solid var(--linie); border-top: 4px solid var(--gelb);
+  border-radius: var(--radius); padding: 1.1rem 1.2rem;
+}
+.ergebnis-liste { margin: 0.6rem 0 0; }
+.ergebnis-liste div { display: flex; justify-content: space-between; padding: 0.25rem 0; border-bottom: 1px solid var(--papier); }
+.ergebnis-liste dt { color: var(--grau); }
+.ergebnis-liste dd { margin: 0; }
+.ergebnis-gesamt { display: flex; justify-content: space-between; align-items: baseline; margin: 0.8rem 0 0.2rem; }
+.ergebnis-gesamt strong { font-family: var(--titel); font-size: 2rem; font-weight: 600; }
+.ergebnis-dauer { color: var(--grau); font-size: 0.85rem; margin: 0; }
+.warnungen { margin: 0.8rem 0 0; padding: 0; list-style: none; font-size: 0.85rem; }
+.warnungen li { background: var(--warn-hell); border-left: 3px solid var(--warn); padding: 0.4rem 0.6rem; margin-bottom: 0.4rem; border-radius: 0 var(--radius-klein) var(--radius-klein) 0; }
+.nebenaktionen { font-size: 0.88rem; margin: 0.8rem 0 0; }
+.loeschen { margin-top: 0.5rem; }
+
+/* Tagestabelle */
+.tagtabelle-rahmen, .tabellenrahmen { overflow-x: auto; background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--radius); }
+.tagtabelle, .liste { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.tagtabelle th, .liste th { text-align: left; font-weight: 600; color: var(--grau); font-size: 0.8rem; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--linie); white-space: nowrap; }
+.tagtabelle td, .liste td { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--papier); vertical-align: middle; }
+.tagtabelle th.r, .liste th.r { text-align: right; }
+.tagtabelle th.m { text-align: center; }
+.tagtabelle td { white-space: nowrap; }
+.tagtabelle .hinweiszeile td { white-space: normal; }
+.liste td.r { white-space: nowrap; }
+.tagtabelle tr.ohne td { color: var(--grau); }
+.tagtabelle tr.art-voll td:first-child { box-shadow: inset 4px 0 0 var(--tag-blau); }
+.tagtabelle tr.art-anreise td:first-child, .tagtabelle tr.art-abreise td:first-child,
+.tagtabelle tr.art-eintaegig td:first-child, .tagtabelle tr.art-mitternacht td:first-child { box-shadow: inset 4px 0 0 var(--tag-gelb); }
+.tagtabelle .hinweiszeile td { font-size: 0.8rem; color: var(--warn-text); background: var(--warn-hell); padding-top: 0.3rem; padding-bottom: 0.3rem; }
+/* Tagestabelle: feste Spaltenbreiten und Zeilenhöhen, damit beim Anhaken oder Umschalten nichts springt.
+   Die Land-Spalte nimmt den restlichen Platz; mit „Mehrere Länder“ wird aus dem Text eine Auswahl. */
+.tagtabelle { table-layout: fixed; font-size: 0.86rem; font-variant-numeric: tabular-nums; min-width: 48rem; }
+.tagtabelle th, .tagtabelle td { padding-left: 0.4rem; padding-right: 0.4rem; }
+.tagtabelle tbody tr:not(.hinweiszeile) td { height: 2.75rem; padding-top: 0.2rem; padding-bottom: 0.2rem; }
+.tagtabelle th.sp-tag { width: 5rem; }
+.tagtabelle th.sp-art { width: 5.3rem; }
+.tagtabelle th.sp-zeit { width: 4.6rem; }
+.tagtabelle th.sp-haken { width: 3.1rem; padding-left: 0.1rem; padding-right: 0.1rem; }
+.tagtabelle th.sp-betrag { width: 4.5rem; }
+.tagtabelle th.sp-nacht { width: 4.3rem; padding-left: 0.1rem; padding-right: 0.1rem; }
+.nacht-zelle { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; vertical-align: middle; }
+.nacht-zelle input { margin: 0; }
+.nacht-betrag { font-size: 0.72rem; line-height: 1.1; color: #9AA6B4; white-space: nowrap; }
+.nacht-betrag.aktiv { color: var(--tinte); font-weight: 600; }
+.tagtabelle th:first-child, .tagtabelle td:first-child { padding-left: 0.65rem; }
+.tagtabelle td.sp-art { white-space: normal; line-height: 1.2; }
+.tagtabelle td.sp-land { overflow: hidden; text-overflow: ellipsis; }
+.tagtabelle td.m { padding-left: 0.15rem; padding-right: 0.15rem; }
+.tagtabelle select { width: 100%; min-width: 0; height: 2.1rem; min-height: 0; padding: 0.15rem 0.2rem; font-size: 0.8rem; }
+.haken.inaktiv { color: var(--grau); cursor: default; }
+.liste tfoot td { border-top: 1px solid var(--tinte); border-bottom: 0; }
+.liste tr.storniert td { color: var(--grau); }
+.dateien a { margin-right: 0.8rem; white-space: nowrap; }
+.pauschalen input { min-height: 2rem; padding: 0.25rem 0.4rem; }
+.pauschalen input.betrag { width: 5.5rem; text-align: right; }
+.pauschalen td { padding: 0.2rem 0.35rem; }
+.pauschalen tr.neu td { background: var(--petrol-hell); }
+.suche { max-width: 22rem; }
+.protokoll td { font-size: 0.85rem; }
+
+/* Übersicht */
+.kennzahlen { display: flex; flex-wrap: wrap; gap: 0.5rem 2.6rem; margin: 0 0 2rem; }
+.kennzahlen div { display: flex; flex-direction: column-reverse; }
+.kennzahlen dt { color: var(--grau); font-size: 0.85rem; }
+.kennzahlen dd { margin: 0; font-family: var(--titel); font-size: 1.6rem; font-weight: 600; }
+.monat { margin-bottom: 2rem; }
+.monat-kopf { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; padding-bottom: 0.4rem; border-bottom: 2px solid var(--tinte); margin-bottom: 0.2rem; }
+.monat-summe { font-family: var(--titel); font-size: 1.15rem; margin-left: auto; }
+.monat-status { display: flex; gap: 0.6rem; align-items: center; }
+.marke-abgerechnet { font-size: 0.85rem; color: var(--petrol-dunkel); }
+.reiseliste { list-style: none; margin: 0; padding: 0; }
+.reise { border-bottom: 1px solid var(--linie); }
+.reise-link {
+  display: grid; grid-template-columns: 11.5rem minmax(0, 1fr) auto 8.5rem 9.5rem; gap: 1rem; align-items: center;
+  padding: 0.7rem 0.4rem; color: inherit; text-decoration: none;
+}
+.reise-link:hover { background: var(--flaeche); color: inherit; }
+.reise-zeit { color: var(--grau); font-size: 0.88rem; }
+.reise-ziel small { display: block; color: var(--grau); }
+.reise-ziel .land { font-style: normal; font-size: 0.8rem; background: var(--petrol-hell); color: var(--petrol-dunkel); padding: 0.05rem 0.4rem; border-radius: 3px; margin-left: 0.3rem; }
+.reise-betrag { text-align: right; font-weight: 600; }
+.reise-betrag small { display: block; font-weight: 400; color: var(--grau); }
+.reise-nr { font-size: 0.8rem; color: var(--grau); text-align: right; }
+.schloss, .warnpunkt { display: inline-block; font-size: 0.72rem; padding: 0 0.35rem; border-radius: 3px; margin-left: 0.2rem; }
+.schloss { background: var(--papier); border: 1px solid var(--linie); }
+.warnpunkt { background: var(--warn-hell); color: var(--warn-text); }
+.ist-fest .reise-ziel strong { font-weight: 600; }
+
+/* Der Tagstreifen: jeder Kalendertag ein Block */
+.tagstreifen { display: inline-flex; gap: 3px; flex-wrap: wrap; max-width: 15rem; justify-content: flex-end; }
+.tag { display: inline-block; width: 12px; height: 22px; border-radius: 2px; vertical-align: middle; }
+.tag-teil { background: var(--tag-gelb); }
+.tag-voll { background: var(--tag-blau); }
+.tag-null { background: transparent; box-shadow: inset 0 0 0 1.5px #B9C4CB; }
+.tag-gekuerzt { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,0.55) 0 2px, transparent 2px 5px); }
+.legende { display: flex; flex-wrap: wrap; gap: 0.4rem 1.6rem; color: var(--grau); font-size: 0.82rem; margin-top: 1.5rem; }
+.legende span { display: inline-flex; align-items: center; gap: 0.45rem; }
+.legende .tag { height: 14px; width: 9px; }
+
+.leer { background: var(--flaeche); border: 1px dashed #B9C4CB; border-radius: var(--radius); padding: 2.5rem 2rem; max-width: 40rem; }
+.leer h2 { margin-bottom: 0.4rem; }
+.leer p { color: var(--grau); }
+.leer-text { color: var(--grau); }
+.zeitraumwahl { display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: 0.6rem; }
+.zeitraumwahl .feld { margin: 0; }
+.zeitraumwahl a { padding-bottom: 0.6rem; }
+details > summary { cursor: pointer; font-weight: 600; }
+details[open] > summary { margin-bottom: 0.8rem; }
+.formular-klein h3 { margin-top: 0; }
+/* Startseite (Anmeldung): Logo, Claim, vier Arbeitsschritte, Anmeldung */
+.start { max-width: 760px; margin: 1rem auto 2rem; text-align: center; }
+.start-logo { display: block; width: min(100%, 360px); height: auto; margin: 0 auto; }
+.claim { font-family: var(--titel); font-size: 1.3rem; font-weight: 600; color: var(--tinte); margin: 0.4rem 0 1.6rem; }
+.schritte { list-style: none; margin: 0 0 2rem; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; counter-reset: schritt; }
+.schritte li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }
+.schritte img { height: 72px; width: auto; }
+.schritte span {
+  display: flex; align-items: center; justify-content: center; min-height: 3.2em; width: 100%;
+  padding: 0.35rem 0.6rem; border-radius: 12px; background: var(--petrol-hell);
+  font-weight: 600; font-size: 0.9rem; line-height: 1.25; color: var(--tinte); hyphens: manual;
+}
+.schritte li + li::before {
+  content: ""; position: absolute; left: -0.62rem; top: 30px; width: 0.45rem; height: 0.45rem;
+  border-top: 2px solid #9FB0C4; border-right: 2px solid #9FB0C4; transform: rotate(45deg);
+}
+.anmelde-karte { max-width: 24rem; margin: 0 auto; text-align: left; }
+.anmelde-karte h2 { margin-bottom: 0.6rem; }
+@media (max-width: 560px) {
+  .schritte { grid-template-columns: repeat(2, 1fr); row-gap: 1.2rem; }
+  .schritte li + li::before { display: none; }
+  .claim { font-size: 1.1rem; }
+}
+
+@media (max-width: 900px) {
+  .reise-raster { grid-template-columns: 1fr; }
+  .ergebnis { position: static; }
+  .reise-link { grid-template-columns: 1fr auto; gap: 0.3rem 1rem; }
+  .reise-zeit { grid-column: 1 / -1; }
+  .tagstreifen { justify-content: flex-start; }
+  .reise-nr { text-align: left; }
+}
+@media (max-width: 700px) {
+  .kopf { gap: 0.6rem 1rem; }
+  .marke-pp { height: 28px; }
+  .firma-kopf { display: none; }
+  .konto-name { display: none; }
+  .kopf-rechts { order: 2; }
+  .navi { order: 3; width: 100%; }
+}
+.leer { display: grid; grid-template-columns: 1fr auto; gap: 1.5rem; align-items: center; }
+.leer-pilot { width: 130px; height: auto; }
+@media (max-width: 560px) { .leer { grid-template-columns: 1fr; } .leer-pilot { width: 100px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+
+/* Statistik */
+.ersparnis {
+  display: flex; align-items: center; justify-content: space-between; gap: 1.5rem;
+  background: var(--flaeche); border: 1px solid var(--linie); border-left: 6px solid var(--gelb);
+  border-radius: var(--radius); padding: 1.4rem 1.8rem; margin-bottom: 1.6rem;
+}
+.ersparnis p { margin: 0; }
+.ersparnis-vor, .ersparnis-nach { font-size: 1.05rem; color: var(--tinte); }
+.ersparnis-wert { font-family: var(--schrift); font-size: clamp(2.8rem, 6vw, 3.6rem); font-weight: 650; line-height: 1.1; color: var(--tinte); }
+.ersparnis-rechnung { margin-top: 0.7rem !important; color: var(--grau); font-size: 0.85rem; }
+.ersparnis-pilot { width: 120px; height: auto; flex: none; }
+.kacheln { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.8rem; margin: 0 0 1.6rem; }
+.kacheln div { background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--radius); padding: 0.8rem 1rem; display: grid; grid-template-areas: "wert" "name"; align-content: start; }
+.kacheln dd { grid-area: wert; }
+.kacheln dt { grid-area: name; }
+.kacheln dt { color: var(--grau); font-size: 0.82rem; }
+.kacheln dd { margin: 0; font-size: 1.35rem; font-weight: 600; }
+.diagramm { margin-bottom: 1.6rem; }
+.diagramm h2 { font-size: 1.1rem; margin-bottom: 0.3rem; }
+.diagramm-kopf { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin-bottom: 0.6rem; }
+.legende-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; font-size: 0.85rem; color: var(--grau); }
+.legende-liste li { display: inline-flex; align-items: center; gap: 0.4rem; }
+.legende-liste i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.legende-liste.unten { margin-top: 0.8rem; }
+.saeulen-rahmen { overflow-x: auto; }
+svg.saeulen { width: 100%; min-width: 600px; height: auto; display: block; overflow: visible; }
+svg.saeulen .gitter { stroke: #e3e8ef; stroke-width: 1; }
+svg.saeulen .achse { stroke: #c3ccd8; stroke-width: 1; }
+svg.saeulen .ticks { fill: #6b7787; font-size: 11px; font-variant-numeric: tabular-nums; }
+svg.saeulen .wert { fill: var(--tinte); font-size: 11px; font-weight: 600; }
+svg.saeulen .treffer { fill: transparent; }
+svg.saeulen .spalte { outline: none; }
+svg.saeulen .spalte:hover .treffer, svg.saeulen .spalte:focus .treffer { fill: rgba(31, 95, 175, 0.06); }
+svg.saeulen .spalte:focus-visible .treffer { stroke: var(--petrol); stroke-width: 1.5; }
+.tabellenansicht { margin-top: 0.8rem; font-size: 0.9rem; }
+.tabellenansicht summary { font-weight: 600; color: var(--petrol-dunkel); }
+.tabellenansicht table { margin-top: 0.6rem; }
+.diagramm-raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.2rem; }
+.diagramm-raster .diagramm { margin-bottom: 0; }
+.segmentbalken { display: flex; gap: 2px; height: 28px; margin-top: 0.4rem; }
+.segment { min-width: 3px; border-radius: 4px; display: flex; align-items: center; padding: 0 0.5rem; outline: none; }
+.segment:hover, .segment:focus-visible { filter: brightness(1.08); box-shadow: 0 0 0 2px var(--flaeche), 0 0 0 3px var(--petrol); }
+.segment span { font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+.segment .hell { color: #fff; }
+.segment .dunkel { color: var(--tinte); }
+.rangliste { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.45rem; }
+.rangliste li { display: grid; grid-template-columns: minmax(6rem, 34%) 1fr; gap: 0.8rem; align-items: center; font-size: 0.9rem; border-radius: 4px; outline: none; }
+.rangliste li:hover, .rangliste li:focus-visible { background: var(--papier); }
+.rang-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rang-spur { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.rang-balken { height: 14px; min-width: 2px; background: #2a78d6; border-radius: 0 4px 4px 0; flex: none; }
+.rang-balken.grau { background: #b9c3cf; }
+.rang-wert { font-size: 0.82rem; color: var(--grau); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tooltip {
+  position: fixed; z-index: 50; pointer-events: none; background: var(--flaeche); color: var(--tinte);
+  border: 1px solid var(--linie); border-radius: 6px; box-shadow: 0 6px 20px rgba(11, 33, 70, 0.16);
+  padding: 0.5rem 0.7rem; font-size: 0.85rem; min-width: 9rem;
+}
+.tip-titel { color: var(--grau); font-size: 0.8rem; margin-bottom: 0.2rem; }
+.tip-zeile { display: flex; align-items: center; gap: 0.45rem; }
+.tip-zeile i { width: 12px; height: 2px; display: inline-block; }
+.tip-zeile span { color: var(--grau); }
+@media (max-width: 560px) {
+  .ersparnis { flex-direction: column; align-items: flex-start; }
+  .ersparnis-pilot { display: none; }
+}
+
+/* Erstattung vom Firmenkonto */
+.reise { display: block; }
+.erstattet-form { margin: 0; padding-right: 0.3rem; }
+.erstattet-haken {
+  font: inherit; font-size: 0.78rem; color: var(--grau); background: none; border: 0; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 0.15rem; padding: 0.3rem; border-radius: 6px; width: 4.6rem;
+}
+.erstattet-haken:hover { background: var(--flaeche); color: var(--tinte); }
+.erstattet-haken .kasten {
+  width: 20px; height: 20px; border-radius: 5px; border: 1.5px solid #9fb0c4; background: var(--flaeche);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.erstattet-haken.ist-erstattet { color: #1b7a4a; }
+.erstattet-haken.ist-erstattet .kasten { background: #1b9a5c; border-color: #1b9a5c; color: #fff; }
+.marke-storniert { display: inline-block; white-space: nowrap; font-size: 0.78rem; color: var(--rot); background: var(--rot-hell); padding: 0.05rem 0.45rem; border-radius: 4px; }
+.reise-status h2 { margin-bottom: 0.5rem; }
+.erstattet-zeile { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.erstattet-zeile p { margin: 0; }
+.verlauf { margin: 0.9rem 0 0.4rem; padding-left: 1.1rem; color: var(--grau); font-size: 0.9rem; }
+.verlauf li { margin-bottom: 0.2rem; }
+
+/* Benutzer und Rollen */
+.wer-titel { font-weight: 400; color: var(--grau); }
+.auswahlzeile { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.person { font-weight: 600; color: var(--tinte); }
+.rolle { display: inline-block; padding: 0.05rem 0.5rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
+.rolle-unternehmer { background: var(--gelb-hell); color: var(--tinte); border: 1px solid var(--gelb-dunkel); }
+.rolle-nutzer { background: var(--petrol-hell); color: var(--petrol-dunkel); border: 1px solid var(--petrol-rand); }
+.rolle-assistenz { background: #fff; color: var(--petrol-dunkel); border: 1px solid var(--petrol); }
+.zeile.rollen-spalten { align-items: flex-start; }
+.benutzerliste tr.inaktiv td { color: var(--grau); }
+.benutzerliste tr.inaktiv strong { font-weight: 500; text-decoration: line-through; }
+.steckbrief { display: flex; flex-wrap: wrap; gap: 0.6rem 2rem; margin: 0 0 1rem; }
+.steckbrief dt { color: var(--grau); font-size: 0.82rem; }
+.steckbrief dd { margin: 0; font-weight: 600; }
+.liste-punkte { margin: 0.3rem 0 0; padding-left: 1.2rem; }
+.liste-punkte li { margin: 0.15rem 0; }
+.rollen-erklaerung h3 { margin: 0.2rem 0 0.3rem; font-size: 1rem; }
+.erstattet-haken.nur-anzeige { cursor: default; }
+.konto-fuss { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.konto-fuss .ueber-link { display: block; padding: 0.45rem 1rem; color: var(--grau); text-decoration: none; font-size: 0.9rem; }
+.konto-fuss .ueber-link:hover, .konto-fuss .ueber-link[aria-current="page"] { color: var(--tinte); background: var(--petrol-hell); }
+.fuss a { color: inherit; }
+.fuss-zeile { display: block; }
+.fuss-links { display: block; margin-top: 0.25rem; }
+
+/* Reiter in der Statistik */
+.reiter { display: flex; gap: 0.3rem; border-bottom: 2px solid var(--linie); margin: -0.4rem 0 1.4rem; }
+.reiter a { padding: 0.55rem 1rem; text-decoration: none; color: var(--grau); font-weight: 600; border-bottom: 3px solid transparent; margin-bottom: -2px; border-radius: var(--radius-klein) var(--radius-klein) 0 0; }
+.reiter a:hover { color: var(--tinte); background: var(--petrol-hell); }
+.reiter a[aria-current="page"] { color: var(--tinte); border-bottom-color: var(--gelb); }
+.ersparnis-team { border-left-color: var(--petrol); }
+
+/* Über PauschPilot */
+.ueber-kopf { display: flex; gap: 2rem; align-items: center; margin-bottom: 1.6rem; }
+.ueber-kopf img { width: 220px; height: auto; flex: none; }
+.ueber-kopf h1 { margin: 0; }
+.claim-klein { font-family: var(--titel); font-size: 1.15rem; color: var(--petrol); margin: 0.1rem 0 0.6rem; }
+.haftung { border-left: 6px solid var(--tinte); }
+.haftung p { max-width: 75ch; }
+#name-und-logo p { max-width: 75ch; }
+.copyright { color: var(--grau); font-size: 0.9rem; margin: 0.4rem 0 0; }
+.anschrift { font-style: normal; line-height: 1.5; margin: 0 0 0.8rem; }
+.lizenzliste { display: grid; gap: 0.4rem; margin-bottom: 1rem; }
+details.lizenz { background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--radius); padding: 0.5rem 0.9rem; }
+details.lizenz summary { cursor: pointer; font-weight: 600; }
+details.lizenz summary .leise { font-weight: 400; margin-left: 0.4rem; }
+.lizenztext { white-space: pre-wrap; font-size: 0.78rem; line-height: 1.45; max-height: 22rem; overflow: auto; background: var(--papier);
+  border-radius: var(--radius-klein); padding: 0.8rem; margin: 0.6rem 0 0.2rem; }
+@media (max-width: 640px) {
+  .ueber-kopf { flex-direction: column; align-items: flex-start; gap: 0.8rem; }
+  .ueber-kopf img { width: 160px; }
+}
+
+.diagramm-raster.vier { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rangliste.breite-namen li { grid-template-columns: minmax(8rem, 42%) 1fr; }
+@media (max-width: 760px) { .diagramm-raster.vier { grid-template-columns: 1fr; } }
+
+/* Farben in den Systemeinstellungen */
+.vorlagen { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.4rem 0 1.1rem; }
+.vorlage { display: inline-flex; align-items: center; gap: 0.55rem; font: inherit; font-size: 0.9rem; color: var(--tinte);
+  background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--radius); padding: 0.4rem 0.75rem 0.4rem 0.45rem; cursor: pointer; }
+.vorlage:hover { border-color: var(--tinte); }
+.vorlage[aria-pressed="true"] { border-color: var(--petrol); box-shadow: inset 0 0 0 1px var(--petrol); background: var(--petrol-hell); }
+.muster { display: inline-flex; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,0.12); }
+.muster i { width: 14px; height: 22px; display: block; }
+.farbeingabe { display: flex; gap: 0.5rem; align-items: stretch; }
+.farbeingabe input[type=color] { width: 3rem; min-width: 3rem; height: 2.5rem; padding: 0.15rem; border: 1px solid #B9C4CB;
+  border-radius: var(--radius-klein); background: var(--flaeche); cursor: pointer; }
+.farbeingabe .hexfeld { font-variant-numeric: tabular-nums; text-transform: uppercase; }
+.hexfeld.ungueltig { border-color: var(--rot); }
+.farbfehler-box { margin: 0 0 0.8rem; }
+.farbfehler { margin: 0.2rem 0 0; font-size: 0.85rem; color: var(--rot); }
+.farbfehler .knopf-link { font-size: 0.85rem; }
+
+/* Kästen nebeneinander: Aktionen unten bündig */
+.karte-spalte { display: flex; flex-direction: column; }
+.karte-spalte > .karte-aktion { margin-top: auto; padding-top: 0.4rem; }
+.karte-spalte > .karte-aktion .feld { margin-bottom: 0.6rem; }
+
+/* Erstattung auf der Abrechnungsseite */
+.erstattung-summe { margin-bottom: 1.4rem; }
+.liste td.m, .liste th.m { text-align: center; }
+.liste .erstattet-form { display: inline-block; padding: 0; }
+.erstattet-haken.teilweise { color: #8a6200; }
+.erstattet-haken.teilweise .kasten { background: var(--warn-hell); border-color: #c9a227; color: #8a6200; }
+.liste td.nowrap { white-space: nowrap; }
+
+/* Status-Ampel einer Reise: rot = Entwurf, gelb = wartet auf Freigabe, grün = freigegeben, aus = storniert.
+   Feste Signalfarben (unabhängig von den Firmenfarben); der Text steht immer daneben. */
+.status { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; font-size: 0.8rem; color: var(--tinte); vertical-align: middle; }
+.ampel { display: inline-flex; gap: 3px; padding: 3px 4px; background: #1E2733; border-radius: 999px; flex: none; }
+.lampe { width: 8px; height: 8px; border-radius: 50%; background: #3F4A58; display: block; }
+.ampel-rot .l-rot { background: #EF4444; box-shadow: 0 0 4px rgba(239, 68, 68, 0.8); }
+.ampel-gelb .l-gelb { background: #F5B301; box-shadow: 0 0 4px rgba(245, 179, 1, 0.8); }
+.ampel-gruen .l-gruen { background: #22B566; box-shadow: 0 0 4px rgba(34, 181, 102, 0.8); }
+.status-storniert .status-text { color: var(--grau); text-decoration: line-through; }
+.status-erstattet .status-text { color: #1b7a4a; font-weight: 600; }
+.erstattet-marke { font-size: 0.72rem; font-weight: 600; color: #1b7a4a; background: #E3F5EA; border-radius: 3px; padding: 0 0.35rem; }
+.status.gross { font-size: 1.05rem; font-weight: 600; gap: 0.6rem; }
+.status.gross .ampel { padding: 5px 7px; gap: 5px; }
+.status.gross .lampe { width: 14px; height: 14px; }
+.status.gross .erstattet-marke { font-size: 0.8rem; padding: 0.1rem 0.45rem; }
+.reise-nr .status { display: flex; margin-top: 0.25rem; justify-content: flex-end; }
+@media (max-width: 760px) { .reise-nr .status { justify-content: flex-start; } }
+.reise.ist-storniert .reise-ziel, .reise.ist-storniert .reise-betrag, .reise.ist-storniert .tagstreifen { opacity: 0.5; }
+.reise.ist-storniert .reise-betrag { text-decoration: line-through; }
+.liste tr.storniert td { text-decoration: none; }
+.liste tr.storniert td.r { text-decoration: line-through; }
+.legende .status { font-size: 0.8rem; color: var(--grau); }
+
+/* Statuskarte auf der Reise-Seite */
+.statuskarte { display: flex; justify-content: space-between; align-items: center; gap: 1rem 2rem; flex-wrap: wrap;
+  background: var(--flaeche); border: 1px solid var(--linie); border-left: 6px solid #3F4A58; border-radius: var(--radius);
+  padding: 0.9rem 1.2rem; margin-bottom: 1.4rem; }
+.status-karte-entwurf { border-left-color: #EF4444; }
+.status-karte-festgeschrieben { border-left-color: #F5B301; }
+.status-karte-freigegeben { border-left-color: #22B566; }
+.status-karte-storniert { border-left-color: #9AA6B4; }
+.statuskarte-kopf { min-width: 0; flex: 1 1 22rem; }
+.status-erklaerung { margin: 0.35rem 0 0; color: var(--grau); font-size: 0.9rem; max-width: 60ch; }
+.statuskarte-aktionen { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: flex-start; }
+.statuskarte-aktionen form { margin: 0; }
+.storno-auswahl { position: relative; }
+/* Offenes Storno-Feld in einer Tabelle nicht am Tabellenrand abschneiden */
+.tabellenrahmen:has(.storno-auswahl[open]) { overflow: visible; }
+.storno-auswahl > summary { list-style: none; }
+.storno-auswahl > summary::-webkit-details-marker { display: none; }
+.storno-auswahl[open] > summary { margin-bottom: 0; }  /* Knopf bleibt stehen, das Feld schwebt darunter */
+.knopf-gefahr-leise { color: var(--rot); }
+.knopf-gefahr-leise:hover { border-color: var(--rot); color: var(--rot); }
+.storno-form { position: absolute; right: 0; z-index: 20; margin-top: 0.4rem; width: 20rem; background: var(--flaeche);
+  border: 1px solid var(--linie); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(11, 33, 70, 0.14); padding: 0.8rem 1rem; }
+.storno-form .feld { margin-bottom: 0.6rem; }
+.entscheidung { display: flex; gap: 0.4rem; align-items: center; white-space: nowrap; }
+.entscheidung form { margin: 0; }
+.knopf-freigabe { border-color: #F5B301; }
+
+/* Freigabe (Unternehmer und Assistenz) */
+.navi .zaehler { display: inline-block; min-width: 1.35rem; margin-left: 0.35rem; padding: 0 0.35rem; border-radius: 999px;
+  background: var(--gelb); color: var(--auf-gelb, var(--tinte)); font-size: 0.75rem; font-weight: 700; line-height: 1.35rem;
+  text-align: center; vertical-align: 0.08em; }
+.einleitung { max-width: 46rem; margin: -0.4rem 0 1.4rem; color: var(--tinte); }
+.freigabe-kopf { display: flex; align-items: baseline; gap: 0.4rem 1rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
+.freigabe-kopf h2 { margin: 0; }
+.freigabe-kopf .freigabe-summe { color: var(--grau); }
+.freigabe-kopf form { margin-left: auto; }
+.freigabe-tabelle { table-layout: fixed; }
+.freigabe-tabelle .sp-nr { width: 7.5rem; }
+.freigabe-tabelle .sp-zeitraum { width: 18.5rem; }
+.freigabe-tabelle .sp-geld { width: 6.5rem; }
+.freigabe-tabelle .sp-datum { width: 9rem; }
+.freigabe-tabelle .sp-entscheidung { width: 14rem; }
+
+/* Hilfe */
+.hilfe-kopf { display: inline-flex; align-items: center; gap: 0.35rem; color: #D8E1EC; text-decoration: none; font-size: 0.95rem;
+  padding: 0.35rem 0.6rem; border-radius: var(--radius-klein); }
+.hilfe-kopf:hover { color: #fff; background: rgba(255,255,255,0.08); }
+.hilfe-kopf[aria-current="page"] { color: #fff; box-shadow: inset 0 -2px 0 var(--gelb); border-radius: 0; }
+.hilfe-raster { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2.5rem; align-items: start; }
+.hilfe-navi { position: sticky; top: 1rem; }
+.hilfe-suche input { width: 100%; min-width: 0; max-width: none; box-sizing: border-box; }
+.hilfe-raster > * { min-width: 0; }
+.hilfe-treffer { min-height: 1.2rem; margin: 0 0 0.4rem; font-size: 0.85rem; color: var(--grau); }
+.hilfe-inhalt { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--linie); }
+.hilfe-inhalt a { display: block; padding: 0.3rem 0 0.3rem 0.9rem; margin-left: -2px; border-left: 2px solid transparent;
+  color: var(--tinte); text-decoration: none; }
+.hilfe-inhalt a:hover, .hilfe-inhalt a:focus-visible { border-left-color: var(--gelb); background: var(--petrol-hell); }
+.hilfe-text { max-width: 48rem; }
+.hilfe-text .einleitung { margin-top: 0; }
+.hilfe-abschnitt { padding: 0 0 1.6rem; margin-bottom: 1.6rem; border-bottom: 1px solid var(--linie); scroll-margin-top: 1rem; }
+.hilfe-abschnitt:last-child { border-bottom: 0; }
+.hilfe-abschnitt h2 { margin: 0 0 0.6rem; }
+.hilfe-abschnitt h3 { margin: 1.2rem 0 0.4rem; font-size: 1.02rem; }
+.hilfe-abschnitt p, .hilfe-abschnitt li { line-height: 1.55; }
+.hilfe-schritte { margin: 0.3rem 0 0; padding-left: 1.4rem; }
+.hilfe-schritte li { margin: 0.35rem 0; padding-left: 0.2rem; }
+.hilfe-leer { padding: 1rem 1.2rem; background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--radius); }
+.ampel-ablauf { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.7rem; margin: 0.6rem 0 1rem; }
+.pfeil-rechts { color: var(--grau); }
+.hilfe-tabelle td { vertical-align: top; }
+.hilfe-tabelle td:first-child { white-space: nowrap; width: 1%; }
+.hilfe-begriffe { margin: 0; }
+.hilfe-begriffe > div { padding: 0.6rem 0; border-top: 1px solid var(--linie); }
+.hilfe-begriffe > div:first-child { border-top: 0; padding-top: 0; }
+.hilfe-begriffe dt { font-weight: 700; margin-bottom: 0.15rem; }
+.hilfe-begriffe dd { margin: 0; line-height: 1.55; }
+.hilfe-fragen { border: 1px solid var(--linie); border-radius: var(--radius); background: var(--flaeche); }
+.frage { border-top: 1px solid var(--linie); padding: 0 1.1rem; }
+.frage:first-child { border-top: 0; }
+.frage > summary { padding: 0.75rem 0; font-weight: 600; cursor: pointer; }
+.frage[open] > summary { margin-bottom: 0; }
+.frage p { margin: 0 0 0.9rem; }
+@media (max-width: 900px) {
+  .hilfe-raster { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .hilfe-navi { position: static; }
+  .hilfe-inhalt { display: flex; flex-wrap: wrap; gap: 0.2rem 0.4rem; border-left: 0; }
+  .hilfe-inhalt a { border-left: 0; margin-left: 0; padding: 0.25rem 0.6rem; background: var(--flaeche); border: 1px solid var(--linie);
+    border-radius: 999px; font-size: 0.88rem; }
+  .hilfe-kopf { font-size: 0; gap: 0; }
+}

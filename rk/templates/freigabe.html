@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block titel %}Freigabe{% endblock %}
+{% from "_ampel.html" import ampel with context %}
+{% block inhalt %}
+<div class="leiste">
+  <h1>Freigabe</h1>
+</div>
+<p class="einleitung">Festgeschriebene Reisen der Mitarbeiter. Öffne eine Reise, um die Angaben zu prüfen. Stimmt alles, gib sie zur Erstattung frei.
+  Stimmt etwas nicht, storniere sie mit einem Grund – die Person kann dann eine korrigierte Kopie festschreiben.
+  {% if ist_assistenz %}Du entscheidest im Auftrag der Geschäftsführung; im Verlauf der Reise steht dein Name.{% endif %}</p>
+
+{% if eigene_wartend %}
+<p class="meldung meldung-info">{{ "Deine eigene festgeschriebene Reise gibt" if eigene_wartend == 1 else "Deine " ~ eigene_wartend ~ " eigenen festgeschriebenen Reisen gibt" }} ein Unternehmer frei.
+  Sie {{ "steht" if eigene_wartend == 1 else "stehen" }} deshalb nicht in deiner Liste.</p>
+{% endif %}
+
+{% macro kopfzeile() -%}
+  <colgroup><col class="sp-nr"><col class="sp-zeitraum"><col><col class="sp-geld"><col class="sp-datum"><col class="sp-entscheidung"></colgroup>
+{%- endmacro %}
+
+{% for g in gruppen %}
+{% set name = g.person.name or g.person.benutzername %}
+<section class="abschnitt freigabe-gruppe" id="p-{{ g.person.id }}">
+  <div class="freigabe-kopf">
+    <h2>{{ name }}</h2>
+    <span class="freigabe-summe">{{ g.reisen|length }} {{ "Reise" if g.reisen|length == 1 else "Reisen" }}, {{ g.summe|euro }}</span>
+    {% if g.reisen|length > 1 %}
+    <form method="post" action="{{ url_for('rk.abrechnung_alle_freigeben') }}" class="inline"
+          data-frage="Alle {{ g.reisen|length }} Reisen von {{ name }} zur Erstattung freigeben?">
+      <input type="hidden" name="fuer" value="{{ g.person.id }}"><input type="hidden" name="zurueck" value="{{ hier }}">
+      <button class="knopf knopf-klein" type="submit">Alle {{ g.reisen|length }} freigeben</button>
+    </form>
+    {% endif %}
+  </div>
+  <div class="tabellenrahmen">
+  <table class="liste freigabe-tabelle">
+    {{ kopfzeile() }}
+    <thead><tr><th>Nr.</th><th>Zeitraum</th><th>Ziel / Anlass</th><th class="r">Gesamt</th><th>Festgeschrieben</th><th>Entscheidung</th></tr></thead>
+    <tbody>
+    {% for x in g.reisen %}
+      <tr>
+        <td class="nowrap"><a href="{{ url_for('rk.reise', reise_id=x.id) }}">{{ x.daten.nr }}</a></td>
+        <td>{{ x.daten.beginn|zeitraum(x.daten.ende) }}</td>
+        <td>{{ x.daten.ziel }} <small class="leise">{{ x.daten.anlass }}</small>
+          {% if x.ergebnis and x.ergebnis.warnungen %}<br><small class="warn-text">{{ x.ergebnis.warnungen|join(' ') }}</small>{% endif %}</td>
+        <td class="r"><strong>{{ x.ergebnis.summen.gesamt|euro if x.ergebnis else '–' }}</strong></td>
+        <td>{{ x.daten.festgeschrieben_am|datum if x.daten.festgeschrieben_am else '–' }}</td>
+        <td><div class="entscheidung">
+          <form method="post" action="{{ url_for('rk.reise_freigeben', reise_id=x.id) }}" class="inline">
+            <input type="hidden" name="zurueck" value="{{ hier }}">
+            <button class="knopf knopf-klein knopf-haupt" type="submit">Freigeben</button>
+          </form>
+          <details class="storno-auswahl">
+            <summary class="knopf knopf-klein knopf-gefahr-leise">Stornieren …</summary>
+            <form method="post" action="{{ url_for('rk.reise_stornieren', reise_id=x.id) }}" class="storno-form">
+              <input type="hidden" name="zurueck" value="{{ hier }}">
+              <label class="feld">Grund <span class="optional">optional, sieht {{ name }}</span>
+                <input type="text" name="grund" maxlength="300" placeholder="z. B. falsches Rückreisedatum"></label>
+              <button class="knopf knopf-gefahr knopf-klein" type="submit">Reise {{ x.daten.nr }} stornieren</button>
+            </form>
+          </details>
+        </div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% else %}
+<section class="abschnitt">
+  <p class="leer-text">Keine Reisen warten auf Freigabe. Sobald jemand eine Reise festschreibt, erscheint sie hier.</p>
+</section>
+{% endfor %}
+
+{% if entschieden %}
+<section class="abschnitt">
+  <h2>Zuletzt entschieden</h2>
+  <div class="tabellenrahmen">
+  <table class="liste">
+    <thead><tr><th>Person</th><th>Nr.</th><th>Zeitraum</th><th>Ziel</th><th class="r">Gesamt</th><th>Status</th><th>Entschieden</th></tr></thead>
+    <tbody>
+    {% for am, von, x in entschieden %}
+      <tr class="{{ 'storniert' if x.status == 'storniert' }}">
+        <td>{{ namen.get(x.nutzer_id, '–') }}</td>
+        <td class="nowrap"><a href="{{ url_for('rk.reise', reise_id=x.id) }}">{{ x.daten.nr }}</a></td>
+        <td>{{ x.daten.beginn|zeitraum(x.daten.ende) }}</td>
+        <td>{{ x.daten.ziel }}</td>
+        <td class="r">{{ x.ergebnis.summen.gesamt|euro if x.ergebnis else '–' }}</td>
+        <td>{{ ampel(x.status, x.daten.erstattet_am) }}</td>
+        <td>{{ am|datum if am else '–' }} <small class="leise">von {{ wer_text(von) }}</small></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="hilfe">Eine Freigabe war ein Versehen? Öffne die Reise und storniere sie – das geht, solange sie in keiner Abrechnung steckt und nicht erstattet ist.</p>
+</section>
+{% endif %}
+{% endblock %}

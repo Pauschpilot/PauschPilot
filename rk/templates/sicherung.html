@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block titel %}Sicherung{% endblock %}
+{% block inhalt %}
+<div class="leiste"><h1>Sicherung und Protokoll</h1></div>
+
+<div class="zeile zwei">
+  <section class="abschnitt karte karte-spalte">
+    <h2>Sicherung herunterladen</h2>
+    <p>Eine ZIP-Datei mit allen {{ anzahl }} Reisen, Benutzern, Einstellungen, Pauschalen und den erstellten Abrechnungen.</p>
+    <p class="hilfe">Alle Daten liegen im Ordner <code>data</code> neben der docker-compose.yml. Nimm diesen Ordner in die regelmäßige Datensicherung deines Servers auf, dann ist alles automatisch gesichert.</p>
+    <div class="karte-aktion"><a class="knopf knopf-haupt" href="{{ url_for('rk.sicherung_herunterladen') }}">Sicherung herunterladen</a></div>
+  </section>
+  <section class="abschnitt karte karte-spalte">
+    <h2>Sicherung wiederherstellen</h2>
+    <p>Spielt eine heruntergeladene Sicherung zurück. Der aktuelle Stand wird vorher automatisch im Datenordner gesichert.</p>
+    <form class="karte-aktion" method="post" action="{{ url_for('rk.sicherung_wiederherstellen') }}" enctype="multipart/form-data"
+          onsubmit="return confirm('Der aktuelle Stand wird durch die Sicherung ersetzt. Eine Kopie des aktuellen Stands bleibt im Datenordner. Fortfahren?');">
+      <label class="feld">Sicherungsdatei (ZIP) <input type="file" name="datei" accept=".zip" required></label>
+      <button class="knopf" type="submit">Wiederherstellen</button>
+    </form>
+  </section>
+</div>
+
+<section class="abschnitt">
+  <h2>Änderungsprotokoll</h2>
+  <p class="hilfe">Jede Änderung an Reisen, Abrechnungen, Benutzern und Einstellungen wird hier mit Zeitstempel und Benutzer festgehalten.</p>
+  {% if protokoll %}
+  <div class="tabellenrahmen">
+  <table class="liste protokoll">
+    <thead><tr><th>Zeit</th><th>Wer</th><th>Aktion</th><th>Objekt</th></tr></thead>
+    <tbody>
+    {% for p in protokoll %}
+      <tr><td>{{ p.zeit|datum }} {{ p.zeit[11:16] }}</td><td>{{ p.nutzer or '' }}</td><td>{{ p.aktion }}</td><td>{{ p.objekt or '' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="leer-text">Noch keine Einträge.</p>{% endif %}
+</section>
+{% endblock %}

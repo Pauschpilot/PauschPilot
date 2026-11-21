@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block titel %}Profil{% endblock %}
+{% block inhalt %}
+<div class="leiste"><h1>Mein Profil</h1></div>
+
+{% if n.muss_aendern %}
+<p class="meldung meldung-warn" id="pflicht">Bitte leg zuerst ein eigenes Passwort fest.
+  {% if n.passwort_hash %}Das Startpasswort hat dir jemand anderes gegeben, deshalb gilt es nur für die erste Anmeldung.
+  {% else %}Du nutzt noch das Startpasswort aus der docker-compose.yml.{% endif %}
+  Danach geht es normal weiter.</p>
+{% endif %}
+
+<section class="abschnitt karte">
+  <h2>Angaben</h2>
+  <form method="post">
+    <dl class="steckbrief">
+      <div><dt>Benutzername</dt><dd>{{ n.benutzername }}</dd></div>
+      <div><dt>Rolle</dt><dd>{{ rolle }}</dd></div>
+    </dl>
+    <div class="zeile zwei">
+      <label class="feld">Dein Name <span class="optional">steht als Reisende/r auf der Abrechnung</span>
+        <input type="text" name="name" value="{{ n.name }}" autocomplete="name" required></label>
+      {% if ist_unternehmer %}
+      <label class="feld">Dein Steuersatz in % <span class="optional">nur für die Schätzung in der Statistik</span>
+        <input type="text" name="steuersatz" value="{{ n.steuersatz }}" inputmode="decimal"></label>
+      {% endif %}
+    </div>
+    {% if ist_unternehmer %}
+    <p class="hilfe">Gemeint ist dein persönlicher Grenzsteuersatz, also der Satz, mit dem der letzte verdiente Euro besteuert wird.
+      Dein Steuerberater kennt ihn.</p>
+    {% endif %}
+    <button class="knopf knopf-haupt" type="submit">Profil speichern</button>
+  </form>
+</section>
+
+<section class="abschnitt karte" id="passwort">
+  <h2>Passwort ändern</h2>
+  <form method="post" action="{{ url_for('rk.passwort_aendern') }}">
+    <input type="text" name="benutzername" value="{{ n.benutzername }}" autocomplete="username" hidden>
+    <div class="zeile drei">
+      <label class="feld">Aktuelles Passwort
+        <input type="password" name="alt" autocomplete="current-password" required {% if n.muss_aendern %}autofocus{% endif %}></label>
+      <label class="feld">Neues Passwort <span class="optional">mind. 8 Zeichen</span>
+        <input type="password" name="neu" autocomplete="new-password" minlength="8" required></label>
+      <label class="feld">Neues Passwort wiederholen
+        <input type="password" name="neu2" autocomplete="new-password" minlength="8" required></label>
+    </div>
+    <button class="knopf {{ 'knopf-haupt' if n.muss_aendern }}" type="submit">Passwort ändern</button>
+  </form>
+  {% if ist_admin %}
+  <p class="hilfe">Passwort vergessen? In der docker-compose.yml <code>RK_PASSWORT_ZURUECKSETZEN: "ja"</code> eintragen und das Projekt neu starten –
+    dann gilt für das Konto „admin“ wieder das Startpasswort. Danach die Zeile wieder entfernen.</p>
+  {% elif ist_unternehmer %}
+  <p class="hilfe">Passwort vergessen? Ein anderer Unternehmer kann dir unter „Benutzer“ ein neues Startpasswort geben.</p>
+  {% else %}
+  <p class="hilfe">Passwort vergessen? Dein Arbeitgeber kann dir unter „Benutzer“ ein neues Startpasswort geben.</p>
+  {% endif %}
+</section>
+{% endblock %}
