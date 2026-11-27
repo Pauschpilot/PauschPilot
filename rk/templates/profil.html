@@ -12,16 +12,16 @@
 
 <section class="abschnitt karte">
   <h2>Angaben</h2>
-  <form method="post">
+  <form method="post">{{ csrf_feld() }}
     <dl class="steckbrief">
       <div><dt>Benutzername</dt><dd>{{ n.benutzername }}</dd></div>
       <div><dt>Rolle</dt><dd>{{ rolle }}</dd></div>
     </dl>
     <div class="zeile zwei">
-      <label class="feld">Dein Name <span class="optional">steht als Reisende/r auf der Abrechnung</span>
+      <label class="feld">Dein Name {{ tipp("profil.name") }} <span class="optional">steht als Reisende/r auf der Abrechnung</span>
         <input type="text" name="name" value="{{ n.name }}" autocomplete="name" required></label>
       {% if ist_unternehmer %}
-      <label class="feld">Dein Steuersatz in % <span class="optional">nur für die Schätzung in der Statistik</span>
+      <label class="feld">Dein Steuersatz in % {{ tipp("profil.steuersatz") }} <span class="optional">nur für die Schätzung in der Statistik</span>
         <input type="text" name="steuersatz" value="{{ n.steuersatz }}" inputmode="decimal"></label>
       {% endif %}
     </div>
@@ -29,20 +29,24 @@
     <p class="hilfe">Gemeint ist dein persönlicher Grenzsteuersatz, also der Satz, mit dem der letzte verdiente Euro besteuert wird.
       Dein Steuerberater kennt ihn.</p>
     {% endif %}
+    <input type="hidden" name="tipps_feld" value="1">
+    <div><label class="haken"><input type="checkbox" name="tipps" value="1" {% if tipps_an %}checked{% endif %}>
+      Hinweise (i) an den Eingabefeldern anzeigen {{ tipp("profil.tipps") }}</label></div>
     <button class="knopf knopf-haupt" type="submit">Profil speichern</button>
   </form>
 </section>
 
+{% if not n.ms_nur %}
 <section class="abschnitt karte" id="passwort">
   <h2>Passwort ändern</h2>
-  <form method="post" action="{{ url_for('rk.passwort_aendern') }}">
+  <form method="post" action="{{ url_for('rk.passwort_aendern') }}">{{ csrf_feld() }}
     <input type="text" name="benutzername" value="{{ n.benutzername }}" autocomplete="username" hidden>
     <div class="zeile drei">
-      <label class="feld">Aktuelles Passwort
+      <label class="feld">Aktuelles Passwort {{ tipp("profil.passwort_alt") }}
         <input type="password" name="alt" autocomplete="current-password" required {% if n.muss_aendern %}autofocus{% endif %}></label>
-      <label class="feld">Neues Passwort <span class="optional">mind. 8 Zeichen</span>
+      <label class="feld">Neues Passwort {{ tipp("profil.passwort_neu") }} <span class="optional">mind. 8 Zeichen</span>
         <input type="password" name="neu" autocomplete="new-password" minlength="8" required></label>
-      <label class="feld">Neues Passwort wiederholen
+      <label class="feld">Neues Passwort wiederholen {{ tipp("profil.passwort_neu2") }}
         <input type="password" name="neu2" autocomplete="new-password" minlength="8" required></label>
     </div>
     <button class="knopf {{ 'knopf-haupt' if n.muss_aendern }}" type="submit">Passwort ändern</button>
@@ -54,6 +58,82 @@
   <p class="hilfe">Passwort vergessen? Ein anderer Unternehmer kann dir unter „Benutzer“ ein neues Startpasswort geben.</p>
   {% else %}
   <p class="hilfe">Passwort vergessen? Dein Arbeitgeber kann dir unter „Benutzer“ ein neues Startpasswort geben.</p>
+  {% endif %}
+</section>
+
+<section class="abschnitt karte" id="zwei-faktor">
+  <h2>Zwei-Faktor-Anmeldung {% if otp %}<span class="marke-2fa">eingeschaltet</span>{% endif %}</h2>
+  {% if otp %}
+  <p>Bei der Anmeldung fragt PauschPilot nach dem Passwort zusätzlich einen sechsstelligen Code aus deiner Authenticator-App ab.
+    Eingeschaltet am {{ n.otp_seit|datum }}. {% if codes_uebrig %}Du hast noch {{ codes_uebrig }} Wiederherstellungs{{ 'code' if codes_uebrig == 1 else 'codes' }}.
+    {% else %}<strong>Du hast keine Wiederherstellungscodes mehr</strong> – erzeug bitte neue.{% endif %}</p>
+  <form method="post" action="{{ url_for('rk.zwei_faktor_aendern') }}">{{ csrf_feld() }}
+    <input type="text" name="benutzername" value="{{ n.benutzername }}" autocomplete="username" hidden>
+    <div class="zeile drei">
+      <label class="feld">Aktuelles Passwort {{ tipp("profil.otp_passwort") }}
+        <input type="password" name="passwort" autocomplete="current-password" required></label>
+      <label class="feld">Code aus der App {{ tipp("profil.otp_code") }} <span class="optional">oder Wiederherstellungscode</span>
+        <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required spellcheck="false"></label>
+    </div>
+    <div class="knoepfe">
+      <button class="knopf" type="submit" name="aktion" value="codes">Neue Wiederherstellungscodes erzeugen</button>
+      <button class="knopf knopf-gefahr" type="submit" name="aktion" value="aus">Zwei-Faktor-Anmeldung ausschalten</button>
+    </div>
+  </form>
+  <p class="hilfe">Neue Codes ersetzen die bisherigen. Handy verloren und keine Codes mehr?
+    {% if ist_admin %}Ein anderer Unternehmer kann die Zwei-Faktor-Anmeldung unter „Benutzer“ zurücksetzen. Gibt es keinen,
+    hilft <code>RK_PASSWORT_ZURUECKSETZEN</code> (siehe README, Abschnitt Passwort) – das schaltet sie für „admin“ mit aus.
+    {% elif ist_unternehmer %}Ein anderer Unternehmer kann die Zwei-Faktor-Anmeldung unter „Benutzer“ zurücksetzen.
+    {% else %}Dein Arbeitgeber kann die Zwei-Faktor-Anmeldung unter „Benutzer“ zurücksetzen.{% endif %}</p>
+  {% else %}
+  <p>Mehr Schutz für deinen Zugang: Zusätzlich zum Passwort gibst du bei der Anmeldung einen sechsstelligen Code ein,
+    den eine Authenticator-App auf deinem Handy alle 30 Sekunden neu erzeugt – z. B. Google oder Microsoft Authenticator, Aegis, 2FAS
+    oder dein Passwortmanager. Wer nur dein Passwort kennt, kommt damit nicht hinein.</p>
+  <a class="knopf {{ 'knopf-haupt' if not n.muss_aendern }}" href="{{ url_for('rk.zwei_faktor_einrichten') }}">Zwei-Faktor-Anmeldung einrichten</a>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="abschnitt karte" id="anmeldungen">
+  <h2>Anmeldungen</h2>
+  {% if n.ms_adresse %}<p><strong>Anmeldung mit Microsoft:</strong> {{ n.ms_adresse }}.
+    {% if n.ms_nur %}Ein Passwort für PauschPilot gibt es für dein Konto nicht – Passwort und weitere Sicherheitsschritte regelt deine Firma bei Microsoft.
+    {% else %}Du kannst dich auch mit deinem PauschPilot-Passwort anmelden.{% endif %}</p>{% endif %}
+  <p>{% if andere_anmeldungen %}Außer hier bist du noch auf {{ andere_anmeldungen }} {{ 'anderen Gerät oder Browser' if andere_anmeldungen == 1 else 'anderen Geräten oder Browsern' }} angemeldet.
+    {% else %}Du bist nur hier angemeldet.{% endif %}
+    Hast du dich auf einem fremden Rechner angemeldet und das Abmelden vergessen? Dann melde dich hier überall sonst ab.
+    Eine Anmeldung läuft nach 30 Tagen ohne Nutzung ab.</p>
+  <form method="post" action="{{ url_for('rk.abmelden_andere') }}">{{ csrf_feld() }}
+    <button class="knopf" type="submit"{% if not andere_anmeldungen %} disabled{% endif %}>Auf allen anderen Geräten abmelden</button>
+  </form>
+</section>
+
+<section class="abschnitt karte" id="unterschrift">
+  <h2>Unterschrift</h2>
+  <p>Hinterlegst du hier deine Unterschrift, kann sie beim Erstellen der Abrechnung gleich ins PDF gedruckt werden –
+    zusammen mit Ort und Datum. Dann musst du nichts mehr ausdrucken.
+    {% if mitarbeiter %}Sie steht auf den Abrechnungen deiner Reisen und bestätigt die Angaben, die du mit dem Festschreiben eingereicht hast.{% endif %}</p>
+  {% if unterschrift_seit %}
+  <div class="unterschrift-vorschau">
+    <img src="{{ url_for('rk.unterschrift_bild') }}?v={{ unterschrift_seit|replace(':', '') }}" alt="Deine hinterlegte Unterschrift">
+  </div>
+  <p class="hilfe">Hochgeladen am {{ unterschrift_seit|datum }}. Du hast zugestimmt, dass PauschPilot sie auf deine Reisekostenabrechnungen druckt.
+    Ziehst du die Zustimmung zurück, wird die Unterschrift gelöscht; bereits erstellte Abrechnungen behalten sie.
+    Für eine neue Unterschrift erst diese löschen, dann die neue hochladen.</p>
+  <form method="post" action="{{ url_for('rk.unterschrift_loeschen') }}" class="knoepfe"
+        data-frage="Zustimmung zurückziehen und Unterschrift löschen? Neue Abrechnungen bekommen sie dann nicht mehr.">{{ csrf_feld() }}
+    <button class="knopf knopf-gefahr" type="submit">Zustimmung zurückziehen und Unterschrift löschen</button>
+  </form>
+  {% else %}
+  <form method="post" action="{{ url_for('rk.unterschrift_hochladen') }}" enctype="multipart/form-data">{{ csrf_feld() }}
+    <label class="feld kurz">Foto oder Scan deiner Unterschrift {{ tipp("profil.unterschrift_datei") }} <span class="optional">PNG oder JPG, bis 8 MB</span>
+      <input type="file" name="datei" accept=".png,.jpg,.jpeg,image/png,image/jpeg" required></label>
+    <label class="haken"><input type="checkbox" name="einverstanden" value="1" required>
+      Ich bin einverstanden, dass PauschPilot diese Unterschrift auf meine Reisekostenabrechnungen druckt. {{ tipp("profil.einverstanden") }}</label>
+    <p class="hilfe">Am besten mit dunklem Stift auf weißem Papier unterschreiben und abfotografieren. PauschPilot schneidet den Rand ab
+      und macht den Hintergrund durchsichtig. Hier im Profil siehst nur du sie; sonst erscheint sie nur auf den Abrechnungen.</p>
+    <button class="knopf knopf-haupt" type="submit">Unterschrift hochladen</button>
+  </form>
   {% endif %}
 </section>
 {% endblock %}

@@ -77,9 +77,21 @@ services:
         condition: service_completed_successfully
     ports:
       - "8091:8000"            # links: Port auf dem Server, rechts nicht ändern
+      # Hinter einem Reverse Proxy mit HTTPS stattdessen: - "127.0.0.1:8091:8000" (nur über den Proxy erreichbar, siehe README)
     environment:
-      RK_PASSWORT: "BitteAendern"    # Startpasswort für das Konto „admin“ – bei der ersten Anmeldung wird ein eigenes verlangt
-      # RK_PASSWORT_ZURUECKSETZEN: "ja"   # nur wenn das admin-Passwort vergessen wurde, kurz aktivieren
+      # Startpasswort für das Konto „admin“: bitte durch ein eigenes ersetzen (mindestens 10 Zeichen).
+      # Mit „BitteAendern“ oder einem zu kurzen Passwort lässt PauschPilot niemanden hinein.
+      # Bei der ersten Anmeldung wird ein eigenes Passwort verlangt.
+      RK_PASSWORT: "BitteAendern"
+      # RK_PASSWORT_ZURUECKSETZEN: "ja"   # nur wenn das admin-Passwort vergessen wurde; wirkt einmal, danach wieder mit # auskommentieren
+      # RK_PROXY: "1"                     # nur hinter einem Reverse Proxy: Anzahl der Proxys davor (siehe README)
+      # RK_HTTPS: "ja"                    # nur hinter einem Reverse Proxy mit HTTPS: Anmeldung nur noch verschlüsselt (siehe README)
+      # Anmeldung mit Microsoft (Entra ID), nur mit HTTPS-Adresse – siehe README, Abschnitt 10. Schlüssel nie ins Repo!
+      # RK_ENTRA_TENANT: ""               # Verzeichnis-ID (Mandant) der App-Registrierung
+      # RK_ENTRA_CLIENT_ID: ""            # Anwendungs-ID (Client) der App-Registrierung
+      # RK_ENTRA_SECRET: ""               # Wert des geheimen Clientschlüssels
+      # RK_ADRESSE: ""                    # nur falls nötig: öffentliche Adresse, z. B. https://pauschpilot.meine-firma.de
+      # RK_INSTANZ: "Test"              # nur für ein zweites Testsystem: gelbes Band oben, eigene Anmeldung (siehe README)
       RK_DATEN: "/data"
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"

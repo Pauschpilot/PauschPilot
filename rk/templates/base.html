@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block titel %}Reisen{% endblock %} – PauschPilot</title>
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<title>{% if INSTANZ %}{{ INSTANZ }} · {% endif %}{% block titel %}Reisen{% endblock %} – PauschPilot</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ VERSION }}">
 {% if farben_css %}<style id="firmenfarben">:root{ {{- farben_css -}} }</style>{% endif %}
 <link rel="icon" href="{{ url_for('static', filename='pp/favicon.ico') }}" sizes="any">
@@ -15,6 +16,10 @@
 <meta name="description" content="PauschPilot – die clevere Abrechnung von Verpflegungspauschalen: Verpflegungsmehraufwand nach § 9 Abs. 4a EStG, PDF-Abrechnung und DATEV-Export.">
 </head>
 <body>
+{% if INSTANZ %}<p class="instanz-band" role="note"><strong>{{ INSTANZ }}</strong> – nur zum Ausprobieren, nicht für echte Abrechnungen</p>{% endif %}
+{% if NOTFALL_RESET and ist_unternehmer %}<p class="notfall-band" role="alert"><strong>RK_PASSWORT_ZURUECKSETZEN ist noch aktiv.</strong>
+  Bitte die Zeile in der <code>docker-compose.yml</code> wieder mit <code>#</code> auskommentieren und das Projekt neu starten.
+  Prüf außerdem unter <a href="{{ url_for('rk.benutzer') }}">Benutzer</a>, ob du alle Unternehmer-Konten kennst.</p>{% endif %}
 <header class="kopf">
   <a class="marke" href="{{ url_for('rk.uebersicht') }}">
     <img class="marke-pp" src="{{ url_for('static', filename='pp/logo-dunkel.svg') }}" alt="PauschPilot – zur Übersicht" width="189" height="34">
@@ -67,7 +72,7 @@
         {% endif %}
         <div class="konto-fuss">
           <a href="{{ url_for('rk.ueber') }}" class="ueber-link" {% if ep == 'rk.ueber' %}aria-current="page"{% endif %}>Über PauschPilot</a>
-          <a href="{{ url_for('rk.abmelden') }}" class="abmelden">Abmelden</a>
+          <form method="post" action="{{ url_for('rk.abmelden') }}" class="abmelden-form">{{ csrf_feld() }}<button type="submit" class="abmelden">Abmelden</button></form>
         </div>
       </div>
     </div>
@@ -87,22 +92,8 @@
 <footer class="fuss">PauschPilot {{ VERSION }} – Die clevere Abrechnung von Verpflegungspauschalen. Berechnung nach § 9 Abs. 4a EStG, ohne Gewähr.
   <span class="fuss-zeile">Zu Risiken und Nebenwirkungen Ihrer Reisekostenabrechnung fragen Sie Ihren Steuerberater.</span>
   <span class="fuss-links">© {{ URHEBER.jahr }} {{ URHEBER.name }} · <a href="{{ KONTAKT.website }}" rel="noopener noreferrer" target="_blank">{{ KONTAKT.website_anzeige }}</a>{% if nutzer %} · <a href="{{ url_for('rk.hilfe') }}">Hilfe</a> · <a href="{{ KONTAKT.mailto }}">Fehler &amp; Wünsche</a> · <a href="{{ url_for('rk.ueber') }}">Über PauschPilot</a> · <a href="{{ url_for('rk.ueber') }}#impressum">Impressum</a> · <a href="{{ url_for('rk.ueber') }}#fremdsoftware">Lizenzen</a> · <a href="{{ url_for('rk.ueber') }}#haftung">Haftungsausschluss</a>{% endif %}</span></footer>
-<script>
-// Rückfrage vor dem Absenden: der Text steht im Attribut data-frage (so kann kein Name Skript einschleusen)
-document.addEventListener("submit", function (e) {
-  const frage = e.target.dataset ? e.target.dataset.frage : "";
-  if (frage && !window.confirm(frage)) e.preventDefault();
-});
-(function () {
-  const knopf = document.querySelector(".konto-knopf");
-  const menue = document.getElementById("konto-menue");
-  if (!knopf || !menue) return;
-  function setze(offen) { menue.hidden = !offen; knopf.setAttribute("aria-expanded", offen ? "true" : "false"); }
-  knopf.addEventListener("click", function (e) { e.stopPropagation(); setze(menue.hidden); });
-  document.addEventListener("click", function (e) { if (!menue.hidden && !menue.contains(e.target)) setze(false); });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !menue.hidden) { setze(false); knopf.focus(); } });
-})();
-</script>
+<script src="{{ url_for('static', filename='app.js') }}?v={{ VERSION }}"></script>
+{% if tipps_an %}<script src="{{ url_for('static', filename='tipps.js') }}?v={{ VERSION }}"></script>{% endif %}
 {% block skripte %}{% endblock %}
 </body>
 </html>

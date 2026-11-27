@@ -81,6 +81,9 @@ def berechne_aus_daten(daten: dict, pauschalen: Pauschalen, e: dict, arbeitnehme
         km_satz_cent=km_satz_cent(e),
         naechte_pauschal=int(daten.get("naechte_pauschal") or 0),
         uebernachtung_erlaubt=arbeitnehmer,
+        # Nur bei Arbeitnehmern kürzen gestellte Mahlzeiten die Pauschale (§ 9 Abs. 4a Satz 8 EStG),
+        # bei Unternehmern nicht (BMF-Schreiben vom 23.12.2014)
+        mahlzeiten_kuerzen=arbeitnehmer,
     )
 
 

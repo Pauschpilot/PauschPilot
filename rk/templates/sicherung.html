@@ -6,16 +6,20 @@
 <div class="zeile zwei">
   <section class="abschnitt karte karte-spalte">
     <h2>Sicherung herunterladen</h2>
-    <p>Eine ZIP-Datei mit allen {{ anzahl }} Reisen, Benutzern, Einstellungen, Pauschalen und den erstellten Abrechnungen.</p>
+    <p>Eine ZIP-Datei mit allen {{ anzahl }} Reisen, Benutzern, Einstellungen, Pauschalen und den erstellten Abrechnungen.
+      Sie ist zurzeit {{ groesse }} groß.</p>
+    {% if knapp %}<p class="meldung meldung-warn">Die Sicherung ist bald zu groß, um sie hier wieder einzuspielen (höchstens {{ grenze }}).
+      Sichere unbedingt auch den Datenordner auf dem Server – den kannst du unabhängig von dieser Grenze zurückkopieren.</p>{% endif %}
     <p class="hilfe">Alle Daten liegen im Ordner <code>data</code> neben der docker-compose.yml. Nimm diesen Ordner in die regelmäßige Datensicherung deines Servers auf, dann ist alles automatisch gesichert.</p>
     <div class="karte-aktion"><a class="knopf knopf-haupt" href="{{ url_for('rk.sicherung_herunterladen') }}">Sicherung herunterladen</a></div>
   </section>
   <section class="abschnitt karte karte-spalte">
     <h2>Sicherung wiederherstellen</h2>
-    <p>Spielt eine heruntergeladene Sicherung zurück. Der aktuelle Stand wird vorher automatisch im Datenordner gesichert.</p>
+    <p>Spielt eine heruntergeladene Sicherung zurück (bis {{ grenze }}). PauschPilot prüft die Datei vorher vollständig und tauscht erst
+      dann aus; der aktuelle Stand wird zusätzlich im Datenordner gesichert. Danach sind alle abgemeldet und melden sich neu an.</p>
     <form class="karte-aktion" method="post" action="{{ url_for('rk.sicherung_wiederherstellen') }}" enctype="multipart/form-data"
-          onsubmit="return confirm('Der aktuelle Stand wird durch die Sicherung ersetzt. Eine Kopie des aktuellen Stands bleibt im Datenordner. Fortfahren?');">
-      <label class="feld">Sicherungsdatei (ZIP) <input type="file" name="datei" accept=".zip" required></label>
+          data-frage="Der aktuelle Stand wird durch die Sicherung ersetzt, und alle werden abgemeldet. Eine Kopie des aktuellen Stands bleibt im Datenordner. Fortfahren?">{{ csrf_feld() }}
+      <label class="feld">Sicherungsdatei (ZIP) {{ tipp("sicherung.datei") }} <input type="file" name="datei" accept=".zip" required></label>
       <button class="knopf" type="submit">Wiederherstellen</button>
     </form>
   </section>

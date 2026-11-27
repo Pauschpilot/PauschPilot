@@ -6,7 +6,7 @@
     <h1>Pauschalen {{ jahr }}</h1>
     <form method="get" class="inline">
       <label class="unsichtbar" for="jahr">Jahr</label>
-      <select id="jahr" name="jahr" onchange="this.form.submit()">
+      <select id="jahr" name="jahr" data-auto-absenden>
         {% for j in jahre %}<option value="{{ j }}" {% if j == jahr %}selected{% endif %}>{{ j }}</option>{% endfor %}
       </select>
     </form>
@@ -21,29 +21,29 @@
 <details class="karte abschnitt">
   <summary>Neues Jahr anlegen oder Tabelle importieren</summary>
   <div class="zeile zwei">
-    <form method="post" action="{{ url_for('rk.pauschalen_neues_jahr') }}" class="formular-klein">
+    <form method="post" action="{{ url_for('rk.pauschalen_neues_jahr') }}" class="formular-klein">{{ csrf_feld() }}
       <h3>Neues Jahr als Kopie</h3>
       <input type="hidden" name="quelle" value="{{ jahr }}">
-      <label class="feld">Jahr <input type="number" name="ziel" value="{{ (jahre|max) + 1 if jahre else jahr }}" min="2000" max="2100"></label>
+      <label class="feld">Jahr {{ tipp("pauschalen.neues_jahr") }} <input type="number" name="ziel" value="{{ (jahre|max) + 1 if jahre else jahr }}" min="2000" max="2100"></label>
       <button class="knopf" type="submit">Kopie von {{ jahr }} anlegen</button>
     </form>
-    <form method="post" action="{{ url_for('rk.pauschalen_import') }}" enctype="multipart/form-data" class="formular-klein">
+    <form method="post" action="{{ url_for('rk.pauschalen_import') }}" enctype="multipart/form-data" class="formular-klein">{{ csrf_feld() }}
       <h3>CSV importieren</h3>
-      <label class="feld">Jahr <input type="number" name="jahr" value="{{ jahr }}" min="2000" max="2100"></label>
-      <label class="feld">Datei (Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis)
+      <label class="feld">Jahr {{ tipp("pauschalen.import_jahr") }} <input type="number" name="jahr" value="{{ jahr }}" min="2000" max="2100"></label>
+      <label class="feld">Datei (Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis) {{ tipp("pauschalen.import_datei") }}
         <input type="file" name="datei" accept=".csv,text/csv"></label>
-      <button class="knopf" type="submit" onclick="return confirm('Alle Werte des gewählten Jahres werden ersetzt. Fortfahren?');">Importieren</button>
+      <button class="knopf" type="submit" data-frage="Alle Werte des gewählten Jahres werden ersetzt. Fortfahren?">Importieren</button>
     </form>
   </div>
 </details>
 
-<form method="post" class="pauschalformular">
+<form method="post" class="pauschalformular">{{ csrf_feld() }}
   <input type="hidden" name="jahr" value="{{ jahr }}">
   <label class="feld suche"><span class="unsichtbar">Land suchen</span>
     <input type="search" id="suche" placeholder="Land oder Stadt suchen"></label>
   <div class="tabellenrahmen">
   <table class="liste pauschalen" id="pauschaltabelle">
-    <thead><tr><th>Land</th><th>Ort</th><th class="r">24 Std.</th><th class="r">An-/Abreise, &gt; 8 Std.</th><th class="r">Übernachtung</th><th>Hinweis</th><th class="m">Löschen</th></tr></thead>
+    <thead><tr><th>Land {{ tipp("pauschalen.land") }}</th><th>Ort {{ tipp("pauschalen.ort") }}</th><th class="r">24 Std. {{ tipp("pauschalen.voll") }}</th><th class="r">An-/Abreise, &gt; 8 Std. {{ tipp("pauschalen.teil") }}</th><th class="r">Übernachtung {{ tipp("pauschalen.nacht") }}</th><th>Hinweis {{ tipp("pauschalen.hinweis") }}</th><th class="m">Löschen {{ tipp("pauschalen.loeschen") }}</th></tr></thead>
     <tbody>
     {% for z in zeilen %}
       <tr>
@@ -72,13 +72,5 @@
 </form>
 {% endblock %}
 {% block skripte %}
-<script>
-document.getElementById("suche").addEventListener("input", function () {
-  const q = this.value.trim().toLowerCase();
-  for (const tr of document.querySelectorAll("#pauschaltabelle tbody tr:not(.neu)")) {
-    const t = Array.from(tr.querySelectorAll("input[type=text]")).map(i => i.value.toLowerCase()).join(" ");
-    tr.hidden = q && !t.includes(q);
-  }
-});
-</script>
+<script src="{{ url_for('static', filename='pauschalen.js') }}?v={{ VERSION }}"></script>
 {% endblock %}

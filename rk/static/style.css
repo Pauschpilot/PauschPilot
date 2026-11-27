@@ -63,6 +63,11 @@ code { font-size: 0.9em; background: var(--papier); padding: 0 0.3em; border-rad
 .marke-pp { display: block; height: 34px; width: auto; }
 .kopf-rechts { margin-left: auto; display: flex; align-items: center; gap: 1.2rem; }
 .firma-kopf { color: #C9D3E0; font-family: var(--titel); font-size: 0.95rem; }
+/* Band einer zusätzlichen Installation (RK_INSTANZ, z. B. Testsystem) */
+.instanz-band { margin: 0; padding: 0.3rem 1rem; background: var(--gelb); color: var(--auf-gelb); text-align: center; font-size: 0.85rem; }
+/* Hinweis, solange RK_PASSWORT_ZURUECKSETZEN noch gesetzt ist */
+.notfall-band { margin: 0; padding: 0.45rem 1rem; background: var(--rot-hell); color: var(--rot); border-bottom: 2px solid var(--rot); text-align: center; font-size: 0.85rem; }
+.notfall-band a { color: inherit; }
 
 /* Konto-Menü rechts: Profil, System, Abmelden – bewusst vom Hauptmenü getrennt */
 .konto { position: relative; }
@@ -95,6 +100,8 @@ code { font-size: 0.9em; background: var(--papier); padding: 0 0.3em; border-rad
 .konto-menue nav a[aria-current="page"] { box-shadow: inset 3px 0 0 var(--gelb); background: var(--papier); }
 .konto-fuss { margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid var(--linie); }
 .konto-fuss .abmelden { display: block; padding: 0.45rem 1rem; color: var(--rot); text-decoration: none; }
+.konto-fuss .abmelden-form { margin: 0; }
+.konto-fuss button.abmelden { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .konto-fuss .abmelden:hover { background: var(--rot-hell); }
 .firma-kopf img { display: block; height: 26px; width: auto; max-width: 180px; }
 .navi { display: flex; gap: 0.25rem; flex-wrap: wrap; }
@@ -158,7 +165,7 @@ code { font-size: 0.9em; background: var(--papier); padding: 0 0.3em; border-rad
 .feld .optional { font-size: 0.85rem; margin-left: 0.25rem; }
 .feldtitel { font-weight: 600; font-size: 0.9rem; }
 .optional { font-weight: 400; color: var(--grau); }
-input[type=text], input[type=number], input[type=date], input[type=time], input[type=month], input[type=password],
+input[type=text], input[type=email], input[type=number], input[type=date], input[type=time], input[type=month], input[type=password],
 input[type=search], select, textarea {
   font: inherit; font-weight: 400; color: var(--tinte); background: var(--flaeche);
   border: 1px solid #B9C4CB; border-radius: var(--radius-klein); padding: 0.5rem 0.6rem; min-height: 2.5rem; width: 100%;
@@ -208,6 +215,38 @@ form + .hilfe { margin-top: 0.9rem; }
 .warnungen { margin: 0.8rem 0 0; padding: 0; list-style: none; font-size: 0.85rem; }
 .warnungen li { background: var(--warn-hell); border-left: 3px solid var(--warn); padding: 0.4rem 0.6rem; margin-bottom: 0.4rem; border-radius: 0 var(--radius-klein) var(--radius-klein) 0; }
 .nebenaktionen { font-size: 0.88rem; margin: 0.8rem 0 0; }
+/* Hinweisfenster bei Grenzfällen (Reise speichern) */
+.grenzfall-fenster { max-width: 34rem; width: calc(100% - 2rem); border: 0; border-top: 6px solid var(--gelb); border-radius: var(--radius);
+  padding: 1.2rem 1.4rem; color: var(--tinte); box-shadow: 0 12px 40px rgba(11, 33, 70, 0.35); }
+.grenzfall-fenster::backdrop { background: rgba(11, 33, 70, 0.45); }
+.grenzfall-fenster h2 { margin: 0 0 0.7rem; font-size: 1.15rem; }
+.grenzfall-fenster ul { margin: 0 0 0.8rem; padding-left: 1.2rem; }
+.grenzfall-fenster li { margin-bottom: 0.4rem; }
+.grenzfall-fenster #grenzfall-rueckfrage { font-weight: 600; margin: 0 0 0.6rem; }
+.grenzfall-fenster .knoepfe { justify-content: flex-end; }
+/* kleiner aufklappbarer Hinweis im Formular */
+.randhinweis { margin: 0.2rem 0 0.8rem; font-size: 0.88rem; }
+.randhinweis summary { cursor: pointer; color: var(--petrol); }
+.randhinweis .hilfe { margin-top: 0.4rem; }
+/* Hinweise (i) an den Feldern – im Profil abschaltbar */
+.tipp { position: relative; display: inline-block; vertical-align: middle; margin-left: 0.3rem; line-height: 1; }
+.tipp-knopf { display: inline-flex; align-items: center; justify-content: center; width: 1.05rem; height: 1.05rem; padding: 0;
+  border: 1.5px solid var(--petrol); border-radius: 50%; background: var(--flaeche); color: var(--petrol);
+  font: italic 700 0.68rem/1 Georgia, "Times New Roman", serif; cursor: help; vertical-align: middle; }
+.tipp-knopf:hover, .tipp.offen .tipp-knopf { background: var(--petrol); color: #fff; }
+.tipp-knopf:focus-visible { outline: 2px solid var(--gelb); outline-offset: 2px; }
+.tipp-text { display: none; position: absolute; z-index: 40; top: calc(100% + 0.4rem); left: -0.6rem; width: max-content; max-width: min(19rem, 86vw);
+  padding: 0.55rem 0.7rem; border-radius: var(--radius-klein); background: var(--tinte); color: #fff; box-shadow: 0 6px 18px rgba(11, 33, 70, 0.28);
+  font: 400 0.82rem/1.4 var(--schrift); text-align: left; white-space: normal; cursor: auto; }
+.tipp-text::before { content: ""; position: absolute; top: -0.35rem; left: var(--pfeil, 0.85rem); border: 0.35rem solid transparent; border-top: 0; border-bottom-color: var(--tinte); }
+.tipp-text.nach-oben::before { top: auto; bottom: -0.35rem; border: 0.35rem solid transparent; border-bottom: 0; border-top-color: var(--tinte); }
+.tipp.offen .tipp-text, .tipp-knopf:focus-visible + .tipp-text { display: block; }
+@media (hover: hover) { .tipp:hover .tipp-text { display: block; } }
+@media print { .tipp { display: none; } }
+/* In schmalen Tabellenköpfen steht das (i) unter der Überschrift */
+.tagtabelle thead .tipp, .pauschalen thead .tipp { display: block; width: max-content; margin: 0.2rem 0 0; }
+.tagtabelle thead th.m .tipp, .pauschalen thead th.m .tipp { margin-inline: auto; }
+.tagtabelle thead th.r .tipp, .pauschalen thead th.r .tipp { margin-left: auto; }
 .loeschen { margin-top: 0.5rem; }
 
 /* Tagestabelle */
@@ -323,6 +362,9 @@ details[open] > summary { margin-bottom: 0.8rem; }
 }
 .anmelde-karte { max-width: 24rem; margin: 0 auto; text-align: left; }
 .anmelde-karte h2 { margin-bottom: 0.6rem; }
+.anmelde-karte .oder { display: flex; align-items: center; gap: 0.6rem; margin: 1rem 0 0.8rem; color: var(--grau); font-size: 0.85rem; }
+.anmelde-karte .oder::before, .anmelde-karte .oder::after { content: ""; flex: 1; border-top: 1px solid var(--linie); }
+.knopf-microsoft { width: 100%; }
 @media (max-width: 560px) {
   .schritte { grid-template-columns: repeat(2, 1fr); row-gap: 1.2rem; }
   .schritte li + li::before { display: none; }
@@ -639,3 +681,40 @@ details.lizenz summary .leise { font-weight: 400; margin-left: 0.4rem; }
     border-radius: 999px; font-size: 0.88rem; }
   .hilfe-kopf { font-size: 0; gap: 0; }
 }
+
+/* Passwortfeld mit Augensymbol (base.html) */
+.pw-feld { position: relative; display: block; }
+.feld > .pw-feld { margin-top: 0.3rem; }
+.pw-feld > input { padding-right: 2.8rem; }
+.pw-auge { position: absolute; top: 0; right: 0; bottom: 0; width: 2.6rem; display: flex; align-items: center; justify-content: center;
+  background: none; border: 0; padding: 0; color: var(--grau); cursor: pointer; border-radius: 0 var(--radius-klein) var(--radius-klein) 0; }
+.pw-auge:hover, .pw-auge[aria-pressed="true"] { color: var(--petrol-dunkel); }
+.pw-auge:focus-visible { outline-offset: -3px; }
+
+/* Ort, Datum und Unterschrift beim Erstellen der Abrechnung, Unterschrift im Profil */
+.unterschrift-karte { margin-top: 1rem; }
+.unterschrift-karte h3 { margin-top: 0; }
+.unterschrift-wahl { display: flex; flex-direction: column; align-items: flex-start; margin-bottom: 0.2rem; }
+.unterschrift-wahl .haken { margin-right: 0; flex-wrap: wrap; }
+.unterschrift-vorschau { display: inline-flex; align-items: center; min-height: 80px; padding: 0.6rem 1.2rem; margin-bottom: 0.6rem;
+  background: #fff; border: 1px dashed var(--linie); border-radius: var(--radius); }
+.unterschrift-vorschau img { max-height: 90px; max-width: min(100%, 360px); width: auto; display: block; }
+
+/* Zwei-Faktor-Anmeldung */
+.marke-2fa { display: inline-block; font: 600 0.72rem/1.4 var(--schrift); padding: 0.05rem 0.45rem; border-radius: 999px;
+  background: var(--petrol-hell); color: var(--petrol-dunkel); border: 1px solid var(--petrol-rand); vertical-align: middle; }
+h2 .marke-2fa { margin-left: 0.4rem; }
+.zf-schritte { margin: 0; padding-left: 1.5rem; }
+.zf-schritte > li { margin-bottom: 1.4rem; }
+.zf-schritte > li:last-child { margin-bottom: 0; }
+.zf-schritte > li::marker { font-family: var(--titel); font-weight: 600; font-size: 1.1rem; }
+.zf-schritte h2 { font-size: 1.1rem; margin-bottom: 0.3rem; }
+.zf-qr { display: flex; flex-wrap: wrap; gap: 1rem 1.6rem; align-items: flex-start; }
+.zf-qr-bild { padding: 0.4rem; background: #fff; border: 1px solid var(--linie); border-radius: var(--radius); line-height: 0; }
+.zf-qr-bild svg { width: 208px; height: 208px; max-width: 100%; }
+.zf-qr > div:last-child { flex: 1 1 240px; }
+.zf-schluessel { font-size: 1rem; letter-spacing: 0.04em; word-break: break-word; }
+.code-feld { font-size: 1.25rem; letter-spacing: 0.15em; font-variant-numeric: tabular-nums; max-width: 14rem; }
+.zf-codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.4rem 1.2rem;
+  margin: 0.8rem 0 0; padding-left: 1.6rem; }
+.zf-codes code { font-size: 1.05rem; letter-spacing: 0.05em; }

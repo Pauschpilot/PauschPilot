@@ -8,13 +8,13 @@
     <form method="get" class="inline auswahlzeile">
       {% if jahre|length > 1 %}
       <label class="unsichtbar" for="jahr">Jahr wählen</label>
-      <select id="jahr" name="jahr" onchange="this.form.submit()">
+      <select id="jahr" name="jahr" data-auto-absenden>
         {% for j in jahre %}<option value="{{ j }}" {% if j == jahr %}selected{% endif %}>{{ j }}</option>{% endfor %}
       </select>
       {% else %}<input type="hidden" name="jahr" value="{{ jahr }}">{% endif %}
       {% if personen %}
       <label class="unsichtbar" for="wer">Wessen Reisen?</label>
-      <select id="wer" name="wer" onchange="this.form.submit()">
+      <select id="wer" name="wer" data-auto-absenden>
         <option value="ich" {% if wer == 'ich' %}selected{% endif %}>Meine Reisen</option>
         <option value="mitarbeiter" {% if wer == 'mitarbeiter' %}selected{% endif %}>Alle Mitarbeiter</option>
         <option value="alle" {% if wer == 'alle' %}selected{% endif %}>Alle Personen</option>

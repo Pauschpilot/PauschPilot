@@ -2,6 +2,9 @@
   "use strict";
   const form = document.getElementById("reiseform");
   if (!form) return;
+  // Daten der Seite (Adresse der Berechnung, Länder, Rolle) stehen im JSON-Block #reise-daten
+  const datenblock = document.getElementById("reise-daten");
+  window.RK = datenblock ? JSON.parse(datenblock.textContent) : {};
   const tbody = document.querySelector("#tagtabelle tbody");
   const feldTage = document.getElementById("tage_json");
   const tageweise = document.getElementById("laender_tageweise");
@@ -30,10 +33,42 @@
   }
 
   function aktualisiereSichtbarkeit() {
-    // „Ohne Übernachtung“ bleibt sichtbar (kein Springen), ist aber nur bei zwei Kalendertagen wählbar
-    const zweiTage = kalendertage() === 2;
-    ohneUeb.querySelector("input").disabled = !zweiTage;
-    ohneUeb.classList.toggle("inaktiv", !zweiTage);
+    // „Ohne Übernachtung“ bleibt sichtbar (kein Springen), ist aber erst ab zwei Kalendertagen wählbar
+    const mehrereTage = kalendertage() >= 2;
+    ohneUeb.querySelector("input").disabled = !mehrereTage;
+    ohneUeb.classList.toggle("inaktiv", !mehrereTage);
+    // Hinweis zu den Mahlzeiten: Arbeitnehmer werden gekürzt, Unternehmer nicht
+    const an = mitNacht();
+    document.querySelectorAll(".nur-arbeitnehmer").forEach(n => { n.hidden = !an; });
+    document.querySelectorAll(".nur-unternehmer").forEach(n => { n.hidden = an; });
+  }
+
+  // Grenzfälle aus der letzten Berechnung: vor dem Speichern fragt ein Fenster nach
+  const fenster = document.getElementById("grenzfall-fenster");
+  let grenzfaelle = [];
+  let rueckfrage = "";
+  let bestaetigt = false;
+  let wartendesAbsenden = null;
+
+  function zeigeGrenzfallFenster(submitter) {
+    const liste = document.getElementById("grenzfall-liste");
+    liste.replaceChildren(...grenzfaelle.map(t => el("li", {}, t)));
+    document.getElementById("grenzfall-rueckfrage").textContent = rueckfrage;
+    wartendesAbsenden = submitter || null;
+    if (typeof fenster.showModal === "function") fenster.showModal();
+    else fenster.setAttribute("open", "");
+  }
+
+  if (fenster) {
+    fenster.addEventListener("click", (ev) => {
+      const wahl = ev.target.dataset ? ev.target.dataset.wahl : "";
+      if (!wahl) return;
+      if (typeof fenster.close === "function") fenster.close(); else fenster.removeAttribute("open");
+      if (wahl === "weiter") {
+        bestaetigt = true;
+        if (form.requestSubmit) form.requestSubmit(wartendesAbsenden || undefined); else form.submit();
+      }
+    });
   }
 
   function el(tag, attrs, text) {
@@ -135,7 +170,9 @@
       if (nr !== laufend) return;
       const w = document.getElementById("warnungen");
       w.replaceChildren();
-      if (!j.ok) { zeigeFehler(j.fehler); return; }
+      if (!j.ok) { grenzfaelle = []; zeigeFehler(j.fehler); return; }
+      grenzfaelle = j.grenzfaelle || [];
+      rueckfrage = j.rueckfrage || "";
       zeigeTage(j.tage);
       setze("s-brutto", j.summen.brutto);
       setze("s-kuerzung", j.summen.kuerzung === "0,00 €" ? "–" : "-" + j.summen.kuerzung);
@@ -186,6 +223,7 @@
   if (reisender) {
     reisender.addEventListener("change", () => {
       if (!mitNacht()) for (const d in angaben) delete angaben[d].u;
+      aktualisiereSichtbarkeit();
       // „Zurück zur Übersicht“ führt zu den Reisen der gewählten Person
       const zurueck = document.getElementById("zurueck");
       if (zurueck) {
@@ -195,7 +233,14 @@
       }
     });
   }
-  form.addEventListener("submit", speichereAngaben);
+  form.addEventListener("submit", (ev) => {
+    speichereAngaben();
+    if (fenster && grenzfaelle.length && !bestaetigt) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      zeigeGrenzfallFenster(ev.submitter);
+    }
+  });
 
   // Ende automatisch mitziehen, wenn der Beginn nach dem Ende liegt
   form.beginn_datum.addEventListener("change", () => {

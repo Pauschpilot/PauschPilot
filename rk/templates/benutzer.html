@@ -13,7 +13,9 @@
         <td><strong>{{ b.name or '–' }}</strong></td>
         <td><code>{{ b.benutzername }}</code></td>
         <td><span class="rolle rolle-{{ b.rolle }}">{{ rollen[b.rolle] }}</span></td>
-        <td>{% if not b.aktiv %}deaktiviert{% elif b.muss_aendern %}wartet auf erste Anmeldung{% else %}aktiv{% endif %}</td>
+        <td>{% if not b.aktiv %}deaktiviert{% elif b.muss_aendern %}wartet auf erste Anmeldung{% else %}aktiv{% endif %}
+          {%- if b.otp_seit %} <span class="marke-2fa" title="Zwei-Faktor-Anmeldung eingeschaltet">2FA</span>{% endif %}
+          {%- if b.ms_adresse %} <span class="marke-2fa" title="Anmeldung mit Microsoft: {{ b.ms_adresse }}{{ ' (nur Microsoft)' if b.ms_nur }}">Microsoft</span>{% endif %}</td>
         <td class="r">{{ b.reisen }}</td>
         <td>{% if b.letzte_anmeldung %}{{ b.letzte_anmeldung|datum }} {{ b.letzte_anmeldung[11:16] }}{% else %}<span class="leise">noch nie</span>{% endif %}</td>
         <td><a href="{{ url_for('rk.benutzer_bearbeiten', uid=b.id) }}">Bearbeiten</a></td>
@@ -26,31 +28,52 @@
 
 <section class="abschnitt karte" id="neu">
   <h2>Neuen Benutzer anlegen</h2>
-  <form method="post" autocomplete="off">
+  <form method="post" autocomplete="off">{{ csrf_feld() }}
     <div class="zeile drei">
-      <label class="feld">Name <span class="optional">steht auf der Abrechnung</span>
+      <label class="feld">Name {{ tipp("benutzer.name") }} <span class="optional">steht auf der Abrechnung</span>
         <input type="text" name="name" value="{{ werte.name }}" required placeholder="z. B. Erika Musterfrau"></label>
-      <label class="feld">Benutzername <span class="optional">klein, ohne Leerzeichen</span>
+      <label class="feld">Benutzername {{ tipp("benutzer.benutzername") }} <span class="optional">klein, ohne Leerzeichen</span>
         <input type="text" name="benutzername" value="{{ werte.benutzername }}" required pattern="[a-z0-9][a-z0-9._\-]{1,31}"
                autocapitalize="none" spellcheck="false" placeholder="z. B. erika"></label>
-      <label class="feld">Rolle
+      <label class="feld">Rolle {{ tipp("benutzer.rolle") }}
         <select name="rolle">
           <option value="nutzer" {% if werte.rolle not in ('unternehmer', 'assistenz') %}selected{% endif %}>Nutzer (Mitarbeiter)</option>
           <option value="assistenz" {% if werte.rolle == 'assistenz' %}selected{% endif %}>Assistenz (Mitarbeiter mit Freigabe)</option>
           <option value="unternehmer" {% if werte.rolle == 'unternehmer' %}selected{% endif %}>Unternehmer</option>
         </select></label>
     </div>
+    {% if entra_aktiv() %}
     <div class="zeile drei">
-      <label class="feld">Startpasswort <span class="optional">mind. 8 Zeichen</span>
-        <input type="text" name="passwort" id="startpasswort" minlength="8" required autocomplete="new-password" spellcheck="false"></label>
-      <label class="feld">Startpasswort wiederholen
-        <input type="text" name="passwort2" id="startpasswort2" minlength="8" required autocomplete="new-password" spellcheck="false"></label>
+      <label class="feld">Microsoft-Adresse {{ tipp("benutzer.ms_adresse") }} <span class="optional">freiwillig</span>
+        <input type="email" name="ms_adresse" value="{{ werte.ms_adresse }}" autocomplete="off" spellcheck="false" placeholder="z. B. erika@muster-messtechnik.de"></label>
+      <label class="feld">Anmeldung {{ tipp("benutzer.ms_nur") }}
+        <select name="ms_nur">
+          <option value="0" {% if not werte.ms_nur %}selected{% endif %}>mit Microsoft und Passwort</option>
+          <option value="1" {% if werte.ms_nur %}selected{% endif %}>nur mit Microsoft</option>
+        </select></label>
+    </div>
+    {% endif %}
+    <div class="zeile drei">
+      <label class="feld">Startpasswort {{ tipp("benutzer.startpasswort") }} <span class="optional">mind. 8 Zeichen</span>
+        <input type="text" name="passwort" id="startpasswort" minlength="8" {% if not entra_aktiv() %}required{% endif %} autocomplete="new-password" spellcheck="false"></label>
+      <label class="feld">Startpasswort wiederholen {{ tipp("benutzer.startpasswort2") }}
+        <input type="text" name="passwort2" id="startpasswort2" minlength="8" {% if not entra_aktiv() %}required{% endif %} autocomplete="new-password" spellcheck="false"></label>
       <div class="feld"><span class="feldtitel">&nbsp;</span><button type="button" class="knopf" id="vorschlag">Passwort vorschlagen</button></div>
     </div>
-    <p class="hilfe">Das Startpasswort gibst du der Person persönlich weiter. Bei der ersten Anmeldung muss sie ein eigenes festlegen.</p>
+    <p class="hilfe">Das Startpasswort gibst du der Person persönlich weiter. Bei der ersten Anmeldung muss sie ein eigenes festlegen.
+      {%- if entra_aktiv() %} Bei „nur mit Microsoft“ bleibt es leer.{% endif %}</p>
     <button class="knopf knopf-haupt" type="submit">Benutzer anlegen</button>
   </form>
 </section>
+
+{% if ms_ruecksprung %}
+<section class="abschnitt karte" id="microsoft">
+  <h2>Anmeldung mit Microsoft</h2>
+  <p>Ist eingerichtet. Wer bei seinem Benutzer eine Microsoft-Adresse eingetragen hat, meldet sich mit dem Microsoft-Konto eurer Firma an.
+    Beim ersten Mal verknüpft PauschPilot das Konto fest mit dem Benutzer. Ohne eingetragene Adresse kommt niemand hinein.</p>
+  <p class="hilfe">Umleitungs-URI für die App-Registrierung bei Microsoft (Plattform „Web“), genau so: <code>{{ ms_ruecksprung }}</code></p>
+</section>
+{% endif %}
 
 <section class="abschnitt karte rollen-erklaerung">
   <h2>Was dürfen die Rollen?</h2>
@@ -90,21 +113,5 @@
 </section>
 {% endblock %}
 {% block skripte %}
-<script>
-(function () {
-  const knopf = document.getElementById("vorschlag");
-  knopf.addEventListener("click", function () {
-    const zeichen = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    const zufall = new Uint32Array(12);
-    crypto.getRandomValues(zufall);
-    let pw = "";
-    for (let i = 0; i < zufall.length; i++) {
-      if (i === 4 || i === 8) pw += "-";
-      pw += zeichen[zufall[i] % zeichen.length];
-    }
-    document.getElementById("startpasswort").value = pw;
-    document.getElementById("startpasswort2").value = pw;
-  });
-})();
-</script>
+<script src="{{ url_for('static', filename='benutzer.js') }}?v={{ VERSION }}"></script>
 {% endblock %}

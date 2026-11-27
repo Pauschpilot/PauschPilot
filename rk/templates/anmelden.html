@@ -13,17 +13,22 @@
     <li><img src="{{ url_for('static', filename='pp/schritte/abrechnung.webp') }}" alt="" width="76" height="72"><span>Abrechnung erstellen</span></li>
   </ol>
 
-  <form method="post" class="karte anmelde-karte">
+  <form method="post" class="karte anmelde-karte">{{ csrf_feld() }}
     <h2>Anmelden</h2>
-    <label class="feld">Benutzername
+    {% if https_hinweis() %}<p class="meldung meldung-fehler" role="alert">{{ https_hinweis() }}</p>{% endif %}
+    <label class="feld">Benutzername {{ tipp("anmelden.benutzername") }}
       <input type="text" name="benutzername" value="{{ benutzername }}" {% if not benutzername %}autofocus{% endif %} required
              autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
     </label>
-    <label class="feld">Passwort
+    <label class="feld">Passwort {{ tipp("anmelden.passwort") }}
       <input type="password" name="passwort" {% if benutzername %}autofocus{% endif %} required autocomplete="current-password">
     </label>
     <p class="hilfe">Noch kein Zugang? Den bekommst du von deinem Arbeitgeber bzw. vom Administrator.</p>
     <button class="knopf knopf-haupt" type="submit">Anmelden</button>
+    {% if entra_aktiv() %}
+    <p class="oder"><span>oder</span></p>
+    <a class="knopf knopf-microsoft" href="{{ url_for('rk.microsoft_start', weiter=request.args.get('weiter')) }}">Mit Microsoft anmelden</a>
+    {% endif %}
   </form>
 </section>
 {% endblock %}

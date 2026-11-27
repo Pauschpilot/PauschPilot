@@ -26,7 +26,7 @@
     <span class="freigabe-summe">{{ g.reisen|length }} {{ "Reise" if g.reisen|length == 1 else "Reisen" }}, {{ g.summe|euro }}</span>
     {% if g.reisen|length > 1 %}
     <form method="post" action="{{ url_for('rk.abrechnung_alle_freigeben') }}" class="inline"
-          data-frage="Alle {{ g.reisen|length }} Reisen von {{ name }} zur Erstattung freigeben?">
+          data-frage="Alle {{ g.reisen|length }} Reisen von {{ name }} zur Erstattung freigeben?">{{ csrf_feld() }}
       <input type="hidden" name="fuer" value="{{ g.person.id }}"><input type="hidden" name="zurueck" value="{{ hier }}">
       <button class="knopf knopf-klein" type="submit">Alle {{ g.reisen|length }} freigeben</button>
     </form>
@@ -46,15 +46,15 @@
         <td class="r"><strong>{{ x.ergebnis.summen.gesamt|euro if x.ergebnis else '–' }}</strong></td>
         <td>{{ x.daten.festgeschrieben_am|datum if x.daten.festgeschrieben_am else '–' }}</td>
         <td><div class="entscheidung">
-          <form method="post" action="{{ url_for('rk.reise_freigeben', reise_id=x.id) }}" class="inline">
+          <form method="post" action="{{ url_for('rk.reise_freigeben', reise_id=x.id) }}" class="inline">{{ csrf_feld() }}
             <input type="hidden" name="zurueck" value="{{ hier }}">
             <button class="knopf knopf-klein knopf-haupt" type="submit">Freigeben</button>
           </form>
           <details class="storno-auswahl">
             <summary class="knopf knopf-klein knopf-gefahr-leise">Stornieren …</summary>
-            <form method="post" action="{{ url_for('rk.reise_stornieren', reise_id=x.id) }}" class="storno-form">
+            <form method="post" action="{{ url_for('rk.reise_stornieren', reise_id=x.id) }}" class="storno-form">{{ csrf_feld() }}
               <input type="hidden" name="zurueck" value="{{ hier }}">
-              <label class="feld">Grund <span class="optional">optional, sieht {{ name }}</span>
+              <label class="feld">Grund {{ tipp("storno.grund") }} <span class="optional">optional, sieht {{ name }}</span>
                 <input type="text" name="grund" maxlength="300" placeholder="z. B. falsches Rückreisedatum"></label>
               <button class="knopf knopf-gefahr knopf-klein" type="submit">Reise {{ x.daten.nr }} stornieren</button>
             </form>

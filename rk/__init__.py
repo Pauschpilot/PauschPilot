@@ -3,14 +3,16 @@
 Copyright © 2026 Stephan Wirth (https://pauschpilot.de)
 """
 import os
+import re
 from pathlib import Path
 from urllib.parse import quote
 
 from flask import Flask
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import db, formate
+from . import db, entra, formate, schutz, sicherung, sitzung, sperre
 
-VERSION = "1.15.0"
+VERSION = "1.17.0"
 URHEBER = {"name": "Stephan Wirth", "jahr": "2026"}
 
 # Website und Adresse für Fehlermeldungen, Wünsche und Anpassungen – nur hier ändern
@@ -21,20 +23,59 @@ KONTAKT["mailto"] = (f"mailto:{KONTAKT['email']}?subject=" + quote(f"PauschPilot
                                         "Was hast du gemacht, und was ist passiert?\n\n"))
 
 
+def instanz_kennung(name: str) -> str:
+    """Kurzform des Installationsnamens für den Cookie-Namen, z. B. "Test" -> "test"."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "instanz"
+
+
 def create_app(daten: str | None = None) -> Flask:
     app = Flask(__name__)
     app.config["DATEN"] = daten or os.environ.get("RK_DATEN", "/data")
     app.config["PASSWORT"] = os.environ.get("RK_PASSWORT", "")
+    # Optional: Name einer zusätzlichen Installation, z. B. "Test". Dann zeigt PauschPilot oben ein Band, und die
+    # Anmeldung bekommt einen eigenen Cookie – so kommen sich zwei Installationen unter derselben Adresse
+    # (nur anderer Port) im Browser nicht in die Quere.
+    app.config["INSTANZ"] = os.environ.get("RK_INSTANZ", "").strip()[:40]
+    # Optional: Betrieb nur über HTTPS (hinter einem Reverse Proxy). Dann geht das Anmelde-Cookie nur über
+    # verschlüsselte Verbindungen und heißt „__Host-…“ (gilt nur für genau diese Adresse).
+    app.config["HTTPS"] = os.environ.get("RK_HTTPS", "").strip().lower() in ("1", "ja", "true", "yes")
+    # Eigener Cookie-Name statt „session“ – sonst überschreiben sich andere Programme auf demselben Server
+    name = "pauschpilot" + ("-" + instanz_kennung(app.config["INSTANZ"]) if app.config["INSTANZ"] else "")
+    app.config["SESSION_COOKIE_NAME"] = ("__Host-" if app.config["HTTPS"] else "") + name
+    app.config["SESSION_COOKIE_SECURE"] = app.config["HTTPS"]
     app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
     app.config["MAX_FORM_PARTS"] = 20000
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-    app.config["PERMANENT_SESSION_LIFETIME"] = 60 * 60 * 24 * 30
+    app.config["PERMANENT_SESSION_LIFETIME"] = sitzung.LEBENSDAUER
+    entra.einrichten(app)  # Anmeldung mit Microsoft, nur wenn RK_ENTRA_… gesetzt sind
     app.secret_key = db.geheimschluessel(Path(app.config["DATEN"]))
 
+    # Hinter einem Reverse Proxy: Anzahl der Proxys davor (meist 1). Erst dann gilt die Adresse aus
+    # X-Forwarded-For als Adresse des Rechners – wichtig für die Sperre nach Fehlversuchen. Ohne Proxy
+    # leer lassen, sonst könnte jeder eine falsche Adresse vortäuschen.
+    try:
+        proxys = max(0, min(int(os.environ.get("RK_PROXY", "0").strip() or 0), 5))
+    except ValueError:
+        proxys = 0
+    if proxys:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxys, x_proto=proxys)
+    app.config["PROXYS"] = proxys
+    if app.config["HTTPS"] and not proxys:
+        app.logger.warning("RK_HTTPS ist gesetzt, RK_PROXY nicht. Hinter einem Reverse Proxy bitte auch RK_PROXY "
+                           "setzen – erst dann erkennt PauschPilot, ob eine Anfrage verschlüsselt ankam.")
+    app.extensions["pauschpilot_bremse"] = sperre.Bremse()
+
     app.teardown_appcontext(db.schliessen)
+    sicherung.aufraeumen(app)  # Reste einer unterbrochenen Wiederherstellung
     db.initialisieren(app)
-    if os.environ.get("RK_PASSWORT_ZURUECKSETZEN", "").strip().lower() in ("1", "ja", "true", "yes"):
-        db.passwort_zuruecksetzen(app)
+    app.config["NOTFALL_RESET"] = (os.environ.get("RK_PASSWORT_ZURUECKSETZEN", "").strip().lower()
+                                   in ("1", "ja", "true", "yes"))
+    db.notfall_zugang(app, app.config["NOTFALL_RESET"])
+    if db.startpasswort_unsicher(app.config["PASSWORT"]):
+        app.logger.warning(
+            "RK_PASSWORT ist leer, bekannt oder kürzer als %s Zeichen. Konten ohne eigenes Passwort (beim ersten "
+            "Start „admin“) können sich so nicht anmelden. Bitte in der docker-compose.yml ein eigenes Startpasswort "
+            "eintragen und das Projekt neu starten.", db.STARTPASSWORT_MIN)
 
     app.jinja_env.filters["euro"] = formate.euro
     app.jinja_env.filters["euro_ganz"] = formate.euro_ganz
@@ -46,7 +87,12 @@ def create_app(daten: str | None = None) -> Flask:
     app.jinja_env.globals["VERSION"] = VERSION
     app.jinja_env.globals["URHEBER"] = URHEBER
     app.jinja_env.globals["KONTAKT"] = KONTAKT
+    app.jinja_env.globals["INSTANZ"] = app.config["INSTANZ"]
+    app.jinja_env.globals["entra_aktiv"] = entra.aktiv
+    app.jinja_env.globals["NOTFALL_RESET"] = app.config["NOTFALL_RESET"]
 
+    sicherung.einrichten(app)  # zählt laufende Anfragen, Wartungsseite während einer Wiederherstellung
+    schutz.einrichten(app)  # vor den Routen: Prüfzeichen gegen fremde Anfragen, Sicherheits-Header
     from .views import bp
     app.register_blueprint(bp)
     return app

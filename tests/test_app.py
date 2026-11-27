@@ -8,7 +8,7 @@ import zipfile
 from werkzeug.security import generate_password_hash
 
 from conftest import START
-from rk import VERSION, create_app
+from rk import VERSION, create_app, instanz_kennung
 
 
 def anmelden(client, benutzer, passwort):
@@ -402,11 +402,11 @@ def test_alte_reise_mit_anzahl_naechten_wird_zu_haken(app):
 def test_spalte_nacht_im_formular(app):
     """Nacht-Spalte: für Mitarbeiter immer, für Unternehmer nur ohne Personenauswahl ausgeblendet."""
     admin = admin_einrichten(app)
-    assert "nachtSpalte: false" in admin.get("/reise/neu").get_data(as_text=True)  # Unternehmer allein
+    assert '"nachtSpalte": false' in admin.get("/reise/neu").get_data(as_text=True)  # Unternehmer allein
     mitarbeiter_anlegen(admin)
-    assert "nachtSpalte: true" in admin.get("/reise/neu").get_data(as_text=True)   # Auswahl vorhanden
+    assert '"nachtSpalte": true' in admin.get("/reise/neu").get_data(as_text=True)   # Auswahl vorhanden
     erika = als(app, "erika")
-    assert "nachtSpalte: true" in erika.get("/reise/neu").get_data(as_text=True)
+    assert '"nachtSpalte": true' in erika.get("/reise/neu").get_data(as_text=True)
 
 
 def test_erstattung_unter_abrechnung(app):
@@ -697,3 +697,43 @@ def test_haertung_namen_pauschalen_und_datev(app):
     assert con.execute("SELECT voll FROM pauschalen WHERE jahr = 2026 AND land = 'Deutschland'").fetchone()[0] == 28
     admin.post("/pauschalen", data=formular(loeschen=[str(len(z) - 1)]))
     assert anzahl() == vorher - 1
+
+
+def test_ohne_instanz_alles_wie_bisher(app):
+    """Ohne RK_INSTANZ: kein Band, Titel wie bisher, Cookie „pauschpilot“ (nicht „session“ wie andere Programme)."""
+    c = app.test_client()
+    seite = c.get("/anmelden").get_data(as_text=True)
+    assert "instanz-band" not in seite and "<title>Anmelden – PauschPilot</title>" in seite
+    anmelden(c, "admin", START)
+    assert c.get_cookie("pauschpilot") is not None and c.get_cookie("session") is None
+
+
+def test_instanz_zeigt_band_und_trennt_anmeldung(tmp_path, monkeypatch):
+    """RK_INSTANZ (z. B. Testsystem): Band oben, Name im Titel, eigener Cookie neben der Hauptinstallation."""
+    monkeypatch.setenv("RK_PASSWORT", START)
+    monkeypatch.delenv("RK_INSTANZ", raising=False)
+    haupt = create_app(str(tmp_path / "haupt"))
+    monkeypatch.setenv("RK_INSTANZ", "Test")
+    test = create_app(str(tmp_path / "test"))
+    for a in (haupt, test):
+        a.config["TESTING"] = True
+    t, h = test.test_client(), haupt.test_client()
+    seite = t.get("/anmelden").get_data(as_text=True)
+    assert '<p class="instanz-band" role="note"><strong>Test</strong>' in seite
+    assert "<title>Test · Anmelden – PauschPilot</title>" in seite
+    assert "instanz-band" not in h.get("/anmelden").get_data(as_text=True)
+    anmelden(t, "admin", START)
+    anmelden(h, "admin", START)
+    assert t.get_cookie("pauschpilot-test") is not None and t.get_cookie("pauschpilot") is None
+    assert h.get_cookie("pauschpilot") is not None
+    # Ein Browser mit beiden Cookies: Jede Installation liest nur ihren eigenen, beide bleiben angemeldet
+    t.set_cookie("pauschpilot", h.get_cookie("pauschpilot").value)
+    h.set_cookie("pauschpilot-test", t.get_cookie("pauschpilot-test").value)
+    assert t.get("/profil").status_code == 200 and h.get("/profil").status_code == 200
+    assert t.post("/abmelden").status_code == 302 and h.get("/profil").status_code == 200
+
+
+def test_instanz_kennung_fuer_cookie():
+    assert instanz_kennung("Test") == "test"
+    assert instanz_kennung(" Schulung 2/Neu! ") == "schulung-2-neu"
+    assert instanz_kennung("!!!") == "instanz"

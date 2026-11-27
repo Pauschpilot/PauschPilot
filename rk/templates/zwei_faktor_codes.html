@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block titel %}Wiederherstellungscodes{% endblock %}
+{% block inhalt %}
+<div class="leiste">
+  <h1>{% if neu %}Zwei-Faktor-Anmeldung ist eingeschaltet{% else %}Neue Wiederherstellungscodes{% endif %}</h1>
+</div>
+
+<section class="abschnitt karte">
+  <p class="meldung meldung-warn">Bewahre diese Codes sicher auf, z. B. ausgedruckt oder in deinem Passwortmanager.
+    <strong>Sie werden nur jetzt angezeigt.</strong>{% if not neu %} Die bisherigen Codes gelten nicht mehr.{% endif %}</p>
+  <p>Ist dein Handy weg oder kaputt, meldest du dich statt mit dem Code aus der App mit einem dieser Codes an. Jeder gilt nur einmal.</p>
+  <ol class="zf-codes">
+    {% for c in codes %}<li><code>{{ c }}</code></li>{% endfor %}
+  </ol>
+  <div class="knoepfe">
+    <a class="knopf" download="PauschPilot-Wiederherstellungscodes.txt"
+       href="data:text/plain;charset=utf-8,{{ datei|urlencode }}">Als Textdatei herunterladen</a>
+    <a class="knopf knopf-haupt" href="{{ url_for('rk.profil') }}#zwei-faktor">Codes gesichert – weiter</a>
+  </div>
+</section>
+{% endblock %}

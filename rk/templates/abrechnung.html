@@ -6,7 +6,7 @@
   {% set kasten %}<span class="kasten" aria-hidden="true">{% if gesetzt %}<svg viewBox="0 0 16 16" width="14" height="14"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>{% elif teilweise %}<svg viewBox="0 0 16 16" width="14" height="14"><path d="M4 8h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>{% endif %}</span>{% endset %}
   {% set beschriftung %}<span class="erstattet-text">{% if gesetzt %}{{ am|datum }}{% elif teilweise %}teilweise{% else %}{{ text_offen }}{% endif %}</span>{% endset %}
   {% if ist_unternehmer and action %}
-  <form method="post" action="{{ action }}" class="erstattet-form">
+  <form method="post" action="{{ action }}" class="erstattet-form">{{ csrf_feld() }}
     <input type="hidden" name="zurueck" value="{{ hier }}">
     <input type="hidden" name="erstattet" value="{{ '0' if gesetzt else '1' }}">
     <button type="submit" class="erstattet-haken {{ 'ist-erstattet' if gesetzt }} {{ 'teilweise' if teilweise }}"
@@ -28,18 +28,18 @@
   <h2>{% if personen %}Person und Zeitraum wählen{% else %}Zeitraum wählen{% endif %}</h2>
   <form method="get" class="zeitraumwahl">
     {% if personen %}
-      <label class="feld">Reisende/r
-        <select name="fuer" onchange="this.form.submit()">
+      <label class="feld">Reisende/r {{ tipp("abrechnung.reisender") }}
+        <select name="fuer" data-auto-absenden>
           {% for pe in personen %}<option value="{{ pe.id }}" {% if pe.id == reisender.id %}selected{% endif %}>{{ pe.anzeige }}{% if pe.id == nutzer_id_ich %} (ich){% endif %}{% if pe.freigabe %} – {{ pe.freigabe }} zur Freigabe{% endif %}{% if pe.abrechenbar %} – {{ pe.abrechenbar }} abrechenbar{% endif %}</option>{% endfor %}
         </select></label>
     {% endif %}
     {% if frei %}
-      <label class="feld">Von <input type="date" name="von" value="{{ von.isoformat() }}"></label>
-      <label class="feld">Bis <input type="date" name="bis" value="{{ bis.isoformat() }}"></label>
+      <label class="feld">Von {{ tipp("abrechnung.von") }} <input type="date" name="von" value="{{ von.isoformat() }}"></label>
+      <label class="feld">Bis {{ tipp("abrechnung.bis") }} <input type="date" name="bis" value="{{ bis.isoformat() }}"></label>
       <button class="knopf" type="submit">Anzeigen</button>
       <a class="leise" href="{{ url_for('rk.abrechnung', monat=monat, fuer=fuer) }}">Lieber nach Monat</a>
     {% else %}
-      <label class="feld">Monat <input type="month" name="monat" value="{{ monat }}" onchange="this.form.submit()"></label>
+      <label class="feld">Monat {{ tipp("abrechnung.monat") }} <input type="month" name="monat" value="{{ monat }}" data-auto-absenden></label>
       <noscript><button class="knopf" type="submit">Anzeigen</button></noscript>
       <a class="leise" href="{{ url_for('rk.abrechnung', von=von.isoformat(), bis=bis.isoformat(), fuer=fuer) }}">Eigenen Zeitraum wählen</a>
     {% endif %}
@@ -77,15 +77,15 @@
         <td class="r"><strong>{{ x.ergebnis.summen.gesamt|euro if x.ergebnis else '–' }}</strong></td>
         <td>{{ x.daten.festgeschrieben_am|datum if x.daten.festgeschrieben_am else '–' }}</td>
         <td><div class="entscheidung">
-          <form method="post" action="{{ url_for('rk.reise_freigeben', reise_id=x.id) }}" class="inline">
+          <form method="post" action="{{ url_for('rk.reise_freigeben', reise_id=x.id) }}" class="inline">{{ csrf_feld() }}
             <input type="hidden" name="zurueck" value="{{ hier }}">
             <button class="knopf knopf-klein knopf-haupt" type="submit">Freigeben</button>
           </form>
           <details class="storno-auswahl">
             <summary class="knopf knopf-klein knopf-gefahr-leise">Stornieren …</summary>
-            <form method="post" action="{{ url_for('rk.reise_stornieren', reise_id=x.id) }}" class="storno-form">
+            <form method="post" action="{{ url_for('rk.reise_stornieren', reise_id=x.id) }}" class="storno-form">{{ csrf_feld() }}
               <input type="hidden" name="zurueck" value="{{ hier }}">
-              <label class="feld">Grund <span class="optional">optional, sieht die reisende Person</span>
+              <label class="feld">Grund {{ tipp("storno.grund") }} <span class="optional">optional, sieht die reisende Person</span>
                 <input type="text" name="grund" maxlength="300" placeholder="z. B. falsches Rückreisedatum"></label>
               <button class="knopf knopf-gefahr knopf-klein" type="submit">Reise {{ x.daten.nr }} stornieren</button>
             </form>
@@ -98,7 +98,7 @@
   </div>
   {% if zur_freigabe|length > 1 %}
   <form method="post" action="{{ url_for('rk.abrechnung_alle_freigeben') }}" class="knoepfe"
-        data-frage="Alle {{ zur_freigabe|length }} Reisen von {{ reisender_name }} zur Erstattung freigeben?">
+        data-frage="Alle {{ zur_freigabe|length }} Reisen von {{ reisender_name }} zur Erstattung freigeben?">{{ csrf_feld() }}
     <input type="hidden" name="fuer" value="{{ reisender.id }}"><input type="hidden" name="zurueck" value="{{ hier }}">
     <button class="knopf" type="submit">Alle {{ zur_freigabe|length }} freigeben</button>
   </form>
@@ -168,16 +168,39 @@
     {% else %}Trag ihn in deinem <a href="{{ url_for('rk.profil') }}">Profil</a> ein.{% endif %}</p>
   {% endif %}
 
-  <div class="knoepfe">
-    <a class="knopf" target="_blank" href="{{ url_for('rk.abrechnung_vorschau', von=von.isoformat(), bis=bis.isoformat(), fuer=fuer) }}">PDF-Vorschau ansehen</a>
-    <form method="post" action="{{ url_for('rk.abrechnung_erstellen') }}" class="inline"
-          data-frage="Abrechnung {% if fremd %}von {{ reisender_name }} {% endif %}für {{ zeitraum }} erstellen? Die {{ reisen|length }} Reisen kommen damit in die DATEV-Datei.">
-      <input type="hidden" name="von" value="{{ von.isoformat() }}"><input type="hidden" name="bis" value="{{ bis.isoformat() }}">
-      {% if fuer %}<input type="hidden" name="fuer" value="{{ fuer }}">{% endif %}
+  <form method="post" action="{{ url_for('rk.abrechnung_erstellen') }}" class="karte unterschrift-karte"
+        data-frage="Abrechnung {% if fremd %}von {{ reisender_name }} {% endif %}für {{ zeitraum }} erstellen? Die {{ reisen|length }} Reisen kommen damit in die DATEV-Datei.">{{ csrf_feld() }}
+    <input type="hidden" name="von" value="{{ von.isoformat() }}"><input type="hidden" name="bis" value="{{ bis.isoformat() }}">
+    {% if fuer %}<input type="hidden" name="fuer" value="{{ fuer }}">{% endif %}
+    <h3>Ort, Datum und Unterschrift <span class="optional">für einen Beleg ganz ohne Papier</span></h3>
+    <div class="zeile drei">
+      <label class="feld">Ort {{ tipp("abrechnung.ort") }} <span class="optional">leer lassen = von Hand eintragen</span>
+        <input type="text" name="ort" value="{{ ort_vorschlag }}" maxlength="60" autocomplete="address-level2"></label>
+      <label class="feld">Datum {{ tipp("abrechnung.datum") }}
+        <input type="date" name="datum" value="{{ heute }}"></label>
+    </div>
+    <div class="unterschrift-wahl">
+      {% if mitarbeiter_person %}
+      <label class="haken {{ 'inaktiv' if not hat_unterschrift }}"><input type="checkbox" name="unterschrift" value="1"
+        {% if hat_unterschrift %}checked{% else %}disabled{% endif %}> Unterschrift von {{ reisender_name }} einsetzen {{ tipp("abrechnung.unterschrift") }}
+        {% if not hat_unterschrift %}<span class="optional">(hat noch keine im Profil hinterlegt)</span>{% endif %}</label>
+      <label class="haken {{ 'inaktiv' if not hat_unterschrift_ich }}"><input type="checkbox" name="unterschrift_ag" value="1"
+        {% if hat_unterschrift_ich %}checked{% else %}disabled{% endif %}> Meine Unterschrift als Arbeitgeber einsetzen {{ tipp("abrechnung.unterschrift_ag") }}
+        {% if not hat_unterschrift_ich %}<span class="optional">(erst im <a href="{{ url_for('rk.profil') }}#unterschrift">Profil</a> hochladen)</span>{% endif %}</label>
+      {% else %}
+      <label class="haken {{ 'inaktiv' if not hat_unterschrift }}"><input type="checkbox" name="unterschrift" value="1"
+        {% if hat_unterschrift %}checked{% else %}disabled{% endif %}> {% if fremd %}Unterschrift von {{ reisender_name }}{% else %}Meine Unterschrift{% endif %} einsetzen {{ tipp("abrechnung.unterschrift") }}
+        {% if not hat_unterschrift %}<span class="optional">({% if fremd %}hat noch keine im Profil hinterlegt{% else %}erst im <a href="{{ url_for('rk.profil') }}#unterschrift">Profil</a> hochladen{% endif %})</span>{% endif %}</label>
+      {% endif %}
+    </div>
+    <div class="knoepfe">
+      <button class="knopf" type="submit" formaction="{{ url_for('rk.abrechnung_vorschau') }}" formmethod="get" formtarget="_blank"
+              formnovalidate data-ohne-frage>PDF-Vorschau ansehen</button>
       <button class="knopf knopf-haupt" type="submit" {% if ohne_name %}disabled{% endif %}>Abrechnung erstellen</button>
-    </form>
-  </div>
-  <p class="hilfe">Dabei entstehen das PDF (Beleg zum Unterschreiben) und die DATEV-Datei. Danach kannst du beides als ZIP herunterladen,
+    </div>
+  </form>
+  <p class="hilfe">Dabei entstehen das PDF (Beleg) und die DATEV-Datei. Mit Ort, Datum und Unterschrift ist das PDF gleich fertig unterschrieben;
+    ohne bleiben die Felder zum Ausfüllen von Hand frei. Danach kannst du beides als ZIP herunterladen,
     in DATEV Unternehmen online hochladen oder per E-Mail an die Kanzlei schicken.
     {% if not mitarbeiter_person %}Deine eigenen Reisen werden dabei zugleich festgeschrieben und freigegeben.{% endif %}</p>
   {% else %}
@@ -204,7 +227,7 @@
   </div>
   {% if entwuerfe %}
   <form method="post" action="{{ url_for('rk.abrechnung_festschreiben') }}" class="knoepfe"
-        onsubmit="return confirm('{{ entwuerfe|length }} {{ 'Entwurf' if entwuerfe|length == 1 else 'Entwürfe' }} festschreiben? Danach lassen sich die Reisen nicht mehr ändern, nur noch stornieren.');">
+        data-frage="{{ entwuerfe|length }} {{ 'Entwurf' if entwuerfe|length == 1 else 'Entwürfe' }} festschreiben? Danach lassen sich die Reisen nicht mehr ändern, nur noch stornieren.">{{ csrf_feld() }}
     <input type="hidden" name="von" value="{{ von.isoformat() }}"><input type="hidden" name="bis" value="{{ bis.isoformat() }}">
     <button class="knopf knopf-haupt" type="submit">{{ entwuerfe|length }} {{ 'Entwurf' if entwuerfe|length == 1 else 'Entwürfe' }} festschreiben</button>
     <a class="knopf" target="_blank" href="{{ url_for('rk.abrechnung_vorschau', von=von.isoformat(), bis=bis.isoformat()) }}">PDF-Vorschau ansehen</a>
@@ -256,7 +279,7 @@
         <td>
           {% if a.status == 'aktiv' %}
           <form method="post" action="{{ url_for('rk.abrechnung_stornieren', abr_id=a.id) }}" class="inline"
-                onsubmit="return confirm('Abrechnung {{ a.nr }} stornieren? Sie bleibt mit dem Vermerk STORNIERT erhalten, die Reisen werden wieder offen und können korrigiert werden.');">
+                data-frage="Abrechnung {{ a.nr }} stornieren? Sie bleibt mit dem Vermerk STORNIERT erhalten, die Reisen werden wieder offen und können korrigiert werden.">{{ csrf_feld() }}
             <button class="knopf-link gefahr" type="submit">Stornieren</button>
           </form>
           {% endif %}

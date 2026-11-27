@@ -6,16 +6,16 @@
   <a class="leise" href="{{ url_for('rk.benutzer') }}">Zurück zu allen Benutzern</a>
 </div>
 
-<form method="post" class="abschnitt karte" autocomplete="off">
+<form method="post" class="abschnitt karte" autocomplete="off">{{ csrf_feld() }}
   <dl class="steckbrief">
     <div><dt>Benutzername</dt><dd><code>{{ n.benutzername }}</code></dd></div>
     <div><dt>Angelegt</dt><dd>{{ n.erstellt|datum if n.erstellt else '–' }}</dd></div>
     <div><dt>Letzte Anmeldung</dt><dd>{% if n.letzte_anmeldung %}{{ n.letzte_anmeldung|datum }} {{ n.letzte_anmeldung[11:16] }}{% else %}noch nie{% endif %}</dd></div>
   </dl>
   <div class="zeile zwei">
-    <label class="feld">Name <span class="optional">steht als Reisende/r auf der Abrechnung</span>
+    <label class="feld">Name {{ tipp("benutzer.name") }} <span class="optional">steht als Reisende/r auf der Abrechnung</span>
       <input type="text" name="name" value="{{ n.name }}" required></label>
-    <label class="feld">Rolle
+    <label class="feld">Rolle {{ tipp("benutzer.rolle") }}
       <select name="rolle" {% if selbst %}disabled{% endif %}>
         <option value="nutzer" {% if n.rolle == 'nutzer' %}selected{% endif %}>Nutzer (Mitarbeiter)</option>
         <option value="assistenz" {% if n.rolle == 'assistenz' %}selected{% endif %}>Assistenz (Mitarbeiter mit Freigabe)</option>
@@ -23,19 +23,51 @@
       </select></label>
   </div>
   <label class="haken"><input type="checkbox" name="aktiv" value="1" {% if n.aktiv %}checked{% endif %} {% if selbst %}disabled{% endif %}>
-    Zugang aktiv <span class="optional">deaktivierte Personen können sich nicht mehr anmelden, ihre Reisen bleiben erhalten</span></label>
+    Zugang aktiv {{ tipp("benutzer.aktiv") }} <span class="optional">deaktivierte Personen können sich nicht mehr anmelden, ihre Reisen bleiben erhalten</span></label>
   {% if selbst %}<p class="hilfe">Deine eigene Rolle und deinen eigenen Zugang kannst du nicht ändern – so sperrst du dich nicht versehentlich aus.</p>{% endif %}
+
+  {% if entra_aktiv() or n.ms_adresse %}
+  <h3>Anmeldung mit Microsoft {% if n.ms_oid %}<span class="marke-2fa">verknüpft</span>{% endif %}</h3>
+  <input type="hidden" name="ms_feld" value="1">
+  <div class="zeile zwei">
+    <label class="feld">Microsoft-Adresse {{ tipp("benutzer.ms_adresse") }} <span class="optional">leer = keine Anmeldung mit Microsoft</span>
+      <input type="email" name="ms_adresse" value="{{ n.ms_adresse or '' }}" autocomplete="off" spellcheck="false" placeholder="z. B. erika@muster-messtechnik.de"></label>
+    <label class="feld">Anmeldung {{ tipp("benutzer.ms_nur") }}
+      <select name="ms_nur" {% if n.benutzername == admin %}disabled{% endif %}>
+        <option value="0" {% if not n.ms_nur %}selected{% endif %}>mit Microsoft und Passwort</option>
+        <option value="1" {% if n.ms_nur %}selected{% endif %}>nur mit Microsoft</option>
+      </select></label>
+  </div>
+  <p class="hilfe">{% if n.benutzername == admin %}„{{ admin }}“ kann sich immer auch mit Passwort anmelden – als Notzugang.
+    {% elif n.ms_nur %}Die Person hat kein Passwort für PauschPilot. Zurück zu „mit Microsoft und Passwort“ geht es mit einem neuen Startpasswort.
+    {% else %}Bei „nur mit Microsoft“ entfallen das Passwort und die Zwei-Faktor-Anmeldung von PauschPilot; Microsoft übernimmt beides.{% endif %}
+    Ändern sich Adresse oder Art der Anmeldung, wird die Person überall abgemeldet.
+    {% if not entra_aktiv() %}<strong>Die Anmeldung mit Microsoft ist auf diesem Server gerade nicht eingerichtet.</strong>{% endif %}</p>
+  {% endif %}
 
   {% if not selbst %}
   <h3>Neues Startpasswort vergeben <span class="optional">nur ausfüllen, wenn das Passwort vergessen wurde</span></h3>
   <div class="zeile zwei">
-    <label class="feld">Neues Startpasswort <span class="optional">mind. 8 Zeichen</span>
+    <label class="feld">Neues Startpasswort {{ tipp("benutzer.neues_startpasswort") }} <span class="optional">mind. 8 Zeichen</span>
       <input type="text" name="passwort" minlength="8" autocomplete="new-password" spellcheck="false"></label>
-    <label class="feld">Wiederholen
+    <label class="feld">Wiederholen {{ tipp("benutzer.startpasswort2") }}
       <input type="text" name="passwort2" minlength="8" autocomplete="new-password" spellcheck="false"></label>
   </div>
   <p class="hilfe">Die Person wird dann überall abgemeldet und muss bei der nächsten Anmeldung ein eigenes Passwort festlegen.</p>
+
+  <h3>Zwei-Faktor-Anmeldung {% if otp %}<span class="marke-2fa">eingeschaltet</span>{% endif %}</h3>
+  {% if otp %}
+  <label class="haken"><input type="checkbox" name="otp_zuruecksetzen" value="1"> Zwei-Faktor-Anmeldung zurücksetzen {{ tipp("benutzer.otp_zuruecksetzen") }}
+    <span class="optional">nur wenn das Handy weg ist und keine Wiederherstellungscodes mehr da sind</span></label>
+  <p class="hilfe">Danach meldet sich die Person wieder nur mit dem Passwort an und kann die Zwei-Faktor-Anmeldung im Profil neu einrichten.
+    Sie wird dabei überall abgemeldet.</p>
+  {% else %}
+  <p class="hilfe">Nicht eingeschaltet. Jede Person richtet sie selbst im Profil ein.</p>
   {% endif %}
+  {% endif %}
+  {% if selbst %}<p class="hilfe">Deine Zwei-Faktor-Anmeldung und deine Unterschrift verwaltest du im <a href="{{ url_for('rk.profil') }}">Profil</a>.</p>
+  {% else %}<p class="hilfe">Unterschrift für Abrechnungen: {% if hat_unterschrift %}hinterlegt{% else %}keine hinterlegt{% endif %}
+    – das macht jede Person selbst im Profil.</p>{% endif %}
   <div class="knoepfe"><button class="knopf knopf-haupt" type="submit">Speichern</button></div>
 </form>
 
@@ -45,7 +77,7 @@
   {% if loeschbar %}
   <p>{{ n.name or n.benutzername }} hat noch keine Reisen erfasst und kann gelöscht werden.</p>
   <form method="post" action="{{ url_for('rk.benutzer_loeschen', uid=n.id) }}"
-        onsubmit="return confirm('Benutzer {{ n.benutzername }} wirklich löschen?');">
+        data-frage="Benutzer {{ n.benutzername }} wirklich löschen?">{{ csrf_feld() }}
     <button class="knopf knopf-gefahr" type="submit">Benutzer löschen</button>
   </form>
   {% else %}

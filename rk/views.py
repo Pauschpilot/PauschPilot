@@ -2,23 +2,24 @@ import hmac
 import io
 import re
 import json
-import shutil
-import sqlite3
 import tempfile
 import time
 import zipfile
 from datetime import date, datetime, timedelta
 from functools import wraps
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from flask import (Blueprint, Response, abort, current_app, flash, g, jsonify, redirect, render_template,
                    request, send_file, session, url_for)
+from markupsafe import Markup
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import datev, farben, lizenzen, marke, pdf, statistik
+from . import (datev, entra, farben, lizenzen, marke, pdf, sicherung, sitzung, statistik, tipps, unterschrift,
+               zweifaktor)
 from .berechnung import ART_KURZ, ART_TEXT, INLAND
-from .db import (ADMIN, ROLLEN, aktualisieren, datenordner, db_pfad, einstellungen, jetzt, pauschalen_aus_csv,
-                 protokolliere, schliessen, speichere_einstellungen, verbindung, zahl)
+from .db import (ADMIN, OTP_AUS, ROLLEN, STARTPASSWORT_MIN, abrechnungsdatei, datenordner, einstellungen, jetzt,
+                 pauschalen_aus_csv, protokolliere, speichere_einstellungen, startpasswort_unsicher, verbindung, zahl)
 from .dienste import (STATUS, abrechenbar, abrechnungsart, alle_nutzer, alle_reisen, als_arbeitnehmer, anzeigename,
                       buchungen, ist_mitarbeiter, km_satz_cent, konten_fuer, lade_pauschalen, monatsname,
                       naechste_abrechnungsnr,
@@ -33,8 +34,9 @@ bp = Blueprint("rk", __name__)
 # Benutzer legt ein Unternehmer unter „Benutzer“ an. Beim ersten Start gibt es das Konto „admin“
 # mit dem Startpasswort aus RK_PASSWORT (docker-compose.yml); es muss bei der ersten Anmeldung
 # geändert werden.
-OFFEN = {"rk.anmelden", "rk.health", "static"}
-OHNE_PASSWORTWECHSEL = {"rk.profil", "rk.passwort_aendern", "rk.abmelden", "rk.ueber", "rk.hilfe"}
+OFFEN = {"rk.anmelden", "rk.anmelden_code", "rk.microsoft_start", "rk.microsoft_zurueck", "rk.health", "static"}
+OHNE_PASSWORTWECHSEL = {"rk.profil", "rk.passwort_aendern", "rk.abmelden", "rk.ueber", "rk.hilfe",
+                        "rk.unterschrift_bild"}
 BENUTZERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,31}$")
 
 
@@ -45,6 +47,8 @@ def startpasswort() -> str:
 def passwort_stimmt(n, passwort: str) -> bool:
     if n["passwort_hash"]:
         return check_password_hash(n["passwort_hash"], passwort)
+    if n["benutzername"] != ADMIN:
+        return False  # Konten ohne Passwort (z. B. nur Microsoft): Das Startpasswort gilt nur für „admin“
     return hmac.compare_digest(passwort.encode(), startpasswort().encode())
 
 
@@ -135,15 +139,83 @@ def anmeldung_pruefen():
     if request.endpoint in OFFEN:
         return None
     n = _nutzer(session.get("uid"))
-    if n is None or not n["aktiv"] or session.get("pw_v") != n["passwort_version"]:
+    if n is None or not n["aktiv"] or session.get("pw_v") != n["passwort_version"] or not sitzung.gueltig(n["id"]):
         session.clear()
         if request.endpoint == "rk.api_berechnen":
             return jsonify({"ok": False, "fehler": ["Bitte neu anmelden."]}), 401
         return redirect(url_for("rk.anmelden", weiter=request.full_path))
     g.nutzer = n
-    if n["muss_aendern"] and request.endpoint not in OHNE_PASSWORTWECHSEL:
+    if n["muss_aendern"] and not session.get("ms") and request.endpoint not in OHNE_PASSWORTWECHSEL:
         return redirect(url_for("rk.profil") + "#passwort")
     return None
+
+
+def _anmelden_abschliessen(n, weiter: str):
+    session.clear()
+    session.permanent = True
+    session["uid"] = n["id"]
+    session["pw_v"] = n["passwort_version"]
+    session["sid"] = sitzung.anlegen(n["id"])
+    con = verbindung()
+    con.execute("UPDATE nutzer SET letzte_anmeldung = ? WHERE id = ?", (jetzt(), n["id"]))
+    con.commit()
+    return redirect(sicheres_ziel(weiter, "/"))
+
+
+def sicheres_ziel(ziel: str | None, standard: str) -> str:
+    """Nur Rücksprünge innerhalb von PauschPilot zulassen – nie auf eine fremde Seite.
+
+    Erlaubt ist nur ein Pfad mit genau einem „/“ am Anfang, ohne Steuerzeichen (Tab, Zeilenumbruch …)
+    und ohne „\\“. Browser machen aus „/\\x“ oder „/<Tab>/x“ sonst eine Adresse auf einem fremden Rechner."""
+    ziel = ziel or ""
+    if (not ziel.startswith("/") or ziel.startswith("//") or "\\" in ziel
+            or any(ord(z) < 0x20 or ord(z) == 0x7F for z in ziel)):
+        return standard
+    try:
+        teile = urlsplit(ziel)
+    except ValueError:
+        return standard
+    if teile.scheme or teile.netloc or not teile.path.startswith("/") or teile.path.startswith("//"):
+        return standard
+    return ziel
+
+
+def otp_aktiv(n) -> bool:
+    return bool(n and n.get("otp_seit") and n.get("otp_geheimnis"))
+
+
+def _protokoll_fuer(n, aktion: str, details=None):
+    """Protokolleintrag im Namen einer Person, die (noch) nicht angemeldet ist."""
+    vorher = g.get("nutzer")
+    g.nutzer = n
+    try:
+        protokolliere(aktion, n["benutzername"], details)
+    finally:
+        g.nutzer = vorher
+
+
+_VERGLEICHS_HASH = []
+
+
+def _gleiche_antwortzeit(passwort: str) -> None:
+    """Prüft gegen einen Platzhalter, damit man an der Antwortzeit nicht erkennt, ob es ein Konto gibt."""
+    if not _VERGLEICHS_HASH:
+        _VERGLEICHS_HASH.append(generate_password_hash("pauschpilot-platzhalter"))
+    check_password_hash(_VERGLEICHS_HASH[0], passwort)
+
+
+def _bremse():
+    return current_app.extensions["pauschpilot_bremse"]
+
+
+def _sperre_meldung(bis: float) -> str:
+    return (f"Zu viele Fehlversuche. Aus Sicherheitsgründen ist die Anmeldung erst ab "
+            f"{datetime.fromtimestamp(bis):%H:%M} Uhr wieder möglich.")
+
+
+def _log_text(text: str) -> str:
+    """Eingaben fürs Log ohne Steuerzeichen, damit niemand falsche Zeilen ins Log schreiben kann."""
+    return "".join(z if z.isprintable() else "?" for z in text)[:64]
 
 
 @bp.route("/anmelden", methods=["GET", "POST"])
@@ -151,26 +223,230 @@ def anmelden():
     if request.method == "POST":
         con = verbindung()
         benutzername = request.form.get("benutzername", "").strip()
+        passwort = request.form.get("passwort", "")
+        adresse = request.remote_addr or "?"
+        bremse = _bremse()
+        gesperrt = bremse.gesperrt_bis(benutzername, adresse)
+        if gesperrt:
+            # Während der Sperre wird das Passwort gar nicht erst geprüft
+            flash(_sperre_meldung(gesperrt), "fehler")
+            return render_template("anmelden.html", benutzername=benutzername), 429
         n = con.execute("SELECT * FROM nutzer WHERE benutzername = ?", (benutzername,)).fetchone()
-        if n is not None and n["aktiv"] and passwort_stimmt(n, request.form.get("passwort", "")):
-            session.clear()
-            session.permanent = True
-            session["uid"] = n["id"]
-            session["pw_v"] = n["passwort_version"]
-            con.execute("UPDATE nutzer SET letzte_anmeldung = ? WHERE id = ?", (jetzt(), n["id"]))
+        if n is None or not n["passwort_hash"]:
+            _gleiche_antwortzeit(passwort)
+        if n is not None and n["aktiv"] and passwort_stimmt(n, passwort):
+            if not n["passwort_hash"] and startpasswort_unsicher(startpasswort()):
+                flash(f"Das Startpasswort ist zu einfach oder öffentlich bekannt. Trag in der docker-compose.yml bei "
+                      f"RK_PASSWORT ein eigenes Startpasswort mit mindestens {STARTPASSWORT_MIN} Zeichen ein und "
+                      "starte das Projekt neu.", "fehler")
+                return render_template("anmelden.html", benutzername=benutzername)
+            if n["ms_nur"] and n["benutzername"] != ADMIN:
+                flash("Für dein Konto ist nur die Anmeldung mit Microsoft eingerichtet. "
+                      + ("Bitte nutze „Mit Microsoft anmelden“." if entra.aktiv() else
+                         "Sie ist auf diesem Server gerade nicht eingerichtet – wende dich an deinen Arbeitgeber."),
+                      "fehler")
+                return render_template("anmelden.html", benutzername=benutzername)
+            bremse.erfolg(benutzername, adresse)
+            weiter = sicheres_ziel(request.args.get("weiter"), "/")
+            if otp_aktiv(dict(n)):
+                # Zweiter Schritt: Passwort stimmt, jetzt fehlt noch der Code aus der App
+                session.clear()
+                session["zf_uid"] = n["id"]
+                session["zf_pw_v"] = n["passwort_version"]
+                session["zf_zeit"] = int(time.time())
+                session["zf_weiter"] = weiter
+                return redirect(url_for("rk.anmelden_code"))
+            return _anmelden_abschliessen(n, weiter)
+        current_app.logger.warning("Anmeldung fehlgeschlagen: Benutzername %r, Adresse %s",
+                                   _log_text(benutzername), _log_text(adresse))
+        gesperrt = bremse.fehlversuch(benutzername, adresse)
+        if gesperrt:
+            bis = datetime.fromtimestamp(gesperrt).strftime("%Y-%m-%dT%H:%M:%S")
+            protokolliere("Anmeldung gesperrt (zu viele Fehlversuche)", _log_text(benutzername),
+                          {"adresse": _log_text(adresse), "bis": bis})
             con.commit()
-            weiter = request.args.get("weiter") or "/"
-            return redirect(weiter if weiter.startswith("/") and not weiter.startswith("//") else "/")
-        time.sleep(1)  # bremst Durchprobieren
+            current_app.logger.warning("Anmeldung für %r von %s bis %s gesperrt", _log_text(benutzername),
+                                       _log_text(adresse), bis)
+            flash(_sperre_meldung(gesperrt), "fehler")
+            return render_template("anmelden.html", benutzername=benutzername), 429
         flash("Benutzername oder Passwort stimmt nicht.", "fehler")
         return render_template("anmelden.html", benutzername=benutzername)
+    for schluessel in ("zf_uid", "zf_pw_v", "zf_zeit", "zf_weiter"):
+        session.pop(schluessel, None)
     return render_template("anmelden.html", benutzername="")
 
 
-@bp.route("/abmelden")
+ZWEITER_SCHRITT_SEKUNDEN = 5 * 60
+
+
+def _wartet_auf_code():
+    """Person, die ihr Passwort eben richtig eingegeben hat und jetzt den Code eingeben soll – sonst None."""
+    uid = session.get("zf_uid")
+    if uid is None or time.time() - session.get("zf_zeit", 0) > ZWEITER_SCHRITT_SEKUNDEN:
+        return None
+    n = _nutzer(uid)
+    if n is None or not n["aktiv"] or n["passwort_version"] != session.get("zf_pw_v") or not otp_aktiv(n):
+        return None
+    return n
+
+
+def _otp_codes(n) -> list[str]:
+    try:
+        return list(json.loads(n.get("otp_codes") or "[]"))
+    except ValueError:
+        return []
+
+
+def _otp_gesperrt_bis(n) -> str | None:
+    """Uhrzeit, bis zu der nach zu vielen falschen Codes keine Eingabe angenommen wird."""
+    sperre = n.get("otp_sperre")
+    return sperre if sperre and sperre > jetzt() else None
+
+
+def _otp_pruefen(n, eingabe: str) -> str | None:
+    """Prüft einen Code aus der App oder einen Wiederherstellungscode und vermerkt ihn als benutzt.
+
+    Gibt "app" oder "notfall" zurück, bei falschem Code None (dann zählt ein Fehlversuch)."""
+    con = verbindung()
+    schritt = zweifaktor.pruefe_code(n["otp_geheimnis"], eingabe, n.get("otp_schritt") or 0)
+    if schritt is not None:
+        con.execute("UPDATE nutzer SET otp_schritt = ?, otp_fehler = 0, otp_sperre = NULL WHERE id = ?",
+                    (schritt, n["id"]))
+        return "app"
+    codes = _otp_codes(n)
+    treffer = zweifaktor.pruefe_wiederherstellung(eingabe, codes)
+    if treffer is not None:
+        del codes[treffer]
+        con.execute("UPDATE nutzer SET otp_codes = ?, otp_fehler = 0, otp_sperre = NULL WHERE id = ?",
+                    (json.dumps(codes), n["id"]))
+        _protokoll_fuer(n, "Wiederherstellungscode benutzt", {"übrig": len(codes)})
+        n["otp_codes"] = json.dumps(codes)
+        return "notfall"
+    fehler = (n.get("otp_fehler") or 0) + 1
+    if fehler >= zweifaktor.MAX_FEHLER:
+        bis = (datetime.now() + timedelta(minutes=zweifaktor.SPERRE_MINUTEN)).strftime("%Y-%m-%dT%H:%M:%S")
+        con.execute("UPDATE nutzer SET otp_fehler = 0, otp_sperre = ? WHERE id = ?", (bis, n["id"]))
+        _protokoll_fuer(n, "Zwei-Faktor-Code gesperrt (zu viele falsche Codes)", {"bis": bis})
+    else:
+        con.execute("UPDATE nutzer SET otp_fehler = ? WHERE id = ?", (fehler, n["id"]))
+    return None
+
+
+def _sperr_text(bis: str) -> str:
+    return (f"Zu viele falsche Codes. Aus Sicherheitsgründen geht die Eingabe erst ab {bis[11:16]} Uhr wieder.")
+
+
+@bp.route("/anmelden/code", methods=["GET", "POST"])
+def anmelden_code():
+    """Zweiter Schritt der Anmeldung: Code aus der Authenticator-App oder ein Wiederherstellungscode."""
+    if session.get("uid") is not None and "zf_uid" not in session:
+        return redirect(url_for("rk.uebersicht"))  # schon angemeldet, z. B. nach „Zurück“ im Browser
+    n = _wartet_auf_code()
+    if n is None:
+        session.clear()
+        flash("Bitte melde dich erneut an.", "fehler")
+        return redirect(url_for("rk.anmelden"))
+    if request.method == "POST":
+        con = verbindung()
+        gesperrt = _otp_gesperrt_bis(n)
+        if gesperrt:
+            flash(_sperr_text(gesperrt), "fehler")
+            return render_template("anmelden_code.html")
+        art = _otp_pruefen(n, request.form.get("code", ""))
+        con.commit()
+        if art:
+            weiter = session.get("zf_weiter") or "/"
+            antwort = _anmelden_abschliessen(n, weiter)
+            if art == "notfall":
+                rest = len(_otp_codes(n))
+                flash(f"Du hast dich mit einem Wiederherstellungscode angemeldet. Er gilt jetzt nicht mehr, "
+                      f"es {'ist' if rest == 1 else 'sind'} noch {rest} übrig. Richte die Zwei-Faktor-Anmeldung "
+                      "im Profil neu ein, falls du dein Handy nicht mehr hast.", "warn")
+            return antwort
+        time.sleep(1)  # bremst Durchprobieren
+        gesperrt = _otp_gesperrt_bis(_nutzer(n["id"]))
+        flash(_sperr_text(gesperrt) if gesperrt else "Der Code stimmt nicht. Nimm den aktuellen Code aus deiner App "
+              "oder einen deiner Wiederherstellungscodes.", "fehler")
+    return render_template("anmelden_code.html")
+
+
+@bp.route("/anmelden/microsoft/start")
+def microsoft_start():
+    if not entra.aktiv():
+        abort(404)
+    return redirect(entra.start_adresse(sicheres_ziel(request.args.get("weiter"), "/")))
+
+
+@bp.route("/anmelden/microsoft")
+def microsoft_zurueck():
+    """Hierher schickt Microsoft den Browser nach der Anmeldung zurück (Umleitungs-URI)."""
+    if not entra.aktiv():
+        abort(404)
+    try:
+        angaben = entra.abschliessen(request.args)
+    except entra.Fehler as grund:
+        flash(str(grund), "fehler")
+        return redirect(url_for("rk.anmelden"))
+    n = _microsoft_konto(angaben)
+    if n is None:
+        return redirect(url_for("rk.anmelden"))
+    antwort = _anmelden_abschliessen(n, angaben["weiter"])
+    session["ms"] = True  # ohne PauschPilot-Zwei-Faktor-Code und ohne Pflicht zum Passwortwechsel
+    return antwort
+
+
+def _microsoft_konto(angaben: dict):
+    """Findet das PauschPilot-Konto zum Microsoft-Konto: erst über die verknüpfte Objekt-ID, sonst über die
+    eingetragene Microsoft-Adresse (dann wird die Objekt-ID verknüpft). Ohne Eintrag kein Zugang."""
+    con = verbindung()
+    z = con.execute("SELECT * FROM nutzer WHERE ms_oid = ? AND ms_adresse != ''", (angaben["oid"],)).fetchone()
+    n = dict(z) if z else None
+    if n is None and angaben["adressen"]:
+        platz = ", ".join("?" * len(angaben["adressen"]))
+        treffer = [dict(z) for z in con.execute(
+            f"SELECT * FROM nutzer WHERE ms_adresse != '' AND lower(ms_adresse) IN ({platz})", angaben["adressen"])]
+        if len(treffer) == 1 and treffer[0]["ms_oid"] and treffer[0]["ms_oid"] != angaben["oid"]:
+            current_app.logger.warning("Microsoft-Anmeldung: %s gehört zu einem anderen Microsoft-Konto als verknüpft",
+                                       _log_text(angaben["anzeige"]))
+            flash(f"Die Adresse {angaben['anzeige']} ist in PauschPilot mit einem anderen Microsoft-Konto verknüpft. "
+                  "Wende dich bitte an deinen Arbeitgeber.", "fehler")
+            return None
+        if len(treffer) == 1:
+            n = treffer[0]
+            con.execute("UPDATE nutzer SET ms_oid = ? WHERE id = ?", (angaben["oid"], n["id"]))
+            protokolliere("Microsoft-Konto verknüpft", n["benutzername"], {"adresse": angaben["anzeige"]})
+            con.commit()
+    if n is None:
+        current_app.logger.warning("Microsoft-Anmeldung: %s ist nicht freigeschaltet", _log_text(angaben["anzeige"]))
+        flash(f"Das Microsoft-Konto {angaben['anzeige']} ist in PauschPilot nicht freigeschaltet. Wende dich bitte an "
+              "deinen Arbeitgeber.", "fehler")
+        return None
+    if not n["aktiv"]:
+        flash("Dein Zugang zu PauschPilot ist deaktiviert. Wende dich bitte an deinen Arbeitgeber.", "fehler")
+        return None
+    return n
+
+
+@bp.route("/abmelden", methods=["GET", "POST"])
 def abmelden():
+    """Abmelden nur per Knopf (POST mit Prüfzeichen) – ein Link auf einer fremden Seite meldet niemanden ab."""
+    if request.method != "POST":
+        return redirect(url_for("rk.uebersicht"))
+    sitzung.beenden()  # auch eine kopierte Kopie des Cookies gilt danach nicht mehr
+    verbindung().commit()
     session.clear()
     return redirect(url_for("rk.anmelden"))
+
+
+@bp.route("/abmelden/andere", methods=["POST"])
+def abmelden_andere():
+    """Auf allen anderen Geräten und Browsern abmelden – z. B. nach einer Anmeldung auf einem fremden Rechner."""
+    n = ich()
+    anzahl = sitzung.alle_beenden(n["id"], ausser_eigener=True)
+    protokolliere("Auf anderen Geräten abgemeldet", n["benutzername"], {"anzahl": anzahl})
+    verbindung().commit()
+    flash("Du bist jetzt überall sonst abgemeldet." if anzahl else "Du warst nirgendwo sonst angemeldet.", "ok")
+    return redirect(url_for("rk.profil") + "#anmeldungen")
 
 
 @bp.route("/passwort", methods=["POST"])
@@ -178,6 +454,9 @@ def passwort_aendern():
     f = request.form
     n = ich()
     ziel = url_for("rk.profil") + "#passwort"
+    if n["ms_nur"]:
+        flash("Du meldest dich mit Microsoft an – ein Passwort für PauschPilot gibt es für dein Konto nicht.", "fehler")
+        return redirect(url_for("rk.profil"))
     if not passwort_stimmt(n, f.get("alt", "")):
         time.sleep(1)
         flash("Das aktuelle Passwort stimmt nicht. Das Passwort wurde nicht geändert.", "fehler")
@@ -196,6 +475,7 @@ def passwort_aendern():
     con = verbindung()
     con.execute("UPDATE nutzer SET passwort_hash = ?, passwort_version = ?, muss_aendern = 0 WHERE id = ?",
                 (generate_password_hash(neu), version, n["id"]))
+    sitzung.alle_beenden(n["id"], ausser_eigener=True)
     protokolliere("Passwort geändert", n["benutzername"])
     con.commit()
     session.permanent = True
@@ -231,7 +511,33 @@ def marke_kontext():
         "farben_css": farben.css(e),
         "status_info": STATUS,
         "kopffarbe": farben.kopffarbe(e),
+        "tipp": _tipp_funktion(n),
+        "tipps_an": _tipps_an(n),
     }
+
+
+def _tipps_an(n) -> bool:
+    """Hinweise (i) an den Feldern: Standard an, jede Person kann sie im Profil ausschalten."""
+    return not n or bool(n.get("tipps", 1))
+
+
+def _tipp_funktion(n):
+    """`{{ tipp("reise.beginn") }}` im Template setzt hinter ein Feld ein (i), das beim Antippen den Text aus
+    rk/tipps.py zeigt. Ohne Hinweise (im Profil ausgeschaltet) kommt nichts heraus. Der Text wird immer escaped."""
+    an = _tipps_an(n)
+    zaehler = [0]
+
+    def tipp(schluessel: str, variante: str | None = None, **werte) -> Markup:
+        if not an:
+            return Markup("")
+        text = tipps.text(schluessel, variante, **werte)
+        zaehler[0] += 1
+        return Markup('<span class="tipp"><button type="button" class="tipp-knopf" aria-expanded="false" '
+                      'aria-controls="tipp-{nr}" aria-label="Hinweis anzeigen">i</button>'
+                      '<span class="tipp-text" id="tipp-{nr}" role="tooltip">{text}</span></span>'
+                      ).format(nr=zaehler[0], text=text)
+
+    return tipp
 
 
 @bp.app_errorhandler(403)
@@ -246,6 +552,17 @@ def nicht_gefunden(_fehler):
                            text="Diese Seite oder dieser Eintrag existiert nicht (mehr)."), 404
 
 
+@bp.app_errorhandler(413)
+def zu_gross(_fehler):
+    if request.endpoint == "rk.sicherung_wiederherstellen":
+        grenze = sicherung.MAX_UPLOAD
+        text = f"Eine Sicherung darf beim Einspielen höchstens {sicherung.groesse_text(grenze)} groß sein."
+    else:
+        grenze = current_app.config["MAX_CONTENT_LENGTH"]
+        text = f"Die Datei ist zu groß. Erlaubt sind höchstens {sicherung.groesse_text(grenze)}."
+    return render_template("fehler.html", titel="Datei zu groß", text=text), 413
+
+
 @bp.route("/logo/<art>")
 def logo(art):
     if art not in marke.ARTEN:
@@ -255,7 +572,9 @@ def logo(art):
         abort(404)
     antwort = send_file(pfad, mimetype=marke.MIME.get(pfad.suffix.lower(), "application/octet-stream"),
                         max_age=0)
-    antwort.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+    # Ein SVG-Logo direkt aufgerufen darf weder Skripte ausführen noch Formulare abschicken (sandbox)
+    antwort.headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+                                                  "form-action 'none'; frame-ancestors 'self'; sandbox")
     antwort.headers["X-Content-Type-Options"] = "nosniff"
     return antwort
 
@@ -264,6 +583,18 @@ def logo(art):
 def _aktive_unternehmer(ohne_id: int | None = None) -> int:
     return verbindung().execute("SELECT COUNT(*) FROM nutzer WHERE rolle = 'unternehmer' AND aktiv = 1 AND id != ?",
                                 (ohne_id or -1,)).fetchone()[0]
+
+
+def _microsoft_angaben(f, uid=None, benutzername="") -> tuple[str, int, str | None]:
+    """Microsoft-Adresse und „nur Microsoft“ aus dem Formular, mit Fehlertext. „admin“ behält immer das Passwort."""
+    adresse = f.get("ms_adresse", "").strip().lower()
+    nur = 1 if adresse and f.get("ms_nur") == "1" and benutzername != ADMIN else 0
+    if adresse and not entra.ADRESSE.fullmatch(adresse):
+        return adresse, nur, "Die Microsoft-Adresse sieht nicht wie eine E-Mail-Adresse aus, z. B. erika@firma.de."
+    if adresse and verbindung().execute("SELECT 1 FROM nutzer WHERE lower(ms_adresse) = ? AND id != ?",
+                                        (adresse, uid or 0)).fetchone():
+        return adresse, nur, f"Die Microsoft-Adresse {adresse} ist schon bei einem anderen Benutzer eingetragen."
+    return adresse, nur, None
 
 
 def _neues_passwort_pruefen(pw: str, pw2: str) -> str | None:
@@ -278,11 +609,12 @@ def _neues_passwort_pruefen(pw: str, pw2: str) -> str | None:
 @nur_unternehmer
 def benutzer():
     con = verbindung()
-    werte = {"benutzername": "", "name": "", "rolle": "nutzer"}
+    werte = {"benutzername": "", "name": "", "rolle": "nutzer", "ms_adresse": "", "ms_nur": 0}
     if request.method == "POST":
         f = request.form
         werte = {"benutzername": f.get("benutzername", "").strip().lower(), "name": _einzeilig(f.get("name", "")),
                  "rolle": f.get("rolle") if f.get("rolle") in ROLLEN else "nutzer"}
+        werte["ms_adresse"], werte["ms_nur"], ms_fehler = _microsoft_angaben(f, benutzername=werte["benutzername"])
         fehler = []
         if not BENUTZERNAME.match(werte["benutzername"]):
             fehler.append("Der Benutzername braucht 2 bis 32 Zeichen: Kleinbuchstaben, Ziffern, Punkt, Binde- oder "
@@ -291,18 +623,27 @@ def benutzer():
             fehler.append(f"Den Benutzernamen „{werte['benutzername']}“ gibt es schon.")
         if not werte["name"]:
             fehler.append("Bitte den Namen angeben – er steht als Reisende/r auf der Abrechnung.")
-        pw_fehler = _neues_passwort_pruefen(f.get("passwort", ""), f.get("passwort2", ""))
+        if ms_fehler:
+            fehler.append(ms_fehler)
+        pw_fehler = None if werte["ms_nur"] else _neues_passwort_pruefen(f.get("passwort", ""), f.get("passwort2", ""))
         if pw_fehler:
             fehler.append(pw_fehler)
         if not fehler:
-            con.execute("INSERT INTO nutzer (benutzername, name, rolle, passwort_hash, muss_aendern, erstellt) "
-                        "VALUES (?, ?, ?, ?, 1, ?)",
-                        (werte["benutzername"], werte["name"], werte["rolle"],
-                         generate_password_hash(f.get("passwort", "")), jetzt()))
-            protokolliere("Benutzer angelegt", werte["benutzername"], {"name": werte["name"], "rolle": werte["rolle"]})
+            hash_ = None if werte["ms_nur"] else generate_password_hash(f.get("passwort", ""))
+            con.execute("INSERT INTO nutzer (benutzername, name, rolle, passwort_hash, muss_aendern, erstellt, "
+                        "ms_adresse, ms_nur) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (werte["benutzername"], werte["name"], werte["rolle"], hash_, 0 if werte["ms_nur"] else 1,
+                         jetzt(), werte["ms_adresse"], werte["ms_nur"]))
+            protokolliere("Benutzer angelegt", werte["benutzername"],
+                          {"name": werte["name"], "rolle": werte["rolle"], "microsoft": werte["ms_adresse"] or None,
+                           "nur_microsoft": bool(werte["ms_nur"])})
             con.commit()
-            flash(f"Benutzer „{werte['benutzername']}“ angelegt. Gib das Startpasswort persönlich weiter – "
-                  "bei der ersten Anmeldung muss es geändert werden.", "ok")
+            if werte["ms_nur"]:
+                flash(f"Benutzer „{werte['benutzername']}“ angelegt. Die Person meldet sich mit ihrem Microsoft-Konto "
+                      f"{werte['ms_adresse']} an.", "ok")
+            else:
+                flash(f"Benutzer „{werte['benutzername']}“ angelegt. Gib das Startpasswort persönlich weiter – "
+                      "bei der ersten Anmeldung muss es geändert werden.", "ok")
             return redirect(url_for("rk.benutzer"))
         for text in fehler:
             flash(text, "fehler")
@@ -311,7 +652,8 @@ def benutzer():
         "(SELECT COUNT(*) FROM abrechnungen a WHERE a.nutzer_id = n.id) AS abrechnungen "
         "FROM nutzer n ORDER BY n.aktiv DESC, CASE n.rolle WHEN 'unternehmer' THEN 0 WHEN 'assistenz' THEN 1 ELSE 2 END, "
         "n.name, n.benutzername")]
-    return render_template("benutzer.html", liste=liste, werte=werte, rollen=ROLLEN)
+    return render_template("benutzer.html", liste=liste, werte=werte, rollen=ROLLEN,
+                           ms_ruecksprung=entra.ruecksprung() if entra.aktiv() else "")
 
 
 @bp.route("/benutzer/<int:uid>", methods=["GET", "POST"])
@@ -344,6 +686,18 @@ def benutzer_bearbeiten(uid):
         if pw_fehler:
             flash(pw_fehler + " Es wurde nichts geändert.", "fehler")
             return redirect(url_for("rk.benutzer_bearbeiten", uid=uid))
+        ms_adresse, ms_nur, ms_fehler = n["ms_adresse"] or "", n["ms_nur"], None
+        if f.get("ms_feld"):  # nur wenn das Formular den Abschnitt „Anmeldung mit Microsoft“ enthält
+            ms_adresse, ms_nur, ms_fehler = _microsoft_angaben(f, uid, n["benutzername"])
+        if not ms_fehler and n["ms_nur"] and not ms_nur and not n["passwort_hash"] and not pw:
+            ms_fehler = ("Für die Anmeldung mit Passwort braucht die Person ein Startpasswort. "
+                         + ("Bitte trag unten eins ein." if not selbst else "Das vergibt ein anderer Unternehmer."))
+        if ms_fehler:
+            flash(ms_fehler + " Es wurde nichts geändert.", "fehler")
+            return redirect(url_for("rk.benutzer_bearbeiten", uid=uid))
+        if ms_nur:
+            pw = ""  # bei „nur Microsoft“ gibt es kein Passwort
+        ms_geaendert = ms_adresse != (n["ms_adresse"] or "") or ms_nur != n["ms_nur"]
         aenderung = {"name": name, "rolle": rolle, "aktiv": aktiv}
         con.execute("UPDATE nutzer SET name = ?, rolle = ?, aktiv = ?, "
                     "passwort_version = passwort_version + ? WHERE id = ?",
@@ -352,16 +706,34 @@ def benutzer_bearbeiten(uid):
             con.execute("UPDATE nutzer SET passwort_hash = ?, passwort_version = passwort_version + 1, "
                         "muss_aendern = 1 WHERE id = ?", (generate_password_hash(pw), uid))
             aenderung["passwort"] = "neu gesetzt"
+        otp_weg = bool(f.get("otp_zuruecksetzen")) and not selbst and otp_aktiv(n)
+        if otp_weg:  # z. B. Handy verloren und keine Wiederherstellungscodes mehr
+            con.execute(f"UPDATE nutzer SET {OTP_AUS}, passwort_version = passwort_version + 1 WHERE id = ?", (uid,))
+            aenderung["zwei_faktor"] = "zurückgesetzt"
+        if ms_geaendert:
+            # Neue Adresse: Verknüpfung lösen, beim nächsten Anmelden wird neu verknüpft
+            con.execute("UPDATE nutzer SET ms_adresse = ?, ms_nur = ?, ms_oid = CASE WHEN ? THEN NULL ELSE ms_oid END "
+                        "WHERE id = ?", (ms_adresse, ms_nur, ms_adresse != (n["ms_adresse"] or ""), uid))
+            if ms_nur and not n["ms_nur"]:
+                # Nur noch Microsoft: Passwort und PauschPilot-Zwei-Faktor entfallen
+                con.execute(f"UPDATE nutzer SET passwort_hash = NULL, muss_aendern = 0, {OTP_AUS}, "
+                            "passwort_version = passwort_version + ? WHERE id = ?", (0 if selbst else 1, uid))
+            aenderung["microsoft"] = {"adresse": ms_adresse or None, "nur_microsoft": bool(ms_nur)}
+        if pw or otp_weg or (not aktiv and n["aktiv"]) or ms_geaendert:
+            sitzung.alle_beenden(uid, ausser_eigener=selbst)  # die Person muss sich neu anmelden
         protokolliere("Benutzer geändert", n["benutzername"],
                       {"vorher": {k: n[k] for k in ("name", "rolle", "aktiv")}, "nachher": aenderung})
         con.commit()
         flash(f"Benutzer „{n['benutzername']}“ gespeichert."
-              + (" Das neue Passwort muss bei der nächsten Anmeldung geändert werden." if pw else ""), "ok")
+              + (" Das neue Passwort muss bei der nächsten Anmeldung geändert werden." if pw else "")
+              + (" Die Zwei-Faktor-Anmeldung ist ausgeschaltet; die Person kann sie im Profil neu einrichten."
+                 if otp_weg else ""), "ok")
         return redirect(url_for("rk.benutzer"))
     anzahl = con.execute("SELECT (SELECT COUNT(*) FROM reisen WHERE nutzer_id = ?) + "
                          "(SELECT COUNT(*) FROM abrechnungen WHERE nutzer_id = ?)", (uid, uid)).fetchone()[0]
-    return render_template("benutzer_bearbeiten.html", n=n, selbst=selbst, rollen=ROLLEN,
-                           loeschbar=not selbst and anzahl == 0, anzahl=anzahl)
+    return render_template("benutzer_bearbeiten.html", n=n, selbst=selbst, rollen=ROLLEN, admin=ADMIN,
+                           loeschbar=not selbst and anzahl == 0, anzahl=anzahl, otp=otp_aktiv(n),
+                           hat_unterschrift=unterschrift.hochgeladen_am(uid) is not None)
 
 
 @bp.route("/benutzer/<int:uid>/loeschen", methods=["POST"])
@@ -381,6 +753,7 @@ def benutzer_loeschen(uid):
         flash("Es muss mindestens ein aktiver Unternehmer bleiben.", "fehler")
         return redirect(url_for("rk.benutzer_bearbeiten", uid=uid))
     con.execute("DELETE FROM nutzer WHERE id = ?", (uid,))
+    unterschrift.loeschen(uid)
     protokolliere("Benutzer gelöscht", n["benutzername"], {"name": n["name"], "rolle": n["rolle"]})
     con.commit()
     flash(f"Benutzer „{n['benutzername']}“ gelöscht.", "ok")
@@ -935,7 +1308,16 @@ def api_berechnen():
         "anzahl_tage": erg["anzahl_tage"],
         "warnungen": erg["warnungen"],
         "verrechnet": _verrechnet_liste(erg),
+        "grenzfaelle": [x["text"] for x in erg.get("grenzfaelle", [])],
+        "rueckfrage": _grenzfall_rueckfrage(),
     })
+
+
+def _grenzfall_rueckfrage() -> str:
+    """Wen soll man bei einem Grenzfall fragen? Mitarbeiter ihren Vorgesetzten, Unternehmer den Steuerberater."""
+    if ist_unternehmer():
+        return "Bitte stimm die Abrechnung dieser Reise mit deinem Steuerberater ab."
+    return "Bitte sprich die Abrechnung dieser Reise mit deinem Vorgesetzten ab, bevor du sie festschreibst."
 
 
 # ---------------------------------------------------------------- Abrechnung
@@ -1047,7 +1429,11 @@ def abrechnung():
                            erstattung=erstattung, noch_offen=noch_offen, hier=request.full_path,
                            ohne_name=not (reisender.get("name") or "").strip(), im_zeitraum=im_zeitraum,
                            zur_freigabe=zur_freigabe, entwuerfe=entwuerfe, nicht_freigegeben=nicht_freigegeben,
-                           aktionen=aktionen, mitarbeiter_person=ist_mitarbeiter(reisender))
+                           aktionen=aktionen, mitarbeiter_person=ist_mitarbeiter(reisender),
+                           ort_vorschlag=_ort_vorschlag(reisender["id"], e) if ist_unternehmer() else "",
+                           heute=date.today().isoformat(),
+                           hat_unterschrift=unterschrift.hochgeladen_am(reisender["id"]) is not None,
+                           hat_unterschrift_ich=unterschrift.hochgeladen_am(ich()["id"]) is not None)
 
 
 @bp.route("/abrechnung/festschreiben", methods=["POST"])
@@ -1130,6 +1516,41 @@ def freigabe():
                            anzahl=len(offen), eigene_wartend=eigene_wartend, hier=request.full_path)
 
 
+ORT_MAX = 60
+
+
+def _ort_vorschlag(reisender_id: int, e: dict) -> str:
+    """Vorschlag für „Ort“: zuletzt benutzter Ort bei dieser Person, sonst der Ort der Firma."""
+    zeile = verbindung().execute("SELECT ort FROM abrechnungen WHERE nutzer_id = ? AND COALESCE(ort, '') != '' "
+                                 "ORDER BY erstellt DESC, id DESC LIMIT 1", (reisender_id,)).fetchone()
+    return zeile[0] if zeile else (e.get("firma_ort") or "").strip()
+
+
+def _ort_datum_aus_anfrage(quelle, reisen: list[dict], reisender: dict, art: str) -> dict:
+    """Ort, Datum und Unterschriften für das PDF aus dem Formular „Abrechnung erstellen“.
+
+    Alles ist freiwillig; leere Felder bleiben auf dem PDF zum Ausfüllen von Hand frei.
+    Wirft ValueError mit einem verständlichen Text."""
+    ort = _einzeilig(quelle.get("ort", ""))[:ORT_MAX]
+    text = (quelle.get("datum") or "").strip()
+    tag = None
+    if text:
+        try:
+            tag = date.fromisoformat(text)
+        except ValueError:
+            raise ValueError("Das Datum für die Unterschrift ist ungültig.") from None
+        letzte = max((datetime.fromisoformat(x["daten"]["ende"]).date() for x in reisen), default=None)
+        if letzte and tag < letzte:
+            raise ValueError(f"Das Datum für die Unterschrift liegt vor dem Ende der letzten Reise ({letzte:%d.%m.%Y}).")
+        if tag > date.today() + timedelta(days=1):
+            raise ValueError("Das Datum für die Unterschrift liegt in der Zukunft.")
+    bild = unterschrift.laden(reisender["id"]) if quelle.get("unterschrift") else None
+    bild_ag = unterschrift.laden(ich()["id"]) if art == "mitarbeiter" and quelle.get("unterschrift_ag") else None
+    return {"ort": ort, "datum": tag, "bild": bild, "bild_ag": bild_ag,
+            "ort_datum": ", ".join(x for x in (ort, f"{tag:%d.%m.%Y}" if tag else "") if x),
+            "vermerk": {"reisende": bild is not None, "arbeitgeber": ich()["benutzername"] if bild_ag else None}}
+
+
 @bp.route("/abrechnung/vorschau.pdf")
 def abrechnung_vorschau():
     e = einstellungen()
@@ -1140,10 +1561,20 @@ def abrechnung_vorschau():
     if not reisen:
         flash("Im gewählten Zeitraum gibt es keine Reisen für eine Abrechnung.", "fehler")
         return redirect(url_for("rk.abrechnung", monat=f"{von:%Y-%m}"))
+    art = abrechnungsart(reisender, e)
+    zusatz = {}
+    if ist_unternehmer():  # Ort, Datum und Unterschriften setzt nur, wer die Abrechnung erstellt
+        try:
+            zusatz = _ort_datum_aus_anfrage(request.args, reisen, reisender, art)
+        except ValueError as err:
+            flash(str(err), "fehler")
+            return redirect(url_for("rk.abrechnung", von=von.isoformat(), bis=bis.isoformat(), fuer=reisender["id"]))
     nr = "Vorschau"
     daten = pdf.erzeuge(reisen=reisen, posten=buchungen(reisen, e, nr, bis, reisender), e=e, nr=nr,
                         zeitraum_text=zeitraum_text(von, bis), vorschau=True, logo=marke.logo_pfad("pdf", e),
-                        reisender=(reisender.get("name") or "").strip(), art=abrechnungsart(reisender, e))
+                        reisender=(reisender.get("name") or "").strip(), art=art,
+                        ort_datum=zusatz.get("ort_datum", ""), unterschrift=zusatz.get("bild"),
+                        unterschrift_ag=zusatz.get("bild_ag"))
     return Response(daten, mimetype="application/pdf",
                     headers={"Content-Disposition": "inline; filename=Vorschau_Reisekosten.pdf"})
 
@@ -1176,13 +1607,20 @@ def abrechnung_erstellen():
               + (" – Reisen von Mitarbeitern müssen zuerst freigegeben werden." if ist_mitarbeiter(reisender) else "."),
               "fehler")
         return redirect(zurueck)
+    art = abrechnungsart(reisender, e)
+    try:
+        zusatz = _ort_datum_aus_anfrage(request.form, reisen, reisender, art)
+    except ValueError as err:
+        flash(f"{err} Die Abrechnung wurde nicht erstellt.", "fehler")
+        return redirect(zurueck)
     con = verbindung()
     nr = naechste_abrechnungsnr(bis.year)
     posten = buchungen(reisen, e, nr, bis, reisender)
     text = zeitraum_text(von, bis)
-    art = abrechnungsart(reisender, e)
     pdf_daten = pdf.erzeuge(reisen=reisen, posten=posten, e=e, nr=nr, zeitraum_text=text,
-                            logo=marke.logo_pfad("pdf", e), reisender=name, art=art)
+                            logo=marke.logo_pfad("pdf", e), reisender=name, art=art,
+                            ort_datum=zusatz["ort_datum"], unterschrift=zusatz["bild"],
+                            unterschrift_ag=zusatz["bild_ag"])
     csv_daten = datev.erzeuge(posten, e, von, bis, f"Reisekosten {nr}")
     ordner = datenordner() / "abrechnungen"
     pdf_name = f"{nr}_Reisekostenabrechnung.pdf"
@@ -1191,10 +1629,11 @@ def abrechnung_erstellen():
     (ordner / csv_name).write_bytes(csv_daten)
     summe = sum(x["ergebnis"]["summen"]["gesamt"] for x in reisen)
     cur = con.execute(
-        "INSERT INTO abrechnungen (nr, von, bis, erstellt, summe, anzahl, pdf, csv, nutzer_id, posten_json, art)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO abrechnungen (nr, von, bis, erstellt, summe, anzahl, pdf, csv, nutzer_id, posten_json, art,"
+        " ort, unterschrieben_am, unterschrift_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (nr, von.isoformat(), bis.isoformat(), jetzt(), summe, len(reisen), pdf_name, csv_name, reisender["id"],
-         _posten_json(posten), art),
+         _posten_json(posten), art, zusatz["ort"] or None, zusatz["datum"].isoformat() if zusatz["datum"] else None,
+         json.dumps(zusatz["vermerk"], ensure_ascii=False)),
     )
     abr_id = cur.lastrowid
     for x in reisen:
@@ -1206,7 +1645,8 @@ def abrechnung_erstellen():
                      x["id"]))
         con.execute("INSERT OR IGNORE INTO reise_abrechnung (reise_id, abrechnung_id) VALUES (?, ?)", (x["id"], abr_id))
     protokolliere("Abrechnung erstellt", nr, {"zeitraum": text, "reisende": reisender["benutzername"],
-                                              "reisen": [x["nr"] for x in reisen], "summe": summe})
+                                              "reisen": [x["nr"] for x in reisen], "summe": summe,
+                                              "ort_datum": zusatz["ort_datum"], "unterschriften": zusatz["vermerk"]})
     con.commit()
     flash(f"Abrechnung {nr} erstellt: {len(reisen)} {'Reise' if len(reisen) == 1 else 'Reisen'}, {euro(summe)}. "
           "PDF und DATEV-Datei stehen unter „Bisherige Abrechnungen“.", "ok")
@@ -1236,18 +1676,27 @@ def abrechnung_erstattet(abr_id):
 
 def _zurueck(ziel: str | None, standard: str) -> str:
     """Nur Rücksprünge innerhalb von PauschPilot zulassen."""
-    ziel = (ziel or "").split("#")[0]
-    return ziel if ziel.startswith("/") and not ziel.startswith("//") else standard
+    return sicheres_ziel((ziel or "").split("#")[0], standard)
+
+
+def _abr_datei(name) -> Path:
+    """Vorhandene Datei einer Abrechnung – sonst 404 (auch bei Namen mit Ordnerangaben)."""
+    pfad = abrechnungsdatei(name)
+    if pfad is None or not pfad.is_file():
+        abort(404)
+    return pfad
 
 
 def _storno_pdf(a) -> str | None:
     """Liefert den Dateinamen des PDFs mit STORNIERT-Wasserzeichen (legt es bei Bedarf an)."""
     if a["status"] != "storniert":
         return None
-    ordner = datenordner() / "abrechnungen"
     name = a["pdf_storno"] or f"{a['nr']}_Reisekostenabrechnung_STORNIERT.pdf"
-    if not (ordner / name).exists():
-        pdf.stempel_storniert(ordner / a["pdf"], ordner / name, datum(a["storniert"] or jetzt()))
+    ziel = abrechnungsdatei(name)
+    if ziel is None:
+        abort(404)
+    if not ziel.exists():
+        pdf.stempel_storniert(_abr_datei(a["pdf"]), ziel, datum(a["storniert"] or jetzt()))
         con = verbindung()
         con.execute("UPDATE abrechnungen SET pdf_storno = ? WHERE id = ?", (name, a["id"]))
         con.commit()
@@ -1262,27 +1711,27 @@ def abrechnung_datei(abr_id, art):
         abort(404)
     if art not in ("pdf", "original") and not ist_unternehmer():
         abort(403)  # DATEV-Dateien gehen nur an Unternehmer
-    ordner = datenordner() / "abrechnungen"
     storno_pdf = _storno_pdf(a)
     if art == "pdf":
         name = storno_pdf or a["pdf"]
-        return send_file(ordner / name, mimetype="application/pdf", download_name=name)
+        return send_file(_abr_datei(name), mimetype="application/pdf", download_name=name)
     if art == "original":
-        return send_file(ordner / a["pdf"], mimetype="application/pdf", download_name=a["pdf"])
+        return send_file(_abr_datei(a["pdf"]), mimetype="application/pdf", download_name=a["pdf"])
     if art == "csv":
-        return send_file(ordner / a["csv"], mimetype="text/csv", as_attachment=True, download_name=a["csv"])
+        return send_file(_abr_datei(a["csv"]), mimetype="text/csv", as_attachment=True, download_name=a["csv"])
     if art == "storno" and a["csv_storno"]:
-        return send_file(ordner / a["csv_storno"], mimetype="text/csv", as_attachment=True, download_name=a["csv_storno"])
+        return send_file(_abr_datei(a["csv_storno"]), mimetype="text/csv", as_attachment=True,
+                         download_name=a["csv_storno"])
     if art == "zip":
         puffer = io.BytesIO()
         with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
             if storno_pdf:
-                z.write(ordner / storno_pdf, storno_pdf)
+                z.write(_abr_datei(storno_pdf), storno_pdf)
                 if a["csv_storno"]:
-                    z.write(ordner / a["csv_storno"], a["csv_storno"])
+                    z.write(_abr_datei(a["csv_storno"]), a["csv_storno"])
             else:
-                z.write(ordner / a["pdf"], a["pdf"])
-                z.write(ordner / a["csv"], a["csv"])
+                z.write(_abr_datei(a["pdf"]), a["pdf"])
+                z.write(_abr_datei(a["csv"]), a["csv"])
         puffer.seek(0)
         zusatz = "_STORNO" if storno_pdf else ""
         return send_file(puffer, mimetype="application/zip", as_attachment=True,
@@ -1309,8 +1758,10 @@ def abrechnung_stornieren(abr_id):
         posten = buchungen(eintraege, e, a["nr"], bis, alle_nutzer().get(a["nutzer_id"])) if eintraege else []
     if posten:
         csv_storno = f"EXTF_Buchungsstapel_{a['nr']}_STORNO.csv"
-        (datenordner() / "abrechnungen" / csv_storno).write_bytes(
-            datev.erzeuge(posten, e, von, bis, f"Storno {a['nr']}", storno=True))
+        ziel = abrechnungsdatei(csv_storno)
+        if ziel is None:
+            abort(404)
+        ziel.write_bytes(datev.erzeuge(posten, e, von, bis, f"Storno {a['nr']}", storno=True))
     jetzt_text = jetzt()
     con.execute("UPDATE abrechnungen SET status = 'storniert', storniert = ?, csv_storno = ? WHERE id = ?",
                 (jetzt_text, csv_storno, abr_id))
@@ -1439,6 +1890,8 @@ def profil():
     if request.method == "POST":
         name = _einzeilig(request.form.get("name", ""))
         werte = {"name": name}
+        if request.form.get("tipps_feld"):  # nur wenn das Formular den Schalter enthält
+            werte["tipps"] = 1 if request.form.get("tipps") else 0
         if ist_unternehmer():
             satz = _steuersatz_pruefen(request.form.get("steuersatz", ""))
             if satz is None:
@@ -1453,7 +1906,159 @@ def profil():
         flash("Profil gespeichert.", "ok")
         return redirect(url_for("rk.profil"))
     return render_template("profil.html", n=me, rolle=ROLLEN.get(me["rolle"], ""),
-                           ist_admin=me["benutzername"] == ADMIN)
+                           ist_admin=me["benutzername"] == ADMIN, otp=otp_aktiv(me),
+                           codes_uebrig=len(_otp_codes(me)), unterschrift_seit=unterschrift.hochgeladen_am(me["id"]),
+                           mitarbeiter=ist_mitarbeiter(me), andere_anmeldungen=sitzung.andere(me["id"]))
+
+
+EINRICHTEN_SEKUNDEN = 15 * 60
+
+
+def _otp_aussteller() -> str:
+    """Name in der Authenticator-App; ein Testsystem bekommt einen eigenen Eintrag."""
+    instanz = current_app.config.get("INSTANZ")
+    return f"PauschPilot {instanz}" if instanz else "PauschPilot"
+
+
+def _codes_anzeigen(codes: list[str], neu_eingerichtet: bool):
+    return render_template("zwei_faktor_codes.html", codes=codes, neu=neu_eingerichtet,
+                           datei="\r\n".join(["PauschPilot – Wiederherstellungscodes für " + ich()["benutzername"],
+                                               f"erstellt am {datetime.now():%d.%m.%Y %H:%M}",
+                                               "Jeder Code gilt einmal.", ""] + codes) + "\r\n")
+
+
+@bp.route("/profil/zwei-faktor", methods=["GET", "POST"])
+def zwei_faktor_einrichten():
+    """Zwei-Faktor-Anmeldung einschalten: QR-Code scannen, Code und Passwort bestätigen."""
+    me = ich()
+    if otp_aktiv(me):
+        return redirect(url_for("rk.profil") + "#zwei-faktor")
+    if me["ms_nur"]:
+        flash("Du meldest dich mit Microsoft an – weitere Sicherheitsschritte regelt deine Firma bei Microsoft.", "fehler")
+        return redirect(url_for("rk.profil"))
+    neu = session.get("zf_neu")
+    if not neu or time.time() - neu.get("zeit", 0) > EINRICHTEN_SEKUNDEN or neu.get("uid") != me["id"]:
+        neu = {"geheimnis": zweifaktor.neues_geheimnis(), "zeit": int(time.time()), "uid": me["id"]}
+        session["zf_neu"] = neu
+    if request.method == "POST":
+        if not passwort_stimmt(me, request.form.get("passwort", "")):
+            time.sleep(1)
+            flash("Das Passwort stimmt nicht. Die Zwei-Faktor-Anmeldung ist noch nicht eingeschaltet.", "fehler")
+        else:
+            schritt = zweifaktor.pruefe_code(neu["geheimnis"], request.form.get("code", ""))
+            if schritt is None:
+                time.sleep(1)
+                flash("Der Code stimmt nicht. Prüf, ob die Uhrzeit am Handy stimmt, und nimm den aktuellen Code.",
+                      "fehler")
+            else:
+                codes = zweifaktor.neue_wiederherstellungscodes()
+                version = me["passwort_version"] + 1
+                con = verbindung()
+                con.execute("UPDATE nutzer SET otp_geheimnis = ?, otp_seit = ?, otp_schritt = ?, otp_codes = ?, "
+                            "otp_fehler = 0, otp_sperre = NULL, passwort_version = ? WHERE id = ?",
+                            (neu["geheimnis"], jetzt(), schritt, json.dumps([zweifaktor.code_hash(c) for c in codes]),
+                             version, me["id"]))
+                sitzung.alle_beenden(me["id"], ausser_eigener=True)
+                protokolliere("Zwei-Faktor-Anmeldung eingeschaltet", me["benutzername"])
+                con.commit()
+                session.pop("zf_neu", None)
+                session["pw_v"] = version
+                return _codes_anzeigen(codes, True)
+    adresse = zweifaktor.otpauth_adresse(neu["geheimnis"], me["benutzername"], _otp_aussteller())
+    return render_template("zwei_faktor.html", qr=zweifaktor.qr_svg(adresse),
+                           geheimnis=zweifaktor.geheimnis_lesbar(neu["geheimnis"]), aussteller=_otp_aussteller())
+
+
+@bp.route("/profil/zwei-faktor/aendern", methods=["POST"])
+def zwei_faktor_aendern():
+    """Ausschalten oder neue Wiederherstellungscodes – beides nur mit Passwort und gültigem Code."""
+    me = ich()
+    ziel = url_for("rk.profil") + "#zwei-faktor"
+    if not otp_aktiv(me):
+        return redirect(ziel)
+    aktion = request.form.get("aktion")
+    con = verbindung()
+    gesperrt = _otp_gesperrt_bis(me)
+    if gesperrt:
+        flash(_sperr_text(gesperrt), "fehler")
+        return redirect(ziel)
+    if not passwort_stimmt(me, request.form.get("passwort", "")):
+        time.sleep(1)
+        flash("Das Passwort stimmt nicht. Es wurde nichts geändert.", "fehler")
+        return redirect(ziel)
+    art = _otp_pruefen(me, request.form.get("code", ""))
+    con.commit()
+    if not art:
+        time.sleep(1)
+        flash("Der Code stimmt nicht. Es wurde nichts geändert.", "fehler")
+        return redirect(ziel)
+    if aktion == "aus":
+        con.execute(f"UPDATE nutzer SET {OTP_AUS} WHERE id = ?", (me["id"],))
+        protokolliere("Zwei-Faktor-Anmeldung ausgeschaltet", me["benutzername"])
+        con.commit()
+        flash("Zwei-Faktor-Anmeldung ausgeschaltet. Du meldest dich jetzt wieder nur mit dem Passwort an. "
+              "Den Eintrag in der Authenticator-App kannst du löschen.", "ok")
+        return redirect(ziel)
+    codes = zweifaktor.neue_wiederherstellungscodes()
+    con.execute("UPDATE nutzer SET otp_codes = ? WHERE id = ?",
+                (json.dumps([zweifaktor.code_hash(c) for c in codes]), me["id"]))
+    protokolliere("Neue Wiederherstellungscodes erzeugt", me["benutzername"])
+    con.commit()
+    return _codes_anzeigen(codes, False)
+
+
+@bp.route("/profil/unterschrift", methods=["POST"])
+def unterschrift_hochladen():
+    me = ich()
+    ziel = url_for("rk.profil") + "#unterschrift"
+    datei = request.files.get("datei")
+    if not datei or not datei.filename:
+        flash("Bitte ein Bild deiner Unterschrift auswählen.", "fehler")
+        return redirect(ziel)
+    if unterschrift.hochgeladen_am(me["id"]):
+        flash("Du hast schon eine Unterschrift hinterlegt. Für eine neue zuerst die Zustimmung zurückziehen "
+              "und die bisherige löschen.", "fehler")
+        return redirect(ziel)
+    if not request.form.get("einverstanden"):
+        flash("Bitte bestätige, dass PauschPilot deine Unterschrift auf deine Abrechnungen drucken darf.", "fehler")
+        return redirect(ziel)
+    if Path(datei.filename).suffix.lower() not in unterschrift.ERLAUBT:
+        flash("Dieses Dateiformat geht hier nicht. Erlaubt: PNG oder JPG.", "fehler")
+        return redirect(ziel)
+    try:
+        png = unterschrift.aufbereiten(datei.read())
+    except ValueError as err:
+        flash(f"Die Unterschrift wurde nicht gespeichert: {err}", "fehler")
+        return redirect(ziel)
+    unterschrift.speichern(me["id"], png)
+    protokolliere("Unterschrift hochgeladen", me["benutzername"], {"einverstanden": True})
+    verbindung().commit()
+    flash("Unterschrift gespeichert. Prüf in der Vorschau unten, ob sie gut aussieht.", "ok")
+    return redirect(ziel)
+
+
+@bp.route("/profil/unterschrift/loeschen", methods=["POST"])
+def unterschrift_loeschen():
+    me = ich()
+    if unterschrift.hochgeladen_am(me["id"]):
+        unterschrift.loeschen(me["id"])
+        protokolliere("Unterschrift gelöscht", me["benutzername"], {"zustimmung": "zurückgezogen"})
+        verbindung().commit()
+        flash("Zustimmung zurückgezogen und Unterschrift gelöscht. Bereits erstellte Abrechnungen behalten sie.", "ok")
+    return redirect(url_for("rk.profil") + "#unterschrift")
+
+
+@bp.route("/profil/unterschrift.png")
+def unterschrift_bild():
+    """Nur die eigene Unterschrift – andere sieht niemand, sie steht nur auf den Abrechnungen."""
+    daten = unterschrift.laden(ich()["id"])
+    if daten is None:
+        abort(404)
+    antwort = Response(daten, mimetype="image/png")
+    antwort.headers["Cache-Control"] = "no-store"
+    antwort.headers["Content-Security-Policy"] = "default-src 'none'"
+    antwort.headers["X-Content-Type-Options"] = "nosniff"
+    return antwort
 
 
 @bp.route("/ueber")
@@ -1581,36 +2186,26 @@ def pauschalen_export():
 
 
 # ---------------------------------------------------------------- Sicherung
-@bp.route("/sicherung")
+@bp.route("/sicherung", endpoint="sicherung")
 @nur_unternehmer
-def sicherung():
+def sicherung_seite():
     con = verbindung()
     protokoll = [dict(z) for z in con.execute("SELECT * FROM protokoll ORDER BY id DESC LIMIT 200")]
     anzahl = con.execute("SELECT COUNT(*) FROM reisen").fetchone()[0]
-    return render_template("sicherung.html", protokoll=protokoll, anzahl=anzahl, ordner=str(datenordner()))
-
-
-def _sicherungs_zip() -> io.BytesIO:
-    puffer = io.BytesIO()
-    with tempfile.TemporaryDirectory() as tmp:
-        kopie = Path(tmp) / "reisekosten.sqlite"
-        ziel = sqlite3.connect(kopie)
-        verbindung().backup(ziel)
-        ziel.close()
-        with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
-            z.write(kopie, "reisekosten.sqlite")
-            for unterordner in ("abrechnungen", "logo"):
-                for datei in sorted((datenordner() / unterordner).glob("*")):
-                    if datei.is_file():
-                        z.write(datei, f"{unterordner}/{datei.name}")
-    puffer.seek(0)
-    return puffer
+    groesse = sicherung.groesse()
+    return render_template("sicherung.html", protokoll=protokoll, anzahl=anzahl, ordner=str(datenordner()),
+                           groesse=("etwa " if groesse >= sicherung.MB else "") + sicherung.groesse_text(groesse),
+                           grenze=sicherung.groesse_text(sicherung.MAX_UPLOAD),
+                           knapp=groesse > sicherung.MAX_UPLOAD * 0.8)
 
 
 @bp.route("/sicherung/herunterladen")
 @nur_unternehmer
 def sicherung_herunterladen():
-    return send_file(_sicherungs_zip(), mimetype="application/zip", as_attachment=True,
+    datei = tempfile.TemporaryFile()  # nicht im Arbeitsspeicher – Sicherungen können groß werden
+    sicherung.schreiben(datei)
+    datei.seek(0)
+    return send_file(datei, mimetype="application/zip", as_attachment=True,
                      download_name=f"PauschPilot_Sicherung_{datetime.now():%Y-%m-%d_%H%M}.zip")
 
 
@@ -1622,31 +2217,22 @@ def sicherung_wiederherstellen():
         flash("Bitte eine Sicherungsdatei auswählen.", "fehler")
         return redirect(url_for("rk.sicherung"))
     try:
-        archiv = zipfile.ZipFile(io.BytesIO(datei.read()))
-        if "reisekosten.sqlite" not in archiv.namelist():
-            raise ValueError("In der Datei fehlt reisekosten.sqlite.")
-        with tempfile.TemporaryDirectory() as tmp:
-            pfad = Path(tmp) / "reisekosten.sqlite"
-            pfad.write_bytes(archiv.read("reisekosten.sqlite"))
-            pruef = sqlite3.connect(pfad)
-            pruef.execute("SELECT COUNT(*) FROM reisen").fetchone()
-            pruef.close()
-            ordner = datenordner()
-            (ordner / f"vor_wiederherstellung_{datetime.now():%Y%m%d_%H%M%S}.zip").write_bytes(
-                _sicherungs_zip().getvalue())
-            schliessen()
-            for rest in ("-wal", "-shm"):
-                Path(str(db_pfad()) + rest).unlink(missing_ok=True)
-            shutil.copy(pfad, db_pfad())
-            aktualisieren(verbindung())  # ältere Sicherungen auf den aktuellen Stand bringen
-            schliessen()
-            for name in archiv.namelist():
-                for unterordner in ("abrechnungen", "logo"):
-                    if name.startswith(f"{unterordner}/") and not name.endswith("/") and ".." not in name:
-                        (ordner / unterordner).mkdir(exist_ok=True)
-                        (ordner / unterordner / Path(name).name).write_bytes(archiv.read(name))
-    except (zipfile.BadZipFile, sqlite3.DatabaseError, ValueError) as err:
-        flash(f"Wiederherstellen nicht möglich: {err}", "fehler")
+        bericht = sicherung.wiederherstellen(datei.stream, datei.filename)
+    except sicherung.Abgelehnt as grund:
+        flash(f"Wiederherstellen nicht möglich: {grund} Am bisherigen Stand hat sich nichts geändert.", "fehler")
         return redirect(url_for("rk.sicherung"))
-    flash("Sicherung wiederhergestellt. Der vorherige Stand liegt zusätzlich im Datenordner.", "ok")
-    return redirect(url_for("rk.uebersicht"))
+    except sicherung.Fehlgeschlagen:
+        flash("Beim Einspielen ist ein Fehler aufgetreten, und der bisherige Stand ließ sich nicht vollständig "
+              "zurückholen. Im Datenordner liegt die Kopie vor_wiederherstellung_… mit dem Stand davor – spiel sie "
+              "hier wieder ein.", "fehler")
+        return redirect(url_for("rk.sicherung"))
+    session.clear()  # neuer Schlüssel: alle sind abgemeldet, auch du
+    zusatz = f" {bericht['uebersprungen']} unbekannte Einträge der ZIP-Datei wurden übersprungen." \
+        if bericht["uebersprungen"] else ""
+    reisen, abrechnungen = bericht["reisen"], bericht["abrechnungen"]
+    flash(f"Sicherung eingespielt: {reisen} {'Reise' if reisen == 1 else 'Reisen'}, {abrechnungen} "
+          f"{'Abrechnung' if abrechnungen == 1 else 'Abrechnungen'}. "
+          f"Aus Sicherheitsgründen sind jetzt alle abgemeldet – bitte melde dich neu an. Aktive Unternehmer-Konten: "
+          f"{', '.join(bericht['unternehmer'])} – prüfe, ob du alle kennst. Der vorherige Stand liegt als "
+          f"{bericht['kopie']} im Datenordner.{zusatz}", "ok")
+    return redirect(url_for("rk.anmelden"))

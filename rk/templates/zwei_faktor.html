@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block titel %}Zwei-Faktor-Anmeldung einrichten{% endblock %}
+{% block inhalt %}
+<div class="leiste">
+  <h1>Zwei-Faktor-Anmeldung einrichten</h1>
+  <a class="leise" href="{{ url_for('rk.profil') }}#zwei-faktor">Zurück zum Profil</a>
+</div>
+
+<section class="abschnitt karte">
+  <ol class="zf-schritte">
+    <li>
+      <h2>App bereitlegen</h2>
+      <p>Du brauchst eine Authenticator-App auf dem Handy, z. B. Google oder Microsoft Authenticator, Aegis oder 2FAS.
+        Viele Passwortmanager können das auch.</p>
+    </li>
+    <li>
+      <h2>QR-Code scannen</h2>
+      <p>In der App „Konto hinzufügen“ bzw. „+“ wählen und den QR-Code scannen.</p>
+      <div class="zf-qr">
+        <div class="zf-qr-bild">{{ qr|safe }}</div>
+        <div>
+          <p class="hilfe">Scannen geht nicht? Dann in der App „Schlüssel eingeben“ wählen und das hier abtippen:</p>
+          <dl class="steckbrief">
+            <div><dt>Konto</dt><dd>{{ aussteller }}: {{ g.nutzer.benutzername }}</dd></div>
+            <div><dt>Schlüssel</dt><dd><code class="zf-schluessel">{{ geheimnis }}</code></dd></div>
+            <div><dt>Art</dt><dd>zeitbasiert, 6 Stellen, 30 Sekunden</dd></div>
+          </dl>
+        </div>
+      </div>
+    </li>
+    <li>
+      <h2>Bestätigen</h2>
+      <p>Gib den Code ein, den die App jetzt für PauschPilot anzeigt, und zur Sicherheit dein Passwort.</p>
+      <form method="post" autocomplete="off">{{ csrf_feld() }}
+        <input type="text" name="benutzername" value="{{ g.nutzer.benutzername }}" autocomplete="username" hidden>
+        <div class="zeile drei">
+          <label class="feld">Code aus der App {{ tipp("zf.code") }}
+            <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required autofocus
+                   spellcheck="false" class="code-feld"></label>
+          <label class="feld">Dein Passwort {{ tipp("zf.passwort") }}
+            <input type="password" name="passwort" autocomplete="current-password" required></label>
+        </div>
+        <button class="knopf knopf-haupt" type="submit">Einschalten</button>
+      </form>
+      <p class="hilfe">Danach bekommst du zehn Wiederherstellungscodes für den Notfall. Auf anderen Geräten musst du dich neu anmelden.</p>
+    </li>
+  </ol>
+</section>
+{% endblock %}

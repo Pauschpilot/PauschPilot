@@ -1,6 +1,7 @@
 import csv
 import json
 import os
+import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -82,7 +83,20 @@ CREATE TABLE IF NOT EXISTS nutzer (
     erstellt TEXT,
     letzte_anmeldung TEXT
 );
+CREATE TABLE IF NOT EXISTS unterschriften (
+    nutzer_id INTEGER PRIMARY KEY,
+    bild BLOB NOT NULL,
+    hochgeladen TEXT NOT NULL
+);
+-- Laufende Anmeldungen: nur die Prüfsumme des Kennzeichens aus dem Anmelde-Cookie, siehe sitzung.py
+CREATE TABLE IF NOT EXISTS sitzungen (
+    kennung TEXT PRIMARY KEY,
+    nutzer_id INTEGER NOT NULL,
+    erstellt TEXT NOT NULL,
+    zuletzt TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_reisen_ende ON reisen(ende);
+CREATE INDEX IF NOT EXISTS idx_sitzungen_nutzer ON sitzungen(nutzer_id);
 """
 
 # Assistenz: Mitarbeiterin, der die Unternehmer die Freigabe der Reisen anderer Mitarbeiter übertragen
@@ -140,11 +154,26 @@ def db_pfad() -> Path:
     return datenordner() / "reisekosten.sqlite"
 
 
+# Dateinamen von PDFs und DATEV-Dateien im Ordner „abrechnungen“: nur ein Name, keine Ordnerangaben
+ABRECHNUNGSDATEI = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,150}\.(pdf|csv)", re.IGNORECASE)
+
+
+def abrechnungsdatei(name) -> Path | None:
+    """Pfad einer Datei im Ordner „abrechnungen“, oder None. Die Namen stehen in der Datenbank – eine fremde
+    Sicherung darf damit weder Dateien außerhalb des Ordners lesen noch dort welche anlegen."""
+    if not isinstance(name, str) or not ABRECHNUNGSDATEI.fullmatch(name):
+        return None
+    ordner = (datenordner() / "abrechnungen").resolve()
+    pfad = (ordner / name).resolve()
+    return pfad if pfad.parent == ordner else None
+
+
 def verbindung() -> sqlite3.Connection:
     if "db" not in g:
         con = sqlite3.connect(db_pfad())
         con.row_factory = sqlite3.Row
         con.execute("PRAGMA foreign_keys = ON")
+        con.execute("PRAGMA trusted_schema = OFF")  # Funktionen im Schema nur, wenn sie harmlos sind
         con.execute("PRAGMA journal_mode = WAL")
         g.db = con
     return g.db
@@ -203,7 +232,18 @@ def _migrieren(con):
                                  ("reisen", "festgeschrieben_am", "TEXT"), ("reisen", "freigegeben_am", "TEXT"),
                                  ("reisen", "freigegeben_von", "TEXT"), ("reisen", "storniert_am", "TEXT"),
                                  ("reisen", "storniert_von", "TEXT"), ("reisen", "storno_grund", "TEXT"),
-                                 ("reisen", "kopie_von", "INTEGER")):
+                                 ("reisen", "kopie_von", "INTEGER"),
+                                 # ab 1.16: Ort, Datum und Unterschriften auf dem PDF, Zwei-Faktor-Anmeldung
+                                 ("abrechnungen", "ort", "TEXT"), ("abrechnungen", "unterschrieben_am", "TEXT"),
+                                 ("abrechnungen", "unterschrift_json", "TEXT"),
+                                 ("nutzer", "otp_geheimnis", "TEXT"), ("nutzer", "otp_seit", "TEXT"),
+                                 ("nutzer", "otp_schritt", "INTEGER NOT NULL DEFAULT 0"), ("nutzer", "otp_codes", "TEXT"),
+                                 ("nutzer", "otp_fehler", "INTEGER NOT NULL DEFAULT 0"), ("nutzer", "otp_sperre", "TEXT"),
+                                 # ab 1.17: Hinweise (i) an den Eingabefeldern, je Person abschaltbar
+                                 ("nutzer", "tipps", "INTEGER NOT NULL DEFAULT 1"),
+                                 # ab 1.17: Anmeldung mit Microsoft Entra ID (Adresse, Objekt-ID, nur Microsoft)
+                                 ("nutzer", "ms_adresse", "TEXT NOT NULL DEFAULT ''"), ("nutzer", "ms_oid", "TEXT"),
+                                 ("nutzer", "ms_nur", "INTEGER NOT NULL DEFAULT 0")):
         if _spalte_fehlt(con, tabelle, spalte):
             con.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} {typ}")
     # Status je Reise (ab 1.11): entwurf → festgeschrieben → freigegeben, oder storniert.
@@ -330,19 +370,94 @@ def protokolliere(aktion: str, objekt: str = "", details=None):
     )
 
 
+GEHEIMSCHLUESSEL = ".geheimschluessel"
+
+
 def geheimschluessel(pfad: Path) -> bytes:
+    """Schlüssel, mit dem die Anmelde-Cookies signiert sind. Fehlt die Datei oder ist sie leer bzw. zu kurz
+    (z. B. nach einem Absturz beim Schreiben), entsteht ein neuer – dann sind alle einmal abgemeldet."""
     pfad.mkdir(parents=True, exist_ok=True)
-    datei = pfad / ".geheimschluessel"
-    if datei.exists():
-        return datei.read_bytes()
-    schluessel = os.urandom(32)
-    datei.write_bytes(schluessel)
+    datei = pfad / GEHEIMSCHLUESSEL
+    try:
+        schluessel = datei.read_bytes()
+    except FileNotFoundError:
+        schluessel = b""
+    if len(schluessel) < 16:
+        return neuer_geheimschluessel(pfad)
+    try:
+        os.chmod(datei, 0o600)  # nur für den Dienst selbst lesbar
+    except OSError:
+        pass
     return schluessel
+
+
+def neuer_geheimschluessel(pfad: Path) -> bytes:
+    """Neuen Schlüssel erzeugen und sicher speichern (erst vollständig schreiben, dann austauschen).
+    Alle bisherigen Anmelde-Cookies gelten danach nicht mehr."""
+    schluessel = os.urandom(32)
+    datei = pfad / GEHEIMSCHLUESSEL
+    neu = pfad / (GEHEIMSCHLUESSEL + ".neu")
+    fd = os.open(neu, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(schluessel)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(neu, datei)
+    return schluessel
+
+
+OTP_AUS = ("otp_geheimnis = NULL, otp_seit = NULL, otp_schritt = 0, otp_codes = NULL, otp_fehler = 0, "
+           "otp_sperre = NULL")
+
+
+# Startpasswörter, die öffentlich bekannt oder zu leicht zu erraten sind. Damit meldet sich niemand an –
+# sonst könnte jemand anderes schneller sein als der Betreiber und sich die Instanz nehmen.
+STARTPASSWORT_MIN = 10
+BEKANNTE_STARTPASSWOERTER = {"admin", "bitteaendern", "bitte-aendern", "passwort", "password", "changeme",
+                             "startpasswort", "pauschpilot"}
+
+
+def startpasswort_unsicher(passwort: str) -> bool:
+    p = (passwort or "").strip()
+    return len(p) < STARTPASSWORT_MIN or p.lower() in BEKANNTE_STARTPASSWOERTER
+
+
+NOTFALL_MERKER = ".passwort_zurueckgesetzt"
+
+
+def notfall_zugang(app, gewuenscht: bool) -> None:
+    """RK_PASSWORT_ZURUECKSETZEN: setzt das Konto „admin“ genau einmal zurück, nicht bei jedem Neustart.
+
+    Ausgeführt wird der Reset nur, wenn die Variable gesetzt ist und es noch keine Merkdatei im Datenordner
+    gibt. Solange die Variable stehen bleibt, gibt es bei jedem Start nur eine Warnung im Log (und in der
+    App ein Band für Unternehmer). Wird die Variable entfernt, verschwindet die Merkdatei beim nächsten
+    Start; danach wirkt ein erneutes Setzen wieder."""
+    merker = Path(app.config["DATEN"]) / NOTFALL_MERKER
+    if not gewuenscht:
+        merker.unlink(missing_ok=True)
+        return
+    if merker.exists():
+        app.logger.warning(
+            "RK_PASSWORT_ZURUECKSETZEN ist noch gesetzt. Das Konto „admin“ wurde schon am %s zurückgesetzt und "
+            "wird nicht erneut zurückgesetzt. Bitte die Zeile in der docker-compose.yml wieder mit # "
+            "auskommentieren und das Projekt neu starten.", merker.read_text(encoding="utf-8").strip() or "?")
+        return
+    passwort_zuruecksetzen(app)
+    merker.write_text(jetzt(), encoding="utf-8")
+    with app.app_context():
+        namen = [z[0] for z in verbindung().execute(
+            "SELECT benutzername FROM nutzer WHERE rolle = 'unternehmer' AND aktiv = 1 ORDER BY benutzername")]
+        schliessen()
+    app.logger.warning(
+        "Das Konto „admin“ wurde zurückgesetzt (RK_PASSWORT_ZURUECKSETZEN). Bitte jetzt anmelden, dann die Zeile "
+        "wieder auskommentieren und neu starten. Aktive Unternehmer-Konten: %s – prüfe, ob du alle kennst.",
+        ", ".join(namen))
 
 
 def passwort_zuruecksetzen(app):
     """Notfall-Zugang: Das Konto „admin“ gilt wieder mit dem Startpasswort (RK_PASSWORT),
-    ist aktiv, hat die Rolle Unternehmer und muss das Passwort bei der Anmeldung ändern."""
+    ist aktiv, hat die Rolle Unternehmer und muss das Passwort bei der Anmeldung ändern.
+    Eine Zwei-Faktor-Anmeldung des Kontos wird dabei ausgeschaltet (z. B. Handy verloren)."""
     with app.app_context():
         con = verbindung()
         zeile = con.execute("SELECT id FROM nutzer WHERE benutzername = ?", (ADMIN,)).fetchone()
@@ -351,7 +466,7 @@ def passwort_zuruecksetzen(app):
                         "VALUES (?, 'Administrator', 'unternehmer', 1, ?)", (ADMIN, jetzt()))
         else:
             con.execute("UPDATE nutzer SET passwort_hash = NULL, passwort_version = passwort_version + 1, "
-                        "muss_aendern = 1, aktiv = 1, rolle = 'unternehmer' WHERE id = ?", (zeile[0],))
+                        f"muss_aendern = 1, aktiv = 1, rolle = 'unternehmer', {OTP_AUS} WHERE id = ?", (zeile[0],))
         protokolliere("Admin-Passwort zurückgesetzt (RK_PASSWORT_ZURUECKSETZEN)", ADMIN)
         con.commit()
         schliessen()

@@ -2,6 +2,10 @@
 {% block titel %}{{ r.nr or 'Neue Reise' }}{% endblock %}
 {% from "_ampel.html" import ampel with context %}
 {% block inhalt %}
+{# Hinweis (i) je Rolle: reise.js blendet beim Wechsel der reisenden Person die passende Fassung ein #}
+{% macro tipp_rolle(schluessel) -%}
+<span class="nur-arbeitnehmer" {% if not an %}hidden{% endif %}>{{ tipp(schluessel, "an") }}</span><span class="nur-unternehmer" {% if an %}hidden{% endif %}>{{ tipp(schluessel, "un") }}</span>
+{%- endmacro %}
 {% set fremd = reisender.id != nutzer_id_ich %}
 <div class="leiste">
   <h1>{% if r.nr %}Reise {{ r.nr }}{% else %}Neue Reise{% endif %}{% if fremd %} <span class="wer-titel">– {{ reisender.name or reisender.benutzername }}</span>{% endif %}</h1>
@@ -33,20 +37,20 @@
     {% set hier_reise = url_for('rk.reise', reise_id=r.id) %}
     {% if a.festschreiben and ist_unternehmer %}{# Mitarbeiter nutzen „Speichern und festschreiben“ im Formular #}
     <form method="post" action="{{ url_for('rk.reise_festschreiben', reise_id=r.id) }}" class="inline"
-          onsubmit="return confirm('Reise {{ r.nr }} festschreiben? Danach kann sie nicht mehr geändert, nur noch storniert werden. Nicht gespeicherte Änderungen gehen verloren.');">
+          data-frage="Reise {{ r.nr }} festschreiben? Danach kann sie nicht mehr geändert, nur noch storniert werden. Nicht gespeicherte Änderungen gehen verloren.">{{ csrf_feld() }}
       <input type="hidden" name="zurueck" value="{{ hier_reise }}">
       <button class="knopf" type="submit">Festschreiben</button>
     </form>
     {% endif %}
     {% if a.freigeben %}
     <form method="post" action="{{ url_for('rk.reise_freigeben', reise_id=r.id) }}" class="inline"
-          onsubmit="return confirm('Reise {{ r.nr }} zur Erstattung freigeben?');">
+          data-frage="Reise {{ r.nr }} zur Erstattung freigeben?">{{ csrf_feld() }}
       <input type="hidden" name="zurueck" value="{{ hier_reise }}">
       <button class="knopf knopf-haupt" type="submit">Zur Erstattung freigeben</button>
     </form>
     {% endif %}
     {% if a.erstatten %}
-    <form method="post" action="{{ url_for('rk.reise_erstattet', reise_id=r.id) }}" class="inline">
+    <form method="post" action="{{ url_for('rk.reise_erstattet', reise_id=r.id) }}" class="inline">{{ csrf_feld() }}
       <input type="hidden" name="zurueck" value="{{ hier_reise }}">
       <input type="hidden" name="erstattet" value="{{ '0' if r.erstattet_am else '1' }}">
       {% if r.erstattet_am %}<button class="knopf" type="submit">Erstattung zurücknehmen</button>
@@ -57,9 +61,9 @@
     <details class="storno-auswahl">
       <summary class="knopf knopf-gefahr-leise">Stornieren …</summary>
       <form method="post" action="{{ url_for('rk.reise_stornieren', reise_id=r.id) }}" class="storno-form"
-            onsubmit="return confirm('Reise {{ r.nr }} stornieren? Sie bleibt im Verlauf, zählt aber nicht mehr.');">
+            data-frage="Reise {{ r.nr }} stornieren? Sie bleibt im Verlauf, zählt aber nicht mehr.">{{ csrf_feld() }}
         <input type="hidden" name="zurueck" value="{{ hier_reise }}">
-        <label class="feld">Grund <span class="optional">optional, sieht {{ 'die reisende Person' if fremd else 'auch die Führungskraft' }}</span>
+        <label class="feld">Grund {{ tipp("storno.grund") }} <span class="optional">optional, sieht {{ 'die reisende Person' if fremd else 'auch die Führungskraft' }}</span>
           <input type="text" name="grund" maxlength="300" placeholder="z. B. falsches Rückreisedatum"></label>
         <button class="knopf knopf-gefahr" type="submit">Reise stornieren</button>
       </form>
@@ -74,7 +78,7 @@
 <p class="meldung meldung-info">Kopie von Reise {{ kopie.nr }}: Prüfe und korrigiere die Angaben und speichere sie als neue Reise.</p>
 {% endif %}
 
-<form method="post" id="reiseform" class="reise-raster" novalidate>
+<form method="post" id="reiseform" class="reise-raster" novalidate>{{ csrf_feld() }}
   <input type="hidden" name="id" value="{{ r.id or '' }}">
   <input type="hidden" name="tage_json" id="tage_json" value="{{ r.tage_json }}">
   {% if kopie %}<input type="hidden" name="kopie_von" value="{{ kopie.id }}">{% endif %}
@@ -87,7 +91,7 @@
       <p>{{ reisender.name or reisender.benutzername }} <span class="hilfe">– die Reise war schon festgeschrieben und bleibt deshalb dieser Person zugeordnet.</span></p>
       <input type="hidden" name="nutzer_id" value="{{ reisender.id }}">
       {% else %}
-      <label class="feld kurz">Reisende/r
+      <label class="feld kurz">Reisende/r {{ tipp("reise.reisender") }}
         <select name="nutzer_id" id="reisender">
           {% for pe in reisende %}<option value="{{ pe.id }}" data-an="{{ '1' if pe.an else '0' }}" {% if pe.id == reisender.id %}selected{% endif %}>{{ pe.anzeige }}{% if pe.id == nutzer_id_ich %} (ich){% elif pe.rolle == 'nutzer' %} – Mitarbeiter{% endif %}</option>{% endfor %}
         </select></label>
@@ -100,14 +104,14 @@
       <p class="hilfe">Gezählt wird ab dem Verlassen der Wohnung bzw. des Büros bis zur Rückkehr.</p>
       <div class="zeile zwei">
         <div class="feldgruppe">
-          <span class="feldtitel">Beginn</span>
+          <span class="feldtitel">Beginn {{ tipp("reise.beginn") }}</span>
           <div class="datumzeit">
             <input type="date" name="beginn_datum" value="{{ r.beginn[:10] }}" required aria-label="Datum Beginn">
             <input type="time" name="beginn_zeit" value="{{ r.beginn[11:16] }}" required aria-label="Uhrzeit Beginn">
           </div>
         </div>
         <div class="feldgruppe">
-          <span class="feldtitel">Ende</span>
+          <span class="feldtitel">Ende {{ tipp("reise.ende") }}</span>
           <div class="datumzeit">
             <input type="date" name="ende_datum" value="{{ r.ende[:10] }}" required aria-label="Datum Ende">
             <input type="time" name="ende_zeit" value="{{ r.ende[11:16] }}" required aria-label="Uhrzeit Ende">
@@ -116,17 +120,17 @@
       </div>
       <label class="haken" id="feld-ohne-uebernachtung">
         <input type="checkbox" name="ohne_uebernachtung" value="1" {% if r.ohne_uebernachtung %}checked{% endif %}>
-        Ohne Übernachtung <span class="optional">nur bei Reisen über zwei Kalendertage, z. B. Rückfahrt nach Mitternacht</span>
+        Ohne Übernachtung {{ tipp("reise.ohne_uebernachtung") }} <span class="optional">bei Reisen über mehrere Kalendertage ohne Übernachtung, z. B. Rückfahrt nach Mitternacht oder Nachtfahrt</span>
       </label>
     </section>
 
     <section class="abschnitt">
       <h2>Wohin und warum?</h2>
       <div class="zeile zwei">
-        <label class="feld">Reiseziel (Ort)
+        <label class="feld">Reiseziel (Ort) {{ tipp("reise.ziel") }}
           <input type="text" name="ziel" value="{{ r.ziel }}" list="liste-ziel" required placeholder="z. B. Hamburg">
         </label>
-        <label class="feld">Land
+        <label class="feld">Land {{ tipp("reise.land") }}
           <select name="land" id="land">
             {% if r.land not in laender %}<option value="{{ r.land }}" selected>{{ r.land }}</option>{% endif %}
             {% for l in laender %}<option value="{{ l }}" {% if l == r.land %}selected{% endif %}>{{ l }}{% if l == 'Deutschland' %} (Inland){% endif %}</option>{% endfor %}
@@ -134,10 +138,10 @@
         </label>
       </div>
       <div class="zeile zwei">
-        <label class="feld">Anlass
+        <label class="feld">Anlass {{ tipp("reise.anlass") }}
           <input type="text" name="anlass" value="{{ r.anlass }}" list="liste-anlass" required placeholder="z. B. Abnahme Messmaschine">
         </label>
-        <label class="feld">Kunde / Projekt <span class="optional">optional</span>
+        <label class="feld">Kunde / Projekt {{ tipp("reise.kunde") }} <span class="optional">optional</span>
           <input type="text" name="kunde" value="{{ r.kunde }}" list="liste-kunde">
         </label>
       </div>
@@ -145,22 +149,32 @@
 
     <section class="abschnitt">
       <h2>Tage und Mahlzeiten</h2>
-      <p class="hilfe">Hak an, wenn eine Mahlzeit gestellt wurde, zum Beispiel das Frühstück im Hotelpreis oder ein Essen, das die Firma oder der Kunde bezahlt hat.
-        Die Pauschale wird dann automatisch gekürzt.</p>
+      {# Welcher Text gilt, hängt von der reisenden Person ab – reise.js schaltet beim Wechsel um #}
+      <p class="hilfe nur-arbeitnehmer" {% if not an %}hidden{% endif %}>Hak eine Mahlzeit an, wenn der Arbeitgeber sie gestellt oder veranlasst hat,
+        zum Beispiel das Hotelfrühstück auf Firmenrechnung. Die Pauschale wird dann automatisch gekürzt.
+        Lädt ein Kunde ein, ohne dass der Arbeitgeber das veranlasst hat, wird nicht gekürzt – dann nicht anhaken.</p>
+      <p class="hilfe nur-unternehmer" {% if an %}hidden{% endif %}>Bei Unternehmern kürzen Mahlzeiten die Pauschale nicht, auch keine Einladung durch
+        Kunden. Hak eine Mahlzeit an, wenn sie in einer Hotelrechnung steckt: PauschPilot nennt dir den Betrag, den du dort als Verpflegung herausrechnest.</p>
       <div class="zeile">
         <label class="haken"><input type="checkbox" name="fruehstueck_inkl" id="fruehstueck_inkl" value="1" {% if r.fruehstueck_inkl %}checked{% endif %}>
-          Frühstück im Hotelpreis enthalten</label>
+          Frühstück im Hotelpreis enthalten {{ tipp_rolle("reise.fruehstueck_inkl") }}</label>
         <label class="haken"><input type="checkbox" name="laender_tageweise" id="laender_tageweise" value="1" {% if r.laender_tageweise %}checked{% endif %}>
-          Mehrere Länder: Land je Tag wählen</label>
+          Mehrere Länder: Land je Tag wählen {{ tipp("reise.laender_tageweise") }}</label>
       </div>
+      <details class="randhinweis">
+        <summary>Flug- oder Schiffsreise über mehrere Tage?</summary>
+        <p class="hilfe">Bei einem Flug gilt ein Land erst mit der Landung als erreicht. Dauert der Flug mehr als zwei Kalendertage, gilt für die Tage
+          zwischen Abflug und Landung der Satz für Österreich. Auf einer Schiffsreise gilt der Satz für Luxemburg, an den Tagen der Ein- und
+          Ausschiffung der des Hafenorts (R 9.6 Abs. 3 LStR). Wähl dafür „Mehrere Länder: Land je Tag wählen“ und stell die Länder entsprechend ein.</p>
+      </details>
       <div class="tagtabelle-rahmen">
         <table class="tagtabelle" id="tagtabelle">
           <thead><tr>
             <th scope="col" class="sp-tag">Tag</th><th scope="col" class="sp-art">Art</th><th scope="col" class="r sp-zeit">Abwesend</th>
-            <th scope="col" class="sp-land">Land</th>
-            <th scope="col" class="m sp-haken" title="Frühstück">Frühst.</th><th scope="col" class="m sp-haken" title="Mittagessen">Mittag</th><th scope="col" class="m sp-haken" title="Abendessen">Abend</th>
+            <th scope="col" class="sp-land">Land {{ tipp("reise.tag_land") }}</th>
+            <th scope="col" class="m sp-haken" title="Frühstück">Frühst. {{ tipp_rolle("reise.fruehstueck") }}</th><th scope="col" class="m sp-haken" title="Mittagessen">Mittag {{ tipp_rolle("reise.mittag") }}</th><th scope="col" class="m sp-haken" title="Abendessen">Abend {{ tipp_rolle("reise.abend") }}</th>
             <th scope="col" class="m sp-nacht spalte-nacht" {% if not mit_nacht %}hidden{% endif %}
-                title="Übernachtung ohne Hotelrechnung in der Nacht nach diesem Tag – Pauschale des Landes, in dem übernachtet wurde">Nacht</th>
+                title="Übernachtung ohne Hotelrechnung in der Nacht nach diesem Tag – Pauschale des Landes, in dem übernachtet wurde">Nacht {{ tipp("reise.nacht") }}</th>
             <th scope="col" class="r sp-betrag">Pauschale</th><th scope="col" class="r sp-betrag">Kürzung</th><th scope="col" class="r sp-betrag">Betrag</th>
           </tr></thead>
           <tbody>
@@ -183,7 +197,7 @@
     <section class="abschnitt">
       <h2>Fahrt</h2>
       <div class="zeile zwei">
-        <label class="feld">Kilometer mit eigenem Pkw <span class="optional">optional, {{ e.km_satz }} € je km</span>
+        <label class="feld">Kilometer mit eigenem Pkw {{ tipp("reise.km", satz=e.km_satz) }} <span class="optional">optional, {{ e.km_satz }} € je km</span>
           <input type="text" inputmode="decimal" name="km" value="{{ r.km|zahl if r.km else '' }}" placeholder="0">
         </label>
         <p class="hilfe randnotiz">
@@ -192,7 +206,7 @@
           {% else %}Hotel, Bahn und Flug buchst du wie gewohnt mit der Rechnung. Hier geht es nur um Pauschalen.{% endif %}
         </p>
       </div>
-      <label class="feld">Notiz <span class="optional">optional, erscheint auf der Abrechnung</span>
+      <label class="feld">Notiz {{ tipp("reise.notiz") }} <span class="optional">optional, erscheint auf der Abrechnung</span>
         <textarea name="notiz" rows="2">{{ r.notiz }}</textarea>
       </label>
     </section>
@@ -215,7 +229,7 @@
       <button class="knopf knopf-haupt" type="submit">Reise speichern</button>
       {% if not ist_unternehmer %}
       <button class="knopf" type="submit" name="festschreiben" value="1"
-              onclick="return confirm('Speichern und festschreiben? Danach kann die Reise nicht mehr geändert werden.');">Speichern und festschreiben</button>
+              data-frage="Speichern und festschreiben? Danach kann die Reise nicht mehr geändert werden.">Speichern und festschreiben</button>
       {% endif %}
       <button class="knopf" type="submit" name="weitere" value="1">Speichern und nächste erfassen</button>
     </div>
@@ -248,13 +262,27 @@
   </ul>
   {% if loeschbar %}
   <form method="post" action="{{ url_for('rk.reise_loeschen', reise_id=r.id) }}" class="loeschen"
-        onsubmit="return confirm('Reise {{ r.nr }} wirklich löschen?');">
+        data-frage="Reise {{ r.nr }} wirklich löschen?">{{ csrf_feld() }}
     <button class="knopf knopf-gefahr" type="submit">Reise löschen</button>
   </form>
   {% elif (r.status != 'entwurf' or verlauf) and aktionen.kopieren %}
   <p class="hilfe">Festgeschriebene Reisen bleiben dauerhaft erhalten. Für eine korrigierte Fassung „Kopie erstellen“ nutzen.</p>
   {% endif %}
 </section>
+{% endif %}
+
+{% if not fest %}
+{# Hinweisfenster bei Grenzfällen: reise.js füllt die Texte aus der Berechnung und zeigt es vor dem Speichern #}
+<dialog class="grenzfall-fenster" id="grenzfall-fenster" aria-labelledby="grenzfall-titel">
+  <h2 id="grenzfall-titel">Grenzfall – bitte Rücksprache halten</h2>
+  <ul id="grenzfall-liste"></ul>
+  <p id="grenzfall-rueckfrage"></p>
+  <p class="hilfe">PauschPilot rechnet nach der naheliegenden Auslegung, ohne Gewähr. Den Hinweis sehen auch alle, die die Reise später prüfen.</p>
+  <div class="knoepfe">
+    <button class="knopf" type="button" data-wahl="zurueck">Zurück zur Reise</button>
+    <button class="knopf knopf-haupt" type="button" data-wahl="weiter">Trotzdem speichern</button>
+  </div>
+</dialog>
 {% endif %}
 
 <datalist id="liste-ziel">{% for v in vorschlaege.ziel %}<option value="{{ v }}">{% endfor %}</datalist>
@@ -264,8 +292,9 @@
 
 {% block skripte %}
 {% if not fest %}
-<script>window.RK = {api: "{{ url_for('rk.api_berechnen') }}", laender: {{ laender|tojson }}, an: {{ 'true' if an else 'false' }},
-  nachtSpalte: {{ 'true' if mit_nacht else 'false' }}, ich: {{ nutzer_id_ich }}};</script>
+{# Daten für reise.js als JSON-Block (kein ausführbares Skript, daher mit der Content-Security-Policy vereinbar) #}
+<script type="application/json" id="reise-daten">{{ {"api": url_for('rk.api_berechnen'), "laender": laender, "an": true if an else false,
+  "nachtSpalte": true if mit_nacht else false, "ich": nutzer_id_ich}|tojson }}</script>
 <script src="{{ url_for('static', filename='reise.js') }}?v={{ VERSION }}"></script>
 {% endif %}
 {% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block titel %}Code eingeben{% endblock %}
+{% block inhalt %}
+<section class="start">
+  <h1 class="unsichtbar">PauschPilot – Anmeldung, zweiter Schritt</h1>
+  <form method="post" class="karte anmelde-karte" autocomplete="off">{{ csrf_feld() }}
+    <h2>Code eingeben</h2>
+    <p>Öffne deine Authenticator-App und gib den sechsstelligen Code für PauschPilot ein.</p>
+    <label class="feld">Code {{ tipp("anmelden.code") }}
+      <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus
+             spellcheck="false" autocapitalize="none" class="code-feld"></label>
+    <p class="hilfe">Handy nicht zur Hand? Dann geht auch einer deiner Wiederherstellungscodes (z. B. <code>k7pqm-x3wte</code>).
+      Jeder gilt nur einmal.</p>
+    <div class="knoepfe">
+      <button class="knopf knopf-haupt" type="submit">Anmelden</button>
+      <a class="leise" href="{{ url_for('rk.anmelden') }}">Abbrechen</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

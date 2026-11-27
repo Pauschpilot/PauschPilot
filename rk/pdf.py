@@ -12,7 +12,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.platypus import (Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table,
                                 TableStyle)
 
-from .berechnung import ART_TEXT
+from .berechnung import ART_TEXT, mahlzeiten_wert
 from . import farben
 from .formate import datum, euro, mahlzeiten, stunden, zahl_de, zeitraum
 
@@ -21,6 +21,9 @@ PETROL = colors.HexColor("#174C8C")
 LINIE = colors.HexColor("#C9D2D8")
 HELL = colors.HexColor("#EEF2F4")
 GRAU = colors.HexColor("#556274")
+ROT = colors.HexColor("#A9432B")
+ROT_HELL = colors.HexColor("#F7E4DE")
+MAHLZEIT_NAME = {"f": "Frühstück", "m": "Mittagessen", "a": "Abendessen"}
 
 S = {
     "titel": ParagraphStyle("titel", fontName="Helvetica-Bold", fontSize=18, leading=22, textColor=TINTE),
@@ -40,6 +43,50 @@ S = {
 
 def _p(text, stil="zelle"):
     return Paragraph(escape(str(text)).replace("\n", "<br/>"), S[stil])
+
+
+def hotel_verpflegung(reisen) -> list[dict]:
+    """Mahlzeiten bei Unternehmer-Reisen, die nicht von der Pauschale abgezogen wurden (BMF-Schreiben vom
+    23.12.2014) und deshalb aus der Hotelrechnung herauszurechnen sind – je Tag mit Betrag in Cent."""
+    liste = []
+    for x in reisen:
+        for t in x["ergebnis"]["tage"]:
+            if t.get("kuerzen", True) is not False:
+                continue  # Arbeitnehmer bzw. Reisen von vor dieser Regel: dort wurde gekürzt
+            wert = mahlzeiten_wert(dict(t, weitere_mahlzeiten=None))
+            if wert:
+                liste.append({"nr": x["daten"]["nr"], "datum": t["datum"], "betrag": wert,
+                              "mahlzeiten": ", ".join(n for k, n in MAHLZEIT_NAME.items() if t.get(k))})
+    return liste
+
+
+def _hotel_vermerk(liste, breite):
+    """Roter Vermerk für Buchhaltung und Steuerberater auf der ersten Seite."""
+    rot = ParagraphStyle("rot", parent=S["text"], textColor=ROT)
+    rot_fett = ParagraphStyle("rot_fett", parent=rot, fontName="Helvetica-Bold", fontSize=9.5, leading=12)
+    summe = sum(x["betrag"] for x in liste)
+    zeilen = "<br/>".join(f"{escape(x['nr'])}, {datum(x['datum'], True)}: {escape(x['mahlzeiten'])} – {euro(x['betrag'])}"
+                          for x in liste)
+    inhalt = [
+        Paragraph("Hinweis für den Steuerberater: Frühstück und andere Mahlzeiten nicht abgezogen", rot_fett),
+        Spacer(1, 3),
+        Paragraph("Bei Unternehmern kürzen gestellte Mahlzeiten die Verpflegungspauschale nicht (BMF-Schreiben vom "
+                  "23.12.2014). Die Pauschalen in dieser Abrechnung sind deshalb ungekürzt. Sind die Mahlzeiten in "
+                  "einer Hotelrechnung enthalten, müssen sie dort als Verpflegung herausgerechnet werden und gehören "
+                  "nicht zu den Übernachtungskosten (ohne getrennten Ausweis: Frühstück 20 %, Mittag- und Abendessen "
+                  "je 40 % des 24-Stunden-Satzes):", rot),
+        Spacer(1, 3),
+        Paragraph(zeilen, rot),
+        Spacer(1, 3),
+        Paragraph(f"<b>Aus den Hotelrechnungen herauszurechnen: {euro(summe)}</b>", rot),
+    ]
+    kasten = Table([[inhalt]], colWidths=[breite])
+    kasten.setStyle(TableStyle([
+        ("BOX", (0, 0), (-1, -1), 1.2, ROT), ("BACKGROUND", (0, 0), (-1, -1), ROT_HELL),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    ]))
+    return kasten
 
 
 def _tabelle(daten, breiten, rechts_ab=None, summe=False):
@@ -73,9 +120,34 @@ def _logo(pfad, max_hoehe=13 * mm, max_breite=62 * mm):
     except Exception:  # noqa: BLE001 – defektes Logo soll die Abrechnung nicht verhindern
         return None
     faktor = min(max_hoehe / h, max_breite / b)
-    bild = Image(str(pfad), width=b * faktor, height=h * faktor)
+    bild = Image(_logo_verkleinert(pfad, b * faktor, h * faktor), width=b * faktor, height=h * faktor)
     bild.hAlign = "RIGHT"
     return bild
+
+
+LOGO_DPI = 300
+
+
+def _logo_verkleinert(pfad, breite, hoehe):
+    """Große Logos auf Druckauflösung (300 dpi) verkleinern. Sonst steckt in jeder PDF-Abrechnung ein Bild mit
+    Pixeln, die niemand sieht, und die Sicherung wächst unnötig schnell. Kleine Logos bleiben, wie sie sind."""
+    ziel = (max(1, round(breite / 72 * LOGO_DPI)), max(1, round(hoehe / 72 * LOGO_DPI)))
+    try:
+        from PIL import Image as Bild
+        with Bild.open(pfad) as quelle:
+            if quelle.width <= ziel[0] * 1.2:
+                return str(pfad)
+            jpeg = quelle.format == "JPEG"
+            kleiner = quelle.convert("RGB" if jpeg else "RGBA").resize(ziel, Bild.LANCZOS)
+        puffer = BytesIO()
+        if jpeg:
+            kleiner.save(puffer, "JPEG", quality=90)
+        else:
+            kleiner.save(puffer, "PNG", optimize=True)
+        puffer.seek(0)
+        return puffer
+    except Exception:  # noqa: BLE001 – im Zweifel das Logo unverändert nehmen
+        return str(pfad)
 
 
 ARTEN = {
@@ -85,8 +157,37 @@ ARTEN = {
 }
 
 
+def _unterschrift_bild(daten: bytes | None, max_breite, max_hoehe=15 * mm):
+    """Hochgeladene Unterschrift (PNG) für das Unterschriftsfeld, oder None."""
+    if not daten:
+        return None
+    try:
+        b, h = ImageReader(BytesIO(daten)).getSize()
+    except Exception:  # noqa: BLE001 – eine defekte Unterschrift soll die Abrechnung nicht verhindern
+        return None
+    faktor = min(max_hoehe / h, max_breite / b)
+    bild = Image(BytesIO(daten), width=b * faktor, height=h * faktor)
+    bild.hAlign = "LEFT"
+    return bild
+
+
+def _ort_und_unterschrift(ort_datum: str, daten: bytes | None, breite):
+    """Feld bei Mitarbeiter-Abrechnungen: links Ort und Datum, rechts die Unterschrift."""
+    bild = _unterschrift_bild(daten, breite * 0.5)
+    if not ort_datum and bild is None:
+        return ""
+    t = Table([[_p(ort_datum, "text") if ort_datum else "", bild or ""]], colWidths=[breite * 0.48, breite * 0.52])
+    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "BOTTOM"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                           ("RIGHTPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                           ("TOPPADDING", (0, 0), (-1, -1), 0)]))
+    return t
+
+
 def erzeuge(*, reisen, posten, e, nr, zeitraum_text, vorschau=False, logo=None, reisender="",
-            art="unternehmer") -> bytes:
+            art="unternehmer", ort_datum="", unterschrift: bytes | None = None,
+            unterschrift_ag: bytes | None = None) -> bytes:
+    """`ort_datum` (z. B. „Musterstadt, 25.11.2026“) und die Unterschriften (PNG) sind freiwillig:
+    Fehlen sie, bleiben die Felder zum Ausfüllen von Hand frei."""
     puffer = BytesIO()
     erstellt = datetime.now()
     unternehmer = art == "unternehmer"
@@ -186,6 +287,11 @@ def erzeuge(*, reisen, posten, e, nr, zeitraum_text, vorschau=False, logo=None, 
     ]))
     teile += [Spacer(1, 6), zt]
 
+    # Unternehmer: Mahlzeiten, die stattdessen aus der Hotelrechnung herauszurechnen sind
+    hotel = hotel_verpflegung(reisen) if unternehmer else []
+    if hotel:
+        teile += [Spacer(1, 8), _hotel_vermerk(hotel, breite)]
+
     # Kontierung
     teile.append(Paragraph("Buchungsvorschlag (DATEV)", stil_h2))
     daten = [["Belegdatum", "Beleg", "Buchungstext", "Konto", "Gegenkonto", "Betrag"]]
@@ -238,24 +344,38 @@ def erzeuge(*, reisen, posten, e, nr, zeitraum_text, vorschau=False, logo=None, 
         block.append(Spacer(1, 8))
         teile.append(KeepTogether(block))
 
-    teile.append(_p("Mahlzeiten: F = Frühstück (Kürzung 20 %), M = Mittagessen, A = Abendessen (je 40 % des "
-                    "24-Stunden-Satzes des jeweiligen Landes).", "klein"))
+    if unternehmer and not summen["kuerzung"]:
+        # Bei Unternehmern kürzen Mahlzeiten nicht (BMF-Schreiben vom 23.12.2014)
+        teile.append(_p("Mahlzeiten: F = Frühstück, M = Mittagessen, A = Abendessen. Bei Unternehmern kürzen sie die "
+                        "Pauschale nicht (BMF-Schreiben vom 23.12.2014). In einer Hotelrechnung enthaltene Verpflegung "
+                        "ist dort herauszurechnen (Frühstück 20 %, Mittag- und Abendessen je 40 % des 24-Stunden-Satzes "
+                        "des jeweiligen Landes).", "klein"))
+    else:
+        teile.append(_p("Mahlzeiten: F = Frühstück (Kürzung 20 %), M = Mittagessen, A = Abendessen (je 40 % des "
+                        "24-Stunden-Satzes des jeweiligen Landes).", "klein"))
     teile.append(Spacer(1, 14))
     bestaetigung = ("Ich bestätige, dass die Reisen betrieblich veranlasst waren und die Angaben vollständig "
                     "und richtig sind.")
+    feld = breite * 0.42
+    ort_text = _p(ort_datum, "text") if ort_datum else ""
     if art == "mitarbeiter":
-        unterschrift = Table([["", "", ""], ["Ort, Datum, Unterschrift Reisende/r", "",
+        # Je Feld: Ort und Datum, daneben die Unterschrift – so wie man es von Hand schreiben würde
+        oben = [_ort_und_unterschrift(ort_datum, unterschrift, feld), "",
+                _ort_und_unterschrift(ort_datum, unterschrift_ag, feld)]
+        unterschrift_tabelle = Table([oben, ["Ort, Datum, Unterschrift Reisende/r", "",
                                              "Sachlich geprüft und genehmigt (Arbeitgeber)"]],
-                             colWidths=[breite * 0.42, breite * 0.1, breite * 0.42], rowHeights=[16 * mm, 5 * mm])
+                                     colWidths=[feld, breite * 0.1, feld], rowHeights=[18 * mm, 5 * mm])
     else:
-        unterschrift = Table([["", "", ""], ["Ort, Datum", "", "Unterschrift"]],
-                             colWidths=[breite * 0.42, breite * 0.1, breite * 0.42], rowHeights=[16 * mm, 5 * mm])
-    unterschrift.setStyle(TableStyle([
+        unterschrift_tabelle = Table([[ort_text, "", _unterschrift_bild(unterschrift, feld) or ""],
+                                      ["Ort, Datum", "", "Unterschrift"]],
+                                     colWidths=[feld, breite * 0.1, feld], rowHeights=[18 * mm, 5 * mm])
+    unterschrift_tabelle.setStyle(TableStyle([
         ("LINEABOVE", (0, 1), (0, 1), 0.6, TINTE), ("LINEABOVE", (2, 1), (2, 1), 0.6, TINTE),
         ("FONT", (0, 1), (-1, 1), "Helvetica", 7.5), ("TEXTCOLOR", (0, 1), (-1, 1), GRAU),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, 0), 0),
+        ("VALIGN", (0, 0), (-1, 0), "BOTTOM"), ("BOTTOMPADDING", (0, 0), (-1, 0), 1),
     ]))
-    teile.append(KeepTogether([_p(bestaetigung, "text"), unterschrift]))
+    teile.append(KeepTogether([_p(bestaetigung, "text"), unterschrift_tabelle]))
 
     doc.build(teile, onFirstPage=seite, onLaterPages=seite)
     return puffer.getvalue()

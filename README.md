@@ -4,7 +4,8 @@ Eine kleine Web-App für deinen eigenen Server – zum Beispiel das NAS im Büro
 Geschäftsreisen ein, die App rechnet die
 Verpflegungspauschalen nach § 9 Abs. 4a EStG aus und erstellt je Person und Monat:
 
-- eine **PDF-Abrechnung** (Eigenbeleg mit Einzelnachweis je Tag, zum Unterschreiben) und
+- eine **PDF-Abrechnung** (Eigenbeleg mit Einzelnachweis je Tag – zum Unterschreiben oder gleich mit Ort, Datum
+  und hinterlegter Unterschrift, also ganz ohne Papier) und
 - einen **DATEV-Buchungsstapel** (`EXTF_…csv`), den dein Steuerberater direkt einlesen kann.
 
 Beides gibt es auch zusammen als ZIP – zum Hochladen in DATEV Unternehmen online oder per E-Mail an die Kanzlei.
@@ -20,7 +21,8 @@ kommt nur die `docker-compose.yml` – das Programm selbst holt sich PauschPilot
 1. **Ordner anlegen:** Auf dem Server einen Ordner `pauschpilot` anlegen, zum Beispiel dort, wo deine anderen
    Docker-Projekte liegen.
 2. **Projekt anlegen:** Die `docker-compose.yml` aus diesem Repo in den Ordner legen und bei `RK_PASSWORT` ein
-   Startpasswort eintragen.
+   eigenes Startpasswort eintragen (mindestens 10 Zeichen). Mit dem Platzhalter `BitteAendern` oder einem zu
+   kurzen Passwort lässt PauschPilot niemanden hinein – sonst könnte sich jemand anderes vor dir anmelden.
    - Starten: in der Docker-Oberfläche des Servers ein Compose-Projekt mit diesem Ordner anlegen und starten –
      oder im Ordner `docker compose up -d` ausführen.
 
@@ -29,15 +31,33 @@ kommt nur die `docker-compose.yml` – das Programm selbst holt sich PauschPilot
    Bei späteren Starts prüft PauschPilot die Pakete nur noch kurz.
 3. **Öffnen:** Im Browser die Adresse des Servers mit Port 8091 aufrufen (z. B. `http://192.168.1.20:8091`) und
    mit dem Benutzernamen **`admin`** und dem Startpasswort anmelden. PauschPilot verlangt dann sofort ein eigenes
-   Passwort.
+   Passwort. Über `http://` gehen Passwort und Anmeldung unverschlüsselt durchs Netz – das ist nur im eigenen,
+   vertrauenswürdigen Netz in Ordnung. Für alles andere (WLAN mit Gästen, Zugriff von unterwegs) die eigene Adresse
+   mit HTTPS unten einrichten.
 
 Optional:
-- **Eigene Adresse:** im Reverse Proxy des Servers eintragen, z. B.
-  Quelle `https://pauschpilot.meine-firma.de`, Ziel `http://localhost:8091`.
+- **Eigene Adresse mit HTTPS (empfohlen):** im Reverse Proxy des Servers eintragen, z. B.
+  Quelle `https://pauschpilot.meine-firma.de`, Ziel `http://localhost:8091`. Dann in der `docker-compose.yml`:
+  - `RK_PROXY: "1"` aktivieren (Anzahl der Proxys davor). Erst damit erkennt PauschPilot, von welchem Rechner eine
+    Anmeldung kommt (die Sperre nach Fehlversuchen trifft nur diesen), und ob sie verschlüsselt ankam.
+  - `RK_HTTPS: "ja"` aktivieren. Dann schickt der Browser das Anmelde-Cookie nur noch über HTTPS (Name
+    `__Host-pauschpilot`), und PauschPilot bittet Browser, die Adresse ein Jahr lang nur noch über HTTPS aufzurufen
+    (HSTS). Ein Aufruf über `http://` funktioniert danach nicht mehr – PauschPilot erklärt das auf der Seite.
+  - bei `ports` die Zeile `"127.0.0.1:8091:8000"` statt `"8091:8000"` nehmen. Dann ist PauschPilot nur noch über den
+    Proxy erreichbar und nicht zusätzlich unverschlüsselt über Port 8091 von anderen Rechnern. Die Überwachung
+    (`/health`) dann über die HTTPS-Adresse laufen lassen.
+  - Am Proxy selbst die Weiterleitung von HTTP auf HTTPS einschalten. Ohne Proxy alle drei Zeilen lassen, wie sie sind.
 - **Überwachung** (z. B. Uptime Kuma): HTTP-Monitor auf `http://<Adresse des Servers>:8091/health`
   (antwortet mit `ok`).
 - **Dashboard** (z. B. Dashy): Link auf die Adresse oben eintragen.
 - Port belegt? In der `docker-compose.yml` die linke Zahl bei `8091:8000` ändern.
+- **Testsystem daneben:** Für ein zweites PauschPilot zum Ausprobieren einen weiteren Ordner anlegen (z. B.
+  `pauschpilot-test`) und eine Kopie der `docker-compose.yml` hineinlegen. Darin ändern: bei `container_name` eigene
+  Namen (z. B. `pauschpilot-test-code` und `pauschpilot-test`), bei `ports` eine andere linke Zahl (z. B. `8092:8000`)
+  und die Zeile `RK_INSTANZ: "Test"` aktivieren. Das Testsystem hat eigene Daten und zeigt oben ein gelbes Band mit
+  „Test“. Die Anmeldungen der beiden kommen sich im Browser nicht in die Quere, auch wenn sie unter derselben
+  Adresse laufen. Echte Daten zum Testen: im Hauptsystem unter **Sicherung und Protokoll** eine Sicherung
+  herunterladen und im Testsystem wiederherstellen.
 - **Eigene Kopie auf einem privaten Git-Server** (Forgejo, Gitea, GitLab …): in der `docker-compose.yml` bei
   `GIT_REPO` deren Adresse eintragen, dazu bei `GIT_BENUTZER` und `GIT_TOKEN` einen Zugangstoken mit Leserecht.
 
@@ -51,8 +71,9 @@ Links neben dem Konto-Menü führt **Hilfe** zu einer Seite, die alle Bereiche e
 der angemeldeten Person, mit Suchfeld, den geltenden Beträgen und häufigen Fragen. Gib den Link ruhig deinen
 Mitarbeitern beim Anlegen des Zugangs mit.
 
-Zuerst unter **Profil und Passwort** deinen Namen und deinen Steuersatz (für die Statistik) eintragen,
-dann unter **Systemeinstellungen**:
+Zuerst unter **Profil und Passwort** deinen Namen und deinen Steuersatz (für die Statistik) eintragen. Dort
+kannst du auch die **Zwei-Faktor-Anmeldung** einschalten und deine **Unterschrift** hinterlegen (siehe Abschnitt 10
+und 5). Dann unter **Systemeinstellungen**:
 
 1. Unter **Firma** Firmenname und Anschrift eintragen und das Firmenlogo hochladen – einmal für die
    Kopfzeile (helle Fassung für den dunkelblauen Hintergrund) und einmal für die PDF-Abrechnung (normale
@@ -106,6 +127,10 @@ steht, wer sie freigegeben hat, z. B. „von Anna Assistent (Assistenz)“. Du k
 - Wer gegangen ist, wird **deaktiviert** (Haken „Zugang aktiv“ entfernen). Die Reisen bleiben erhalten.
   Löschen geht nur bei Benutzern ohne Reisen.
 - Es bleibt immer mindestens ein aktiver Unternehmer; die eigene Rolle kann man nicht ändern.
+- Wer die Zwei-Faktor-Anmeldung eingeschaltet hat, ist in der Benutzerliste mit **2FA** markiert. Hat jemand sein
+  Handy und alle Wiederherstellungscodes verloren, setzt du sie unter **Benutzer** → Bearbeiten zurück.
+- Ob jemand eine Unterschrift hinterlegt hat, steht beim Bearbeiten des Benutzers. Hochladen und löschen kann
+  sie nur die Person selbst; sehen kann sie niemand sonst – sie erscheint nur auf den Abrechnungen.
 - Im Protokoll unter „Sicherung und Protokoll“ steht bei jeder Änderung, wer sie gemacht hat.
 
 ## 4. Ablauf einer Reise (Ampel)
@@ -136,14 +161,35 @@ Jede Reise hat einen Status, den eine kleine Ampel anzeigt – in der Reiseliste
 
 **Nach jeder Reise** (geht auch am Handy über VPN):
 „Neue Reise erfassen“ → Beginn und Ende (ab Verlassen der Wohnung bzw. des Büros), Ort, Land, Anlass.
-Die App zeigt sofort jeden Tag mit Pauschale. Gestellte Mahlzeiten (Hotelfrühstück, vom Kunden bezahltes
-Essen) hakst du je Tag an – die Kürzung wird automatisch abgezogen. Kilometer mit dem eigenen Pkw sind optional.
+Die App zeigt sofort jeden Tag mit Pauschale. Mahlzeiten hakst du je Tag an: Bei Mitarbeitern (und beim angestellten
+Geschäftsführer) kürzt eine vom Arbeitgeber gestellte oder veranlasste Mahlzeit die Pauschale automatisch, zum Beispiel
+das Hotelfrühstück auf Firmenrechnung. Bei Unternehmern kürzt keine Mahlzeit; PauschPilot nennt dann den Betrag, der
+aus einer Hotelrechnung als Verpflegung herauszurechnen ist. Kilometer mit dem eigenen Pkw sind optional.
+
+**Hinweise (i):** Hinter jedem Eingabefeld steht ein (i). Antippen oder mit der Maus darauf zeigen erklärt kurz, was in
+das Feld gehört – wo es auf die Rolle ankommt, passend für Mitarbeiter oder Unternehmer. Jede Person kann die Hinweise
+im Profil ausschalten; neu angelegte Benutzer haben sie eingeschaltet. Alle Texte stehen in `rk/tipps.py`.
+
+**Grenzfälle:** Bei einer Rückkehr genau um 0:00 Uhr nach mehreren Tagen und bei einer Reise über mehr als zwei
+Kalendertage ohne Übernachtung rechnet PauschPilot nach der naheliegenden Auslegung, die aber nicht abschließend
+geklärt ist. Beim Speichern erscheint dann ein Hinweisfenster: Mitarbeiter sollen die Reise vor dem Festschreiben mit
+ihrem Vorgesetzten absprechen, Unternehmer mit ihrem Steuerberater. Der Hinweis steht auch bei der Freigabe und im PDF.
 
 **Einmal im Monat:**
-„Abrechnung“ → Person und Monat wählen → Reisen „Zur Freigabe“ prüfen → „PDF-Vorschau ansehen“ →
-„Abrechnung erstellen“ → „beides als ZIP“ herunterladen und an den Steuerberater geben (DATEV Unternehmen
-online oder E-Mail). Das PDF ausdrucken, unterschreiben und zu den Belegen nehmen – oder digital ablegen
-(z. B. in Paperless). In die Abrechnung kommen bei Mitarbeitern nur freigegebene Reisen.
+„Abrechnung“ → Person und Monat wählen → Reisen „Zur Freigabe“ prüfen → Ort und Datum eintragen und die
+Unterschriften wählen → „PDF-Vorschau ansehen“ → „Abrechnung erstellen“ → „beides als ZIP“ herunterladen und an
+den Steuerberater geben (DATEV Unternehmen online oder E-Mail). In die Abrechnung kommen bei Mitarbeitern nur
+freigegebene Reisen.
+
+**Ganz ohne Papier:** Lädt jede Person im Profil unter **Unterschrift** ein Foto oder einen Scan ihrer
+Unterschrift hoch (PNG oder JPG; PauschPilot schneidet den Rand ab und macht den Hintergrund durchsichtig),
+druckt PauschPilot beim Erstellen auf Wunsch Ort, Datum und Unterschrift ins PDF. Bei Mitarbeitern kommen beide
+Unterschriften hinein: die der reisenden Person und deine als Arbeitgeber. Den Ort schlägt PauschPilot vor (zuletzt
+benutzter Ort, sonst der Ort der Firma), das Datum ist heute; es darf nicht vor dem Ende der letzten Reise liegen.
+Das fertige PDF digital ablegen (z. B. in Paperless). Ohne diese Angaben bleiben die Felder frei – dann das PDF wie
+bisher ausdrucken, unterschreiben und zu den Belegen nehmen. Eine Unterschrift kommt nur in die Abrechnung, wenn
+die Person beim Hochladen zugestimmt hat. Mit „Zustimmung zurückziehen und Unterschrift löschen“ im Profil ist sie
+wieder weg; bereits erstellte Abrechnungen behalten sie. Für eine neue Unterschrift erst die alte löschen.
 
 **Storno einer Abrechnung:** Ist doch ein Fehler drin, die Abrechnung stornieren. Sie bleibt mit dem Vermerk
 „storniert“ im Verlauf; ihr PDF bekommt ein STORNIERT-Wasserzeichen (das Original bleibt unverändert gespeichert),
@@ -176,15 +222,28 @@ Mitarbeiter zusammen, mit Summe, offenen Erstattungen und einer Rangliste je Per
 - Inland 2026: **14 €** bei mehr als 8 Stunden (eintägig) sowie für An- und Abreisetag, **28 €** je vollem Tag.
 - Ausland: Länder- und Städtesätze aus dem **BMF-Schreiben vom 05.12.2025** (gültig ab 01.01.2026).
   Nicht aufgeführte Länder bekommen den Satz für Luxemburg.
-- Kürzung für gestellte Mahlzeiten: Frühstück 20 %, Mittag- und Abendessen je 40 % des 24-Stunden-Satzes
-  (im Ausland des jeweiligen Landes). Nie unter 0 €.
-- Eintägige Reise über Mitternacht ohne Übernachtung: Abwesenheit wird zusammengerechnet.
+- Kürzung für Mahlzeiten, die der Arbeitgeber stellt oder veranlasst: Frühstück 20 %, Mittag- und Abendessen je 40 %
+  des 24-Stunden-Satzes (im Ausland des jeweiligen Landes). Nie unter 0 €. Lädt ein Kunde ein, ohne dass der
+  Arbeitgeber das veranlasst hat, wird nicht gekürzt.
+- Unternehmer (Betriebsausgaben): Mahlzeiten kürzen die Pauschale nicht, auch keine Einladung durch Kunden
+  (BMF-Schreiben vom 23.12.2014). Ist eine Mahlzeit in einer Hotelrechnung enthalten, wird sie dort mit denselben
+  Prozentsätzen als Verpflegung herausgerechnet – PauschPilot zeigt den Betrag je Tag an. Auf der PDF-Abrechnung
+  steht dafür oben ein roter Hinweis für den Steuerberater mit allen Tagen und der Summe.
+- Eintägige Reise über Mitternacht ohne Übernachtung: Abwesenheit wird zusammengerechnet. Mahlzeiten an beiden
+  Kalendertagen kürzen die eine Pauschale.
+- Rückkehr genau um 0:00 Uhr: Der Tag davor zählt als voller Tag, der neue Kalendertag nicht mehr (Grenzfall,
+  siehe Abschnitt 5).
+- Mehr als zwei Kalendertage ohne Übernachtung (z. B. Nachtfahrt): voller Satz nur für Tage mit 24 Stunden
+  Abwesenheit, die übrigen Tage nur bei mehr als 8 Stunden (Grenzfall, siehe Abschnitt 5).
 - Mehrere Reisen derselben Person am selben Tag: Zeiten werden zusammengerechnet bzw. es zählt nur der höhere Pauschbetrag.
 - Übernachtungspauschalen (Übernachtung ohne Hotelrechnung) nur bei Erstattung an Arbeitnehmer (Mitarbeiter,
   angestellter Geschäftsführer). Jede Nacht wird in der Tagestabelle in der Spalte „Nacht“ angehakt und bekommt den
   Satz des Landes, in dem übernachtet wurde (Inland 20 €, Ausland laut BMF-Tabelle).
 - Mehrere Länder auf einer Reise: Land je Tag wählbar (maßgeblich ist der Ort, der vor 24 Uhr zuletzt
   erreicht wurde; am Rückreisetag der letzte Tätigkeitsort im Ausland).
+- Flug- und Schiffsreisen (R 9.6 Abs. 3 LStR) wählst du über „Land je Tag“ von Hand: Ein Land gilt mit der Landung
+  als erreicht; dauert ein Flug mehr als zwei Kalendertage, gilt für die Tage dazwischen der Satz für Österreich.
+  Auf einem Schiff gilt der Satz für Luxemburg, an den Tagen der Ein- und Ausschiffung der des Hafenorts.
 - Kilometerpauschale eigener Pkw: 0,30 €/km (einstellbar).
 - **Dreimonatsfrist:** Die App gibt einen Hinweis, wenn du seit über drei Monaten regelmäßig am selben Ort bist.
   Sie kürzt dann aber nicht selbst – das bitte mit dem Steuerberater klären.
@@ -199,9 +258,19 @@ Solange für ein Jahr keine Werte hinterlegt sind, rechnet die App mit dem Vorja
 
 ## 8. Sicherung
 
-Alle Daten liegen im Ordner `data` neben der `docker-compose.yml` (Datenbank mit Benutzern und alle erstellten
-PDFs/CSVs). Nimm diesen Ordner in die regelmäßige Datensicherung des Servers auf. Zusätzlich gibt es in der App im Konto-Menü unter **Sicherung und Protokoll** einen
+Alle Daten liegen im Ordner `data` neben der `docker-compose.yml` (Datenbank mit Benutzern, Unterschriften und
+Zwei-Faktor-Schlüsseln sowie alle erstellten PDFs/CSVs). Behandle Sicherungen deshalb so vertraulich wie
+Passwörter. Nimm diesen Ordner in die regelmäßige Datensicherung des Servers auf. Zusätzlich gibt es in der App im Konto-Menü unter **Sicherung und Protokoll** einen
 Download als ZIP und die Wiederherstellung daraus.
+
+Beim **Wiederherstellen** (ZIP bis 1 GB) prüft PauschPilot die Datei, bevor sich etwas ändert: Größe und Inhalt der
+ZIP-Datei, eine unversehrte Datenbank ohne fremde Bestandteile (Trigger, Ansichten), Dateinamen ohne Ordnerangaben und
+mindestens ein aktives Unternehmer-Konto. Vorbereitet wird in einem Arbeitsordner im Datenordner; erst dann tauscht
+PauschPilot aus. Währenddessen zeigen andere Aufrufe kurz „Einen Moment bitte“, und geht beim Austausch etwas schief,
+kommt der alte Stand zurück. Der Stand davor liegt zusätzlich als `vor_wiederherstellung_<Datum>.zip` im Datenordner.
+Danach erhält die Installation einen neuen geheimen Schlüssel (`.geheimschluessel`): Alle sind abgemeldet, alte
+Anmelde-Cookies gelten nicht mehr. Die Wiederherstellung steht mit den aktiven Unternehmer-Konten im Protokoll.
+Spiel nur Sicherungen ein, die aus deiner eigenen Installation stammen.
 
 ## 9. Neue Version installieren
 
@@ -221,14 +290,61 @@ installiert seine Pakete beim Start automatisch neu (braucht Internet, dauert ei
 nicht, steht im Protokoll des Containers `pauschpilot`, was zu tun ist – im Zweifel wieder `python:3.12-slim`
 eintragen und neu starten. Deine Daten im Ordner `data` sind davon nie betroffen.
 
-## 10. Passwort
+## 10. Passwort, Zwei-Faktor-Anmeldung und Anmeldung mit Microsoft
 
 - Ändern: Konto-Menü oben rechts → **Profil und Passwort**. Danach gilt nur noch das neue Passwort; andere Geräte
-  werden abgemeldet.
+  werden abgemeldet. Mit dem Augensymbol im Passwortfeld siehst du, was du getippt hast.
 - Mitarbeiter hat es vergessen: Unter **Benutzer** → Bearbeiten ein neues Startpasswort vergeben.
 - Du (admin) hast es vergessen: In der `docker-compose.yml` des Projekts die Zeile `RK_PASSWORT_ZURUECKSETZEN: "ja"`
   aktivieren (das `#` davor entfernen), Projekt neu starten und mit `admin` und dem Startpasswort (`RK_PASSWORT`)
-  anmelden. Das Konto `admin` ist danach wieder aktiv und Unternehmer. Die Zeile anschließend wieder auskommentieren.
+  anmelden. Das Konto `admin` ist danach wieder aktiv und Unternehmer, eine Zwei-Faktor-Anmeldung des Kontos ist
+  ausgeschaltet. Der Reset wirkt **einmal**: Bleibt die Zeile stehen, setzt ein weiterer Neustart nichts mehr
+  zurück, aber PauschPilot zeigt Unternehmern oben ein rotes Band und schreibt eine Warnung ins Protokoll des
+  Containers. Die Zeile also wieder auskommentieren und neu starten. Prüf danach unter **Benutzer**, ob du alle
+  Unternehmer-Konten kennst.
+
+**Sperre nach Fehlversuchen:** Nach fünf falschen Passwörtern für einen Benutzernamen ist die Anmeldung von
+diesem Rechner aus eine Minute gesperrt, danach bei jedem weiteren Fehlversuch doppelt so lange (höchstens eine
+Stunde). Nach 20 Fehlversuchen von einem Rechner, egal mit welchem Benutzernamen, gilt die Sperre für alle
+Benutzernamen dieses Rechners. Von anderen Rechnern aus geht die Anmeldung weiter. Jede Sperre steht im Protokoll.
+Hinter einem Reverse Proxy dafür `RK_PROXY` setzen (siehe Abschnitt 1), sonst sieht PauschPilot alle Anmeldungen
+als einen Rechner.
+
+**Anmeldungen:** Jede Anmeldung bekommt ein zufälliges Kennzeichen, das im Anmelde-Cookie steht; in der Datenbank
+liegt nur dessen Prüfsumme. Abmelden löscht es – eine Kopie des Cookies nützt danach nichts mehr. Passwortwechsel,
+Deaktivieren, ein neues Passwort durch einen Unternehmer und das Zurücksetzen der Zwei-Faktor-Anmeldung beenden
+alle Anmeldungen der Person. Im Profil steht, auf wie vielen anderen Geräten man noch angemeldet ist, mit dem Knopf
+**Auf allen anderen Geräten abmelden**. Nach 30 Tagen ohne Nutzung läuft eine Anmeldung ab. Das Cookie heißt
+`pauschpilot` (Testsystem: `pauschpilot-<Name>`, mit `RK_HTTPS`: `__Host-pauschpilot`).
+
+**Zwei-Faktor-Anmeldung (freiwillig, je Person):** Im Profil unter **Zwei-Faktor-Anmeldung** einrichten: den
+QR-Code mit einer Authenticator-App scannen (z. B. Google oder Microsoft Authenticator, Aegis, 2FAS oder ein
+Passwortmanager mit Einmalcodes), den angezeigten Code und das Passwort eingeben. Danach fragt PauschPilot bei
+jeder Anmeldung zusätzlich den sechsstelligen Code ab. Dazu gibt es zehn **Wiederherstellungscodes** für den
+Notfall – sie werden nur einmal angezeigt, jeder gilt einmal. Nach fünf falschen Codes ist die Eingabe für fünf
+Minuten gesperrt. Ein Testsystem (`RK_INSTANZ`) erscheint in der App als eigener Eintrag, z. B. „PauschPilot Test“.
+Wichtig: Die Uhr des Servers muss stimmen (bei einem NAS ist die automatische Zeiteinstellung meist schon an).
+
+**Anmeldung mit Microsoft (Entra ID, freiwillig):** Wer in der Firma mit Microsoft 365 arbeitet, kann sich mit dem
+Microsoft-Arbeitskonto anmelden. Voraussetzung ist die eigene Adresse mit HTTPS (Abschnitt 1) – Microsoft leitet
+nach der Anmeldung nur an `https://`-Adressen zurück. Einrichten:
+1. Im Microsoft Entra Admin Center unter **App-Registrierungen** → **Neue Registrierung**: Name z. B. „PauschPilot“,
+   Kontotyp **Nur Konten in diesem Organisationsverzeichnis**, Umleitungs-URI Plattform **Web** mit
+   `https://<deine PauschPilot-Adresse>/anmelden/microsoft` (genau so; PauschPilot zeigt sie unter **Benutzer** an).
+2. Unter **Zertifikate & Geheimnisse** einen neuen geheimen Clientschlüssel anlegen und den **Wert** sofort kopieren
+   (er wird nur einmal angezeigt). Das Ablaufdatum notieren – danach einen neuen anlegen und eintragen.
+3. In der `docker-compose.yml` des Servers die Zeilen `RK_ENTRA_TENANT` (Verzeichnis-ID/Mandant, steht auf der
+   Übersichtsseite der Registrierung), `RK_ENTRA_CLIENT_ID` (Anwendungs-ID) und `RK_ENTRA_SECRET` (Wert des
+   Schlüssels) aktivieren und ausfüllen, dann das Projekt neu starten. Stimmt die automatisch ermittelte Adresse
+   hinter dem Proxy nicht, zusätzlich `RK_ADRESSE` setzen (z. B. `https://pauschpilot.meine-firma.de`).
+   Die Datei mit dem Schlüssel gehört nicht in ein Git-Repository und nicht in fremde Hände.
+4. In PauschPilot unter **Benutzer** bei jeder Person ihre Microsoft-Adresse eintragen und wählen: **mit Microsoft
+   und Passwort** oder **nur mit Microsoft** (dann gibt es kein PauschPilot-Passwort und keine eigene
+   Zwei-Faktor-Anmeldung; das regelt Microsoft). Wer nicht eingetragen ist, kommt nicht hinein – auch nicht mit
+   einem gültigen Firmenkonto. Beim ersten Anmelden verknüpft PauschPilot das Microsoft-Konto fest mit dem Benutzer
+   (Protokolleintrag); wird die Adresse später einem anderen Microsoft-Konto gegeben, lehnt PauschPilot ab, bis die
+   Adresse neu eingetragen ist. `admin` kann sich immer auch mit Passwort anmelden – als Notzugang, falls Microsoft
+   nicht erreichbar ist oder der Schlüssel abgelaufen ist. Rollen und Rechte bleiben in PauschPilot.
 
 ## 11. Lizenzen, Haftung und Urheberrecht
 
@@ -287,6 +403,8 @@ Wir nehmen begründete Hinweise ernst und streben eine sachliche, möglichst au�
 
 - Website: <https://pauschpilot.de>
 - Fehler, Wünsche und Anfragen zu Anpassungen: <mayday@pauschpilot.de>
+- Sicherheitslücken bitte vertraulich melden, nicht als öffentliches Issue – wie, steht in der
+  [`SECURITY.md`](SECURITY.md).
 - PauschPilot unterstützen: <https://buymeacoffee.com/pauschpilot.de>
 
 In der App stehen Website und Mail-Adresse auf der Seite **Über PauschPilot**, in der Hilfe und in der Fußzeile. Ändern lassen sie
@@ -299,6 +417,16 @@ Steuerberatung. Im Zweifel entscheidet dein Steuerberater.
 
 **Technik:** Python 3.12, Flask, SQLite, ReportLab, Waitress. Port im Container: 8000. Daten: `/data`.
 Start im Container über `start.sh` (richtet die Python-Pakete im Volume `venv` ein und baut sie bei Bedarf neu auf).
-Startpasswort des Kontos `admin` über die Umgebungsvariable `RK_PASSWORT` (leer = `admin`, muss bei der
-ersten Anmeldung geändert werden). Tests: `python -m pytest tests/`.
+Startpasswort des Kontos `admin` über die Umgebungsvariable `RK_PASSWORT` (mindestens 10 Zeichen; leer, bekannt
+wie `BitteAendern` oder zu kurz = keine Anmeldung; muss bei der ersten Anmeldung geändert werden). Hinter einem
+Reverse Proxy `RK_PROXY` = Anzahl der Proxys, mit HTTPS zusätzlich `RK_HTTPS` = `ja` (sicheres Cookie, HSTS).
+Anmeldung mit Microsoft: `RK_ENTRA_TENANT`, `RK_ENTRA_CLIENT_ID`, `RK_ENTRA_SECRET`, optional `RK_ADRESSE`
+(OpenID Connect mit PKCE, ohne zusätzliches Paket; siehe `rk/entra.py`).
+Tests: `python -m pytest tests/`.
+
+**Schutz vor fremden Anfragen:** Jedes Formular, das etwas ändert, trägt ein geheimes Prüfzeichen aus der Sitzung;
+fehlt es oder kommt die Anfrage laut Browser von einer anderen Seite (auch von einem anderen Dienst auf demselben
+Server), lehnt PauschPilot sie ab. Abmelden geht nur über den Knopf. Alle Seiten haben eine Content-Security-Policy
+(nur eigene Skripte, nicht in fremde Seiten einbettbar); die Vorlagen enthalten deshalb keine Skripte und keine
+`onclick`-Attribute – Skripte liegen in `rk/static/`.
 Wer das Image lieber selbst baut statt aus Git zu laden: Das `Dockerfile` liegt im Repo.
