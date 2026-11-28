@@ -12,7 +12,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import db, entra, formate, schutz, sicherung, sitzung, sperre
 
-VERSION = "1.19.0"
+VERSION = "1.19.1"
 URHEBER = {"name": "Stephan Wirth", "jahr": "2026"}
 
 # Website und Adresse für Fehlermeldungen, Wünsche und Anpassungen – nur hier ändern
@@ -99,3 +99,16 @@ def create_app(daten: str | None = None) -> Flask:
     from .views import bp
     app.register_blueprint(bp)
     return app
+
+
+def server_optionen(app: Flask) -> dict:
+    """Einstellungen für den Webserver Waitress (run.py) – eigene Funktion, damit die Tests genau sie prüfen."""
+    return {
+        "threads": 4,
+        # Waitress begrenzt Anfragen selbst auf 1 GB – etwas Luft für das Einspielen großer Sicherungen
+        "max_request_body_size": sicherung.MAX_UPLOAD + 16 * sicherung.MB,
+        # Waitress löscht X-Forwarded-… sonst selbst, bevor ProxyFix sie sieht – dann wirkt RK_PROXY nicht
+        # (kein HTTPS erkannt, alle Anmeldungen mit der Adresse des Proxys). Mit RK_PROXY entscheidet allein
+        # ProxyFix (oben), welchen Angaben geglaubt wird; ohne RK_PROXY löscht Waitress sie weiter.
+        "clear_untrusted_proxy_headers": not app.config["PROXYS"],
+    }
