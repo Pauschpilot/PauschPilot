@@ -14,6 +14,7 @@
     <p class="hilfe-treffer" id="hilfe-treffer" aria-live="polite"></p>
     <nav aria-label="Inhalt der Hilfe">
       <ol class="hilfe-inhalt" id="hilfe-inhalt">
+        {% if LOKAL %}<li><a href="#dieser-pc">PauschPilot auf diesem PC</a></li>{% endif %}
         <li><a href="#start">So geht es los</a></li>
         <li><a href="#reise">Reise erfassen</a></li>
         <li><a href="#status">Status und Ampel</a></li>
@@ -39,6 +40,25 @@
       für den Steuerberater, dazu Bewirtungsbelege für Restaurantrechnungen. Diese Hilfe zeigt, was du als <span class="rolle rolle-{{ rolle }}">{{ nutzer.rolle }}</span> tun kannst.
       Steuerliche Einzelfälle klärt sie nicht – dafür ist dein Steuerberater da.</p>
     <p class="hilfe-leer" id="hilfe-leer" hidden>Dazu steht nichts in der Hilfe. Versuch ein anderes Wort oder schau unter „Häufige Fragen“.</p>
+
+    {# ------------------------------------------------------------ Betrieb auf einem einzelnen PC (Windows-Paket) #}
+    {% if LOKAL %}
+    <section class="hilfe-abschnitt" id="dieser-pc">
+      <h2>PauschPilot auf diesem PC</h2>
+      <ul class="liste-punkte">
+        <li><strong>Starten:</strong> Im Programmordner „PauschPilot starten“ doppelklicken. Der Browser öffnet sich von selbst.
+          Läuft PauschPilot schon, öffnet sich nur der Browser.</li>
+        <li><strong>Beenden:</strong> Das Fenster von PauschPilot schließen. Solange es offen ist, erreichst du PauschPilot im Browser –
+          nur an diesem PC, nicht im Netzwerk und nicht vom Handy aus. Fotos von Rechnungen lädst du deshalb am PC hoch.</li>
+        <li><strong>Deine Daten</strong> liegen getrennt vom Programmordner in <code>{{ config.DATEN }}</code>.
+          {% if ist_unternehmer %}Lade unter <a href="{{ url_for('rk.sicherung') }}">Sicherung und Protokoll</a> regelmäßig die Sicherung herunter
+          und leg sie woanders ab.{% endif %}</li>
+        <li><strong>Neue Version:</strong> {% if ist_unternehmer %}Sicherung herunterladen, {% endif %}PauschPilot beenden, das neue ZIP entpacken und
+          von dort starten. Den alten Programmordner kannst du danach löschen – deine Daten bleiben erhalten.</li>
+        <li><strong>Passwort vergessen</strong> (Konto „admin“): PauschPilot schließen und im Programmordner „PauschPilot Passwort zuruecksetzen“ doppelklicken. Danach legst du im Browser ein neues Passwort fest.</li>
+      </ul>
+    </section>
+    {% endif %}
 
     {# ------------------------------------------------------------ Start #}
     <section class="hilfe-abschnitt" id="start">
@@ -331,9 +351,10 @@
           Hintergrund durchsichtig. Sie kommt nur auf Abrechnungen und Bewirtungsbelege; dem stimmst du beim Hochladen zu. Mit „Zustimmung zurückziehen
           und Unterschrift löschen“ ist sie jederzeit wieder weg (für eine neue erst die alte löschen); fertige Abrechnungen und Belege behalten sie.</li>
         <li><strong>Passwort vergessen:</strong> {% if ist_unternehmer %}Einem Mitarbeiter gibst du unter „Benutzer“ → Bearbeiten ein neues Startpasswort.
-          Hast du selbst als einziger Unternehmer dein Passwort vergessen, hilft der Eintrag <code>RK_PASSWORT_ZURUECKSETZEN</code> in der
+          Hast du selbst als einziger Unternehmer dein Passwort vergessen, {% if LOKAL %}schließ PauschPilot und starte im Programmordner
+          „PauschPilot Passwort zuruecksetzen“; danach legst du im Browser ein neues Passwort fest.{% else %}hilft der Eintrag <code>RK_PASSWORT_ZURUECKSETZEN</code> in der
           <code>docker-compose.yml</code> (siehe README, Abschnitt Passwort). Er wirkt einmal; danach die Zeile wieder auskommentieren
-          und neu starten, bis dahin zeigt PauschPilot oben ein rotes Band.{% else %}Ein Unternehmer gibt dir unter „Benutzer“ ein neues Startpasswort.
+          und neu starten, bis dahin zeigt PauschPilot oben ein rotes Band.{% endif %}{% else %}Ein Unternehmer gibt dir unter „Benutzer“ ein neues Startpasswort.
           Bei der nächsten Anmeldung legst du ein eigenes fest.{% endif %}</li>
         <li><strong>Anmeldung gesperrt:</strong> Nach fünf falschen Passwörtern ist die Anmeldung von diesem Gerät aus eine Minute gesperrt,
           bei weiteren Fehlversuchen jeweils doppelt so lange (höchstens eine Stunde). Die Meldung nennt die Uhrzeit, ab der es wieder geht.
@@ -365,10 +386,10 @@
         <li>Es bleibt immer mindestens ein aktiver Unternehmer. Deine eigene Rolle kannst du nicht ändern.</li>
         <li>Wer die Zwei-Faktor-Anmeldung nutzt, ist in der Liste mit <span class="marke-2fa">2FA</span> markiert. Ist das Handy weg und sind keine
           Wiederherstellungscodes mehr da, setzt du sie unter „Benutzer“ → Bearbeiten zurück; die Person richtet sie danach neu ein.</li>
-        <li><strong>Anmeldung mit Microsoft</strong> (wenn auf dem Server eingerichtet, siehe README): Trag bei der Person ihre Microsoft-Adresse ein
+        {% if not LOKAL %}<li><strong>Anmeldung mit Microsoft</strong> (wenn auf dem Server eingerichtet, siehe README): Trag bei der Person ihre Microsoft-Adresse ein
           und wähle „mit Microsoft und Passwort“ oder „nur mit Microsoft“. Nur eingetragene Personen kommen mit „Mit Microsoft anmelden“ hinein;
           beim ersten Mal wird das Microsoft-Konto fest verknüpft. Bei „nur mit Microsoft“ gibt es kein Startpasswort. „admin“ meldet sich
-          immer auch mit Passwort an.</li>
+          immer auch mit Passwort an.</li>{% endif %}
       </ul>
       {% endif %}
     </section>
@@ -413,7 +434,8 @@
           Vorher prüft PauschPilot die Datei vollständig; eine beschädigte oder veränderte Sicherung lehnt es ab, und es bleibt alles, wie es war.
           Danach sind alle abgemeldet und melden sich neu an. Prüf in der Meldung, ob du alle genannten Unternehmer-Konten kennst.</li>
         <li>Das <strong>Änderungsprotokoll</strong> zeigt jede Änderung mit Zeitpunkt und Benutzer – vom Anlegen einer Reise bis zur Freigabe.</li>
-        <li>Zusätzlich den Datenordner von PauschPilot auf dem Server in die regelmäßige Datensicherung aufnehmen.</li>
+        <li>Zusätzlich den Datenordner von PauschPilot {% if LOKAL %}(<code>{{ config.DATEN }}</code>) in die regelmäßige Datensicherung des PCs
+          aufnehmen.{% else %}auf dem Server in die regelmäßige Datensicherung aufnehmen.{% endif %}</li>
       </ul>
     </section>
     {% endif %}
@@ -507,11 +529,11 @@
         <details class="frage"><summary>Mein Handy ist weg – wie komme ich ohne Code hinein?</summary>
           <p>Gib bei der Anmeldung statt des Codes einen deiner Wiederherstellungscodes ein. Danach im Profil die Zwei-Faktor-Anmeldung ausschalten
             und mit dem neuen Handy neu einrichten. Sind keine Codes mehr da, {% if ist_unternehmer %}setzt ein anderer Unternehmer sie unter „Benutzer“ zurück
-            (als einziger Unternehmer mit dem Konto „admin“ hilft <code>RK_PASSWORT_ZURUECKSETZEN</code>, siehe README){% else %}setzt dein Arbeitgeber sie unter
+            (als einziger Unternehmer mit dem Konto „admin“ hilft {% if LOKAL %}„PauschPilot Passwort zuruecksetzen“ im Programmordner{% else %}<code>RK_PASSWORT_ZURUECKSETZEN</code>, siehe README{% endif %}){% else %}setzt dein Arbeitgeber sie unter
             „Benutzer“ zurück{% endif %}.</p></details>
         <details class="frage"><summary>Der Code aus der App wird nicht angenommen.</summary>
           <p>Nimm den gerade angezeigten Code (er wechselt alle 30 Sekunden) und prüf, ob die Uhrzeit am Handy automatisch gestellt wird.
-            Ein Code gilt nur einmal.{% if ist_unternehmer %} Liegt es an allen Handys, stimmt vermutlich die Uhr des Servers nicht.{% endif %}</p></details>
+            Ein Code gilt nur einmal.{% if ist_unternehmer %} Liegt es an allen Handys, stimmt vermutlich die Uhr des {% if LOKAL %}PCs{% else %}Servers{% endif %} nicht.{% endif %}</p></details>
         <details class="frage"><summary>Ich habe einen Fehler gefunden oder wünsche mir eine Funktion.</summary>
           <p>Schreib an <a href="{{ KONTAKT.mailto }}">{{ KONTAKT.email }}</a> – auch wenn du PauschPilot an dein Unternehmen anpassen lassen möchtest.
             Die Anleitung und die Pauschalen fürs neue Jahr findest du auf <a href="{{ KONTAKT.website }}" rel="noopener noreferrer" target="_blank">{{ KONTAKT.website_anzeige }}</a>.</p></details>

@@ -1,7 +1,8 @@
 # PauschPilot – Die clevere Abrechnung von Verpflegungspauschalen
 
-Eine kleine Web-App für deinen eigenen Server – zum Beispiel das NAS im Büro. Du und deine Mitarbeiter tragen
-Geschäftsreisen ein, die App rechnet die
+Eine kleine Web-App für deinen eigenen Server – zum Beispiel das NAS im Büro. Rechnest du nur für dich allein ab,
+läuft sie auch ohne Server direkt auf einem Windows-PC (siehe Abschnitt 1, „Ohne Server“). Du und deine Mitarbeiter
+tragen Geschäftsreisen ein, die App rechnet die
 Verpflegungspauschalen nach § 9 Abs. 4a EStG aus und erstellt je Person und Monat:
 
 - eine **PDF-Abrechnung** (Eigenbeleg mit Einzelnachweis je Tag – zum Unterschreiben oder gleich mit Ort, Datum
@@ -64,6 +65,29 @@ Optional:
   herunterladen und im Testsystem wiederherstellen.
 - **Eigene Kopie auf einem privaten Git-Server** (Forgejo, Gitea, GitLab …): in der `docker-compose.yml` bei
   `GIT_REPO` deren Adresse eintragen, dazu bei `GIT_BENUTZER` und `GIT_TOKEN` einen Zugangstoken mit Leserecht.
+
+### Ohne Server: auf einem Windows-PC (nur für dich)
+
+Für eine einzelne Person gibt es PauschPilot auch als ZIP für Windows (`pauschpilot-X.Y.Z-windows.zip` auf
+pauschpilot.de). Python und alle Pakete sind enthalten; Docker, Installation und Adminrechte braucht es nicht.
+
+1. Das ZIP vollständig entpacken, zum Beispiel nach `Dokumente\PauschPilot`.
+2. Im entpackten Ordner **PauschPilot starten** doppelklicken. Ein Fenster zeigt Adresse und Datenordner, und der
+   Browser öffnet sich. Beim ersten Start legst du dort deinen Namen und dein Passwort fest – ein Startpasswort gibt
+   es nicht. Der Benutzername ist `admin`.
+3. Das Fenster offen lassen, solange du mit PauschPilot arbeitest; zum Beenden schließen. Ein weiterer Doppelklick
+   öffnet nur den Browser.
+
+So ist es eingerichtet:
+- PauschPilot ist nur an diesem PC erreichbar (`http://127.0.0.1:8091`; ist der Port belegt, der nächste freie bis
+  8100), nicht im Netzwerk und nicht vom Handy aus. Es nimmt nur Anfragen an, die genau an diese Adresse gehen.
+- Die Daten liegen getrennt vom Programm in `%LOCALAPPDATA%\PauschPilot`. Eine andere Stelle wählt die
+  Umgebungsvariable `RK_DATEN`. Sicherung, Wiederherstellung und alle Regeln sind dieselben wie auf dem Server.
+- Windows kann beim ersten Start warnen, weil das Paket nicht digital signiert ist („Weitere Informationen“ →
+  „Trotzdem ausführen“). Vorher beim ZIP unter Eigenschaften „Zulassen“ anhaken vermeidet die meisten Warnungen.
+- Das Paket enthält Python für Windows von python-build-standalone in derselben Version wie im Container; die
+  Lizenztexte liegen im Ordner `Lizenzen`. Gebaut wird es mit `python windows/paket_bauen.py` (Details im Kopf
+  der Datei); den Start übernimmt `start_lokal.py`.
 
 ## 2. Erste Einrichtung in der App
 
@@ -314,7 +338,8 @@ Solange für ein Jahr keine Werte hinterlegt sind, rechnet die App mit dem Vorja
 Alle Daten liegen im Ordner `data` neben der `docker-compose.yml` (Datenbank mit Benutzern, Unterschriften und
 Zwei-Faktor-Schlüsseln sowie alle erstellten PDFs/CSVs, im Unterordner `bewirtungen` die Bewirtungsbelege mit den
 Fotos der Rechnungen). Die Originalfotos enthalten oft den Aufnahmeort. Behandle Sicherungen deshalb so vertraulich
-wie Passwörter. Nimm diesen Ordner in die regelmäßige Datensicherung des Servers auf. Zusätzlich gibt es in der App im Konto-Menü unter **Sicherung und Protokoll** einen
+wie Passwörter. Nimm diesen Ordner in die regelmäßige Datensicherung des Servers auf. Unter Windows (ohne Server)
+liegen die Daten in `%LOCALAPPDATA%\PauschPilot` – lade dort die Sicherung regelmäßig herunter und leg sie woanders ab. Zusätzlich gibt es in der App im Konto-Menü unter **Sicherung und Protokoll** einen
 Download als ZIP und die Wiederherstellung daraus.
 
 Beim **Wiederherstellen** (ZIP bis 1 GB) prüft PauschPilot die Datei, bevor sich etwas ändert: Größe und Inhalt der
@@ -338,6 +363,9 @@ PauschPilot die neueste Version. Deine Daten im Ordner `data` bleiben erhalten.
 Welche Version läuft, steht in der App unter **Über PauschPilot** und im Protokoll des Containers
 `pauschpilot-code` (Zeile „PauschPilot-Stand“).
 
+**Unter Windows (ohne Server):** Sicherung herunterladen, PauschPilot beenden, das neue ZIP entpacken und von dort
+starten. Den alten Programmordner danach löschen – die Daten in `%LOCALAPPDATA%\PauschPilot` bleiben erhalten.
+
 **Python-Version wechseln:** In der `docker-compose.yml` bei `pauschpilot` das Image ändern (zum Beispiel
 `python:3.14-slim` statt `python:3.12-slim`) und das Projekt neu starten. PauschPilot merkt den Wechsel und
 installiert seine Pakete beim Start automatisch neu (braucht Internet, dauert ein bis zwei Minuten). Klappt das
@@ -356,6 +384,9 @@ eintragen und neu starten. Deine Daten im Ordner `data` sind davon nie betroffen
   zurück, aber PauschPilot zeigt Unternehmern oben ein rotes Band und schreibt eine Warnung ins Protokoll des
   Containers. Die Zeile also wieder auskommentieren und neu starten. Prüf danach unter **Benutzer**, ob du alle
   Unternehmer-Konten kennst.
+- Unter Windows (ohne Server): PauschPilot beenden und im Programmordner **PauschPilot Passwort zuruecksetzen**
+  doppelklicken. PauschPilot startet, und du legst im Browser ein neues Passwort fest; eine Zwei-Faktor-Anmeldung
+  von `admin` ist danach ausgeschaltet.
 
 **Sperre nach Fehlversuchen:** Nach fünf falschen Passwörtern für einen Benutzernamen ist die Anmeldung von
 diesem Rechner aus eine Minute gesperrt, danach bei jedem weiteren Fehlversuch doppelt so lange (höchstens eine

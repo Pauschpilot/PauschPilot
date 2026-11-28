@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block titel %}Willkommen{% endblock %}
+{% block inhalt %}
+<section class="start">
+  <h1 class="unsichtbar">PauschPilot – Die clevere Abrechnung von Verpflegungspauschalen</h1>
+  <img class="start-logo" src="{{ url_for('static', filename='pp/logo-comic.webp') }}" alt="PauschPilot" width="360" height="239">
+  <p class="claim">Die clevere Abrechnung von Verpflegungspauschalen</p>
+
+  <form method="post" class="karte anmelde-karte">{{ csrf_feld() }}
+    <h2>Willkommen bei PauschPilot</h2>
+    <p class="hilfe">PauschPilot läuft jetzt auf diesem PC. Leg dein Passwort fest – damit meldest du dich künftig an.
+      Dein Benutzername ist <strong>admin</strong>.</p>
+    <input type="text" name="benutzername" value="admin" autocomplete="username" hidden>
+    <label class="feld">Dein Name <span class="optional">steht auf deinen Abrechnungen</span>
+      <input type="text" name="name" value="{{ name }}" maxlength="80" required autocomplete="name" {% if not name %}autofocus{% endif %}>
+    </label>
+    <label class="feld">Passwort <span class="optional">mind. 8 Zeichen</span>
+      <input type="password" name="neu" minlength="8" required autocomplete="new-password" {% if name %}autofocus{% endif %}>
+    </label>
+    <label class="feld">Passwort wiederholen
+      <input type="password" name="neu2" minlength="8" required autocomplete="new-password">
+    </label>
+    <button class="knopf knopf-haupt" type="submit">Los geht's</button>
+    <p class="hilfe">Passwort später vergessen? PauschPilot schließen und im Programmordner
+      „PauschPilot Passwort zuruecksetzen“ doppelklicken.</p>
+  </form>
+</section>
+{% endblock %}

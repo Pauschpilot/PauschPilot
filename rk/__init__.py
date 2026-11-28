@@ -12,7 +12,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import db, entra, formate, schutz, sicherung, sitzung, sperre
 
-VERSION = "1.18.0"
+VERSION = "1.19.0"
 URHEBER = {"name": "Stephan Wirth", "jahr": "2026"}
 
 # Website und Adresse für Fehlermeldungen, Wünsche und Anpassungen – nur hier ändern
@@ -44,6 +44,8 @@ def create_app(daten: str | None = None) -> Flask:
     app.config["SESSION_COOKIE_NAME"] = ("__Host-" if app.config["HTTPS"] else "") + name
     app.config["SESSION_COOKIE_SECURE"] = app.config["HTTPS"]
     app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
+    # Betrieb auf einem einzelnen PC (Windows-Paket): schaltet erst start_lokal.py über rk/lokal.py ein
+    app.config["LOKAL"] = False
     app.config["MAX_FORM_PARTS"] = 20000
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.config["PERMANENT_SESSION_LIFETIME"] = sitzung.LEBENSDAUER
@@ -88,6 +90,7 @@ def create_app(daten: str | None = None) -> Flask:
     app.jinja_env.globals["URHEBER"] = URHEBER
     app.jinja_env.globals["KONTAKT"] = KONTAKT
     app.jinja_env.globals["INSTANZ"] = app.config["INSTANZ"]
+    app.jinja_env.globals["LOKAL"] = False
     app.jinja_env.globals["entra_aktiv"] = entra.aktiv
     app.jinja_env.globals["NOTFALL_RESET"] = app.config["NOTFALL_RESET"]
 

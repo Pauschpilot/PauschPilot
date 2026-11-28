@@ -44,7 +44,7 @@
     in Zweifelsfällen entscheidet dein Steuerberater. Die Pauschbeträge müssen jedes Jahr mit dem aktuellen BMF-Schreiben abgeglichen werden.</p>
 
   <h3>Deine Daten</h3>
-  <p>PauschPilot läuft auf deinem eigenen Server. Reisen, Abrechnungen, Bewirtungsbelege und Benutzer liegen nur in dessen Datenordner, die
+  <p>PauschPilot läuft auf {% if LOKAL %}diesem PC{% else %}deinem eigenen Server{% endif %}. Reisen, Abrechnungen, Bewirtungsbelege und Benutzer liegen nur in dessen Datenordner, die
     Software sendet keine dieser Daten an Dritte. Für Sicherungen bist du selbst verantwortlich.</p>
   <p>Bewirtungsbelege enthalten die Namen der bewirteten Personen und Fotos der Rechnungen. Die Originalfotos bleiben unverändert gespeichert
     und enthalten oft den Aufnahmeort; die Fassung im PDF hat keine Kamera- und Ortsdaten. Wer welche Belege sieht, regeln die Rollen wie bei
@@ -99,7 +99,7 @@
 
 <section class="abschnitt" id="fremdsoftware">
   <h2>Verwendete Open-Source-Software</h2>
-  <p class="hilfe">PauschPilot baut auf den folgenden Komponenten auf. Sie werden beim Start des Containers aus dem Python Package Index installiert.
+  <p class="hilfe">PauschPilot baut auf den folgenden Komponenten auf. {% if LOKAL %}Sie sind im Programmordner enthalten.{% else %}Sie werden beim Start des Containers aus dem Python Package Index installiert.{% endif %}
     Ihre Lizenzen erlauben Nutzung und Weitergabe unter der Bedingung, dass Urheberrechtsvermerke und Lizenztexte genannt werden – das geschieht hier vollständig.
     Angezeigt wird die tatsächlich installierte Version.</p>
   <div class="tabellenrahmen">
@@ -127,8 +127,11 @@
     <details class="lizenz"><summary>Lizenz Python <span class="leise">PSF-2.0</span></summary><pre class="lizenztext">{{ umgebung.python_text }}</pre></details>
   {% endif %}
   </div>
-  <p class="hilfe">Die Container-Abbilder <code>python:3.12-slim</code> (Debian) und <code>alpine/git</code> bringen weitere Software mit eigenen Lizenzen mit,
-    unter anderem der GPL. Sie werden von Docker Hub geladen und sind nicht Bestandteil von PauschPilot.</p>
+  {% if LOKAL %}<p class="hilfe">Das Windows-Paket bringt Python selbst mit (Build von python-build-standalone) und damit weitere Bibliotheken
+    mit eigenen Lizenzen, unter anderem OpenSSL (Apache-2.0), SQLite, libffi, bzip2, zlib, Expat und mpdecimal. Ihre Lizenztexte liegen im
+    Programmordner im Ordner <code>Lizenzen</code>.</p>
+  {% else %}<p class="hilfe">Die Container-Abbilder <code>python:3.12-slim</code> (Debian) und <code>alpine/git</code> bringen weitere Software mit eigenen Lizenzen mit,
+    unter anderem der GPL. Sie werden von Docker Hub geladen und sind nicht Bestandteil von PauschPilot.</p>{% endif %}
 </section>
 
 <section class="abschnitt karte" id="quellen">

@@ -16,8 +16,8 @@ from flask import (Blueprint, Response, abort, current_app, flash, g, jsonify, r
 from markupsafe import Markup
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import (datev, entra, farben, lizenzen, marke, pdf, sicherung, sitzung, statistik, tipps, unterschrift,
-               zweifaktor)
+from . import (datev, entra, farben, lizenzen, lokal, marke, pdf, sicherung, sitzung, statistik, tipps,
+               unterschrift, zweifaktor)
 from . import belegbild
 from . import bewirtung as bw
 from .berechnung import ART_KURZ, ART_TEXT, INLAND
@@ -38,7 +38,8 @@ bp = Blueprint("rk", __name__)
 # Benutzer legt ein Unternehmer unter „Benutzer“ an. Beim ersten Start gibt es das Konto „admin“
 # mit dem Startpasswort aus RK_PASSWORT (docker-compose.yml); es muss bei der ersten Anmeldung
 # geändert werden.
-OFFEN = {"rk.anmelden", "rk.anmelden_code", "rk.microsoft_start", "rk.microsoft_zurueck", "rk.health", "static"}
+OFFEN = {"rk.anmelden", "rk.anmelden_code", "rk.microsoft_start", "rk.microsoft_zurueck", "rk.health", "rk.lokal_start",
+         "static"}
 OHNE_PASSWORTWECHSEL = {"rk.profil", "rk.passwort_aendern", "rk.abmelden", "rk.ueber", "rk.hilfe",
                         "rk.unterschrift_bild"}
 BENUTZERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,31}$")
@@ -288,7 +289,45 @@ def anmelden():
         return render_template("anmelden.html", benutzername=benutzername)
     for schluessel in ("zf_uid", "zf_pw_v", "zf_zeit", "zf_weiter"):
         session.pop(schluessel, None)
-    return render_template("anmelden.html", benutzername="")
+    # Auf einem einzelnen PC meldet sich meist nur „admin“ an – der Name steht dann schon da
+    return render_template("anmelden.html", benutzername=ADMIN if current_app.config.get("LOKAL") else "")
+
+
+# ---------------------------------------------------------------- Betrieb auf einem einzelnen PC: Start-Link
+# Nur im Windows-Paket (rk/lokal.py): Beim Start öffnet sich der Browser mit /start/<schlüssel>. Hat das Konto
+# „admin“ noch kein eigenes Passwort (erster Start oder „Passwort zurücksetzen“), legst du es hier fest und bist
+# danach angemeldet. Sonst geht es weiter zur Übersicht bzw. zur Anmeldung. Auf einem Server gibt es die Seite nicht.
+@bp.route("/start/<schluessel>", methods=["GET", "POST"])
+def lokal_start(schluessel):
+    if not lokal.schluessel_stimmt(current_app, schluessel):
+        abort(404)
+    con = verbindung()
+    n = con.execute("SELECT * FROM nutzer WHERE benutzername = ?", (ADMIN,)).fetchone()
+    if n is None or n["passwort_hash"] or not n["aktiv"]:
+        return redirect(url_for("rk.uebersicht"))
+    if request.method == "POST":
+        name = _einzeilig(request.form.get("name", ""))[:80]
+        neu = request.form.get("neu", "")
+        fehler = None
+        if not name:
+            fehler = "Bitte trag deinen Namen ein – er steht auf deinen Abrechnungen."
+        elif len(neu) < 8:
+            fehler = "Das Passwort muss mindestens 8 Zeichen lang sein."
+        elif neu != request.form.get("neu2", ""):
+            fehler = "Die beiden Passwörter stimmen nicht überein."
+        if fehler:
+            flash(fehler, "fehler")
+            return render_template("lokal_start.html", name=name)
+        con.execute("UPDATE nutzer SET name = ?, passwort_hash = ?, passwort_version = passwort_version + 1, "
+                    "muss_aendern = 0 WHERE id = ?", (name, generate_password_hash(neu), n["id"]))
+        sitzung.alle_beenden(n["id"])
+        n = con.execute("SELECT * FROM nutzer WHERE id = ?", (n["id"],)).fetchone()
+        _protokoll_fuer(dict(n), "Passwort festgelegt (Start auf diesem PC)")
+        con.commit()
+        antwort = _anmelden_abschliessen(n, url_for("rk.einstellungen_seite"))
+        flash("Willkommen bei PauschPilot! Trag jetzt deine Firmendaten ein.", "ok")  # nach dem Leeren der Sitzung
+        return antwort
+    return render_template("lokal_start.html", name=n["name"] or "")
 
 
 ZWEITER_SCHRITT_SEKUNDEN = 5 * 60

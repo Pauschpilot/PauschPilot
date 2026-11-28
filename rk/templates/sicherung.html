@@ -9,8 +9,10 @@
     <p>Eine ZIP-Datei mit allen {{ anzahl }} Reisen, Benutzern, Einstellungen, Pauschalen, den erstellten Abrechnungen und Bewirtungsbelegen.
       Sie ist zurzeit {{ groesse }} groß.</p>
     {% if knapp %}<p class="meldung meldung-warn">Die Sicherung ist bald zu groß, um sie hier wieder einzuspielen (höchstens {{ grenze }}).
-      Sichere unbedingt auch den Datenordner auf dem Server – den kannst du unabhängig von dieser Grenze zurückkopieren.</p>{% endif %}
-    <p class="hilfe">Alle Daten liegen im Ordner <code>data</code> neben der docker-compose.yml. Nimm diesen Ordner in die regelmäßige Datensicherung deines Servers auf, dann ist alles automatisch gesichert.</p>
+      Sichere unbedingt auch den Datenordner auf {% if LOKAL %}diesem PC{% else %}dem Server{% endif %} – den kannst du unabhängig von dieser Grenze zurückkopieren.</p>{% endif %}
+    {% if LOKAL %}<p class="hilfe">Alle Daten liegen auf diesem PC im Ordner <code>{{ config.DATEN }}</code>. Lade die Sicherung regelmäßig herunter
+      und leg sie woanders ab, zum Beispiel auf einem USB-Stick oder Netzlaufwerk – sonst sind die Daten weg, wenn der PC kaputtgeht.</p>
+    {% else %}<p class="hilfe">Alle Daten liegen im Ordner <code>data</code> neben der docker-compose.yml. Nimm diesen Ordner in die regelmäßige Datensicherung deines Servers auf, dann ist alles automatisch gesichert.</p>{% endif %}
     <div class="karte-aktion"><a class="knopf knopf-haupt" href="{{ url_for('rk.sicherung_herunterladen') }}">Sicherung herunterladen</a></div>
   </section>
   <section class="abschnitt karte karte-spalte">

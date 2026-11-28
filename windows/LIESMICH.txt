@@ -1,0 +1,78 @@
+PauschPilot {VERSION} für Windows
+==============================================================================
+
+PauschPilot läuft hier direkt auf deinem PC – ohne Server, ohne Docker und ohne
+Installation. Es ist nur an diesem PC erreichbar, nicht im Netzwerk.
+
+
+So geht es los
+--------------
+1. Das ZIP vollständig entpacken, zum Beispiel nach Dokumente\PauschPilot.
+   Nicht direkt aus dem ZIP heraus starten.
+2. Im entpackten Ordner „PauschPilot starten“ doppelklicken.
+3. Der Browser öffnet sich. Beim ersten Start legst du dort deinen Namen und
+   dein Passwort fest. Dein Benutzername ist „admin“.
+4. Das schwarze Fenster offen lassen, solange du mit PauschPilot arbeitest.
+   Zum Beenden das Fenster schließen.
+
+Läuft PauschPilot schon, öffnet ein weiterer Doppelklick nur den Browser.
+Tipp: Rechtsklick auf „PauschPilot starten“ → „Senden an“ → „Desktop
+(Verknüpfung erstellen)“ legt eine Verknüpfung auf den Desktop.
+
+
+Windows warnt beim ersten Start?
+--------------------------------
+PauschPilot ist kostenlos und nicht digital signiert. Deshalb zeigt Windows
+beim ersten Start eventuell „Der Computer wurde durch Windows geschützt“ oder
+eine Sicherheitswarnung. Klick dann auf „Weitere Informationen“ und
+„Trotzdem ausführen“ bzw. auf „Ausführen“.
+
+Weniger Warnungen gibt es, wenn du vor dem Entpacken mit der rechten Maustaste
+auf das ZIP klickst → „Eigenschaften“ → unten „Zulassen“ anhaken → „OK“.
+
+Lade PauschPilot nur von {WEBSITE} oder von github.com/pauschpilot/PauschPilot.
+
+
+Deine Daten
+-----------
+Alle Reisen, Abrechnungen und Belege liegen getrennt vom Programmordner in
+    %LOCALAPPDATA%\PauschPilot
+(meist C:\Users\<dein Name>\AppData\Local\PauschPilot). Der genaue Ordner
+steht im Fenster von PauschPilot und in der Hilfe.
+
+Lade in PauschPilot unter „Sicherung und Protokoll“ regelmäßig die Sicherung
+herunter und leg sie woanders ab, zum Beispiel auf einem USB-Stick oder einem
+Netzlaufwerk. Geht der PC kaputt, sind die Daten sonst weg.
+
+
+Neue Version
+------------
+1. In PauschPilot die Sicherung herunterladen.
+2. PauschPilot beenden (Fenster schließen).
+3. Das neue ZIP entpacken und von dort „PauschPilot starten“.
+4. Den alten Programmordner kannst du danach löschen. Deine Daten bleiben
+   erhalten.
+
+Neue Versionen gibt es auf {WEBSITE}.
+
+
+Passwort vergessen?
+-------------------
+PauschPilot beenden und „PauschPilot Passwort zuruecksetzen“ doppelklicken.
+Danach legst du im Browser ein neues Passwort fest.
+
+
+Fehler, Wünsche und Fragen
+--------------------------
+{EMAIL}
+
+
+Lizenz
+------
+PauschPilot ist kostenlos. Es gilt die PolyForm Shield License 1.0.0,
+Copyright © {JAHR} {URHEBER} (siehe LICENSE.txt).
+
+Mitgeliefert sind Python und weitere Open-Source-Software. Ihre Lizenztexte
+stehen im Ordner „Lizenzen“ und in PauschPilot unter „Über PauschPilot“.
+
+Steuerliche Angaben ohne Gewähr – PauschPilot ersetzt keine Steuerberatung.

@@ -6,7 +6,7 @@
 {% if n.muss_aendern %}
 <p class="meldung meldung-warn" id="pflicht">Bitte leg zuerst ein eigenes Passwort fest.
   {% if n.passwort_hash %}Das Startpasswort hat dir jemand anderes gegeben, deshalb gilt es nur für die erste Anmeldung.
-  {% else %}Du nutzt noch das Startpasswort aus der docker-compose.yml.{% endif %}
+  {% elif not LOKAL %}Du nutzt noch das Startpasswort aus der docker-compose.yml.{% endif %}
   Danach geht es normal weiter.</p>
 {% endif %}
 
@@ -51,7 +51,9 @@
     </div>
     <button class="knopf {{ 'knopf-haupt' if n.muss_aendern }}" type="submit">Passwort ändern</button>
   </form>
-  {% if ist_admin %}
+  {% if ist_admin and LOKAL %}
+  <p class="hilfe">Passwort vergessen? PauschPilot schließen und im Programmordner „PauschPilot Passwort zuruecksetzen“ doppelklicken – dann legst du im Browser ein neues fest.</p>
+  {% elif ist_admin %}
   <p class="hilfe">Passwort vergessen? In der docker-compose.yml <code>RK_PASSWORT_ZURUECKSETZEN: "ja"</code> eintragen und das Projekt neu starten –
     dann gilt für das Konto „admin“ wieder das Startpasswort. Danach die Zeile wieder entfernen.</p>
   {% elif ist_unternehmer %}
@@ -82,7 +84,7 @@
   </form>
   <p class="hilfe">Neue Codes ersetzen die bisherigen. Handy verloren und keine Codes mehr?
     {% if ist_admin %}Ein anderer Unternehmer kann die Zwei-Faktor-Anmeldung unter „Benutzer“ zurücksetzen. Gibt es keinen,
-    hilft <code>RK_PASSWORT_ZURUECKSETZEN</code> (siehe README, Abschnitt Passwort) – das schaltet sie für „admin“ mit aus.
+    hilft {% if LOKAL %}„PauschPilot Passwort zuruecksetzen“ im Programmordner{% else %}<code>RK_PASSWORT_ZURUECKSETZEN</code> (siehe README, Abschnitt Passwort){% endif %} – das schaltet sie für „admin“ mit aus.
     {% elif ist_unternehmer %}Ein anderer Unternehmer kann die Zwei-Faktor-Anmeldung unter „Benutzer“ zurücksetzen.
     {% else %}Dein Arbeitgeber kann die Zwei-Faktor-Anmeldung unter „Benutzer“ zurücksetzen.{% endif %}</p>
   {% else %}
