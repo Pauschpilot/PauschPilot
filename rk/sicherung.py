@@ -5,7 +5,7 @@ sie vollständig, bevor sich am laufenden Stand etwas ändert:
 - Größe der Datei und der ausgepackten Einträge ist begrenzt; ausgepackt wird Stück für Stück (keine ZIP-Bombe).
 - Die Datenbank muss unversehrt sein und darf nur Tabellen und Indizes enthalten. Trigger, Ansichten und
   berechnete Spalten legt PauschPilot nie an – eine Sicherung damit wird abgelehnt. Fremde Tabellen fallen weg.
-- Dateinamen der Abrechnungen dürfen keine Ordnerangaben enthalten.
+- Dateinamen der Abrechnungen und Bewirtungsbelege dürfen keine Ordnerangaben enthalten.
 - Es muss mindestens ein aktives Unternehmer-Konto geben.
 Alles wird in einem Arbeitsordner im Datenordner vorbereitet und erst danach ausgetauscht. Während des Austauschs
 nimmt PauschPilot keine anderen Anfragen an; geht dabei etwas schief, kommt der alte Stand zurück. Danach bekommt
@@ -26,7 +26,8 @@ from urllib.parse import quote
 from flask import current_app, g, jsonify, request
 
 from . import marke
-from .db import (ABRECHNUNGSDATEI, aktualisieren, datenordner, db_pfad, neuer_geheimschluessel, protokolliere,
+from .db import (ABRECHNUNGSDATEI, BEWIRTUNGSDATEI, aktualisieren, datenordner, db_pfad, neuer_geheimschluessel,
+                 protokolliere,
                  schliessen, verbindung)
 
 MB = 1024 * 1024
@@ -38,6 +39,7 @@ WARTEN_SEKUNDEN = 20            # so lange wartet die Wiederherstellung, bis and
 ARBEITSORDNER = ".wiederherstellung-"
 DB_NAME = "reisekosten.sqlite"
 LOGO_NAME = re.compile(r"(kopf|pdf)\.(svg|png|jpe?g)", re.IGNORECASE)
+DATEIORDNER = ("abrechnungen", "bewirtungen", "logo")  # Unterordner mit Dateien, die in die Sicherung gehören
 WARTUNG_TEXT = "PauschPilot spielt gerade eine Sicherung ein. Bitte lade die Seite in einer Minute neu."
 
 
@@ -162,14 +164,14 @@ def groesse() -> int:
     ordner = datenordner()
     summe = 0
     for datei in [db_pfad(), Path(str(db_pfad()) + "-wal")] + [
-            f for unterordner in ("abrechnungen", "logo") for f in (ordner / unterordner).glob("*")]:
+            f for unterordner in DATEIORDNER for f in (ordner / unterordner).glob("*")]:
         if datei.is_file():
             summe += datei.stat().st_size
     return summe
 
 
 def schreiben(datei) -> None:
-    """Schreibt die Sicherung (Datenbank, Abrechnungen, Logos) als ZIP in eine geöffnete Datei."""
+    """Schreibt die Sicherung (Datenbank, Abrechnungen, Bewirtungsbelege, Logos) als ZIP in eine geöffnete Datei."""
     ordner = datenordner()
     with tempfile.TemporaryDirectory() as tmp:
         kopie = Path(tmp) / DB_NAME
@@ -178,7 +180,7 @@ def schreiben(datei) -> None:
         ziel.close()
         with zipfile.ZipFile(datei, "w", zipfile.ZIP_DEFLATED) as z:
             z.write(kopie, DB_NAME)
-            for unterordner in ("abrechnungen", "logo"):
+            for unterordner in DATEIORDNER:
                 for f in sorted((ordner / unterordner).glob("*")):
                     if f.is_file():
                         z.write(f, f"{unterordner}/{f.name}")
@@ -194,6 +196,8 @@ def _ziel(name: str) -> Path | None:
         return None
     ordner, datei = teile
     if ordner == "abrechnungen" and ABRECHNUNGSDATEI.fullmatch(datei):
+        return Path(ordner, datei)
+    if ordner == "bewirtungen" and BEWIRTUNGSDATEI.fullmatch(datei):
         return Path(ordner, datei)
     if ordner == "logo" and LOGO_NAME.fullmatch(datei):
         art, endung = datei.rsplit(".", 1)
@@ -314,6 +318,12 @@ def _datenbank_vorbereiten(pfad: Path) -> dict:
                 for (wert,) in con.execute(f"SELECT {spalte} FROM abrechnungen WHERE {spalte} IS NOT NULL"):
                     if not ABRECHNUNGSDATEI.fullmatch(str(wert)):
                         raise Abgelehnt("Die Sicherung enthält ungültige Dateinamen bei den Abrechnungen.")
+            for tabelle, spalten_ in (("bewirtungen", ("pdf", "pdf_storno")),
+                                      ("bewirtung_dateien", ("original", "ansicht", "aufbereitet"))):
+                for spalte in spalten_:
+                    for (wert,) in con.execute(f"SELECT {spalte} FROM {tabelle} WHERE {spalte} IS NOT NULL"):
+                        if not BEWIRTUNGSDATEI.fullmatch(str(wert)):
+                            raise Abgelehnt("Die Sicherung enthält ungültige Dateinamen bei den Bewirtungsbelegen.")
             unternehmer = [z[0] for z in con.execute(
                 "SELECT benutzername FROM nutzer WHERE rolle = 'unternehmer' AND aktiv = 1 ORDER BY benutzername")]
             if not unternehmer:
@@ -324,6 +334,7 @@ def _datenbank_vorbereiten(pfad: Path) -> dict:
             bericht = {"unternehmer": unternehmer,
                        "reisen": con.execute("SELECT COUNT(*) FROM reisen").fetchone()[0],
                        "abrechnungen": con.execute("SELECT COUNT(*) FROM abrechnungen").fetchone()[0],
+                       "bewirtungen": con.execute("SELECT COUNT(*) FROM bewirtungen").fetchone()[0],
                        "entfernt": [name for _, name in fremd]}
             con.commit()
         finally:
@@ -419,6 +430,7 @@ def wiederherstellen(quelle, dateiname: str) -> dict:
                 protokolliere("Sicherung wiederhergestellt", dateiname[:200],
                               {"kopie_vorher": kopie.name, "aktive_unternehmer": bericht["unternehmer"],
                                "reisen": bericht["reisen"], "abrechnungen": bericht["abrechnungen"],
+                               "bewirtungen": bericht["bewirtungen"],
                                "entfernt": bericht["entfernt"], "uebersprungen": bericht["uebersprungen"]})
                 verbindung().commit()
             except sqlite3.DatabaseError:

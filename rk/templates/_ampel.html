@@ -1,7 +1,8 @@
 {# Status einer Reise als Ampel: rot = Entwurf, gelb = festgeschrieben (wartet auf Freigabe),
    grün = freigegeben, aus = storniert. Der Text steht immer dabei – die Farbe allein trägt keine Information. #}
-{% macro ampel(status, erstattet_am=None, gross=False) -%}
-{% set info = status_info.get(status) or status_info['entwurf'] %}
+{% macro ampel(status, erstattet_am=None, gross=False, infos=None) -%}
+{% set texte = infos or status_info %}
+{% set info = texte.get(status) or texte['entwurf'] %}
 {# Freigegeben und erstattet = Endzustand: grüne Ampel mit „Erstattet“ #}
 {% set fertig = erstattet_am and status == 'freigegeben' %}
 <span class="status status-{{ status }}{{ ' status-erstattet' if fertig }}{{ ' gross' if gross }}"

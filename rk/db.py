@@ -95,8 +95,69 @@ CREATE TABLE IF NOT EXISTS sitzungen (
     erstellt TEXT NOT NULL,
     zuletzt TEXT NOT NULL
 );
+-- Bewirtungsbelege (ab 1.18): Eigenbeleg über eine geschäftliche Bewirtung (§ 4 Abs. 5 Satz 1 Nr. 2 EStG).
+-- Beträge in Cent der Rechnungswährung; betrag_eur nur bei fremder Währung (in Euro bezahlt bzw. umgerechnet).
+CREATE TABLE IF NOT EXISTS bewirtungen (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nr TEXT UNIQUE,
+    nutzer_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'entwurf',
+    tag TEXT NOT NULL,
+    lokal TEXT NOT NULL DEFAULT '',
+    anschrift TEXT NOT NULL DEFAULT '',
+    land TEXT NOT NULL DEFAULT 'Deutschland',
+    anlass TEXT NOT NULL DEFAULT '',
+    teilnehmer_json TEXT NOT NULL DEFAULT '[]',
+    selbst_dabei INTEGER NOT NULL DEFAULT 1,
+    waehrung TEXT NOT NULL DEFAULT 'EUR',
+    betrag INTEGER NOT NULL DEFAULT 0,
+    trinkgeld INTEGER NOT NULL DEFAULT 0,
+    betrag_eur INTEGER,
+    trinkgeld_nachweis TEXT NOT NULL DEFAULT '',
+    zahlart TEXT NOT NULL DEFAULT 'firma',
+    rechnung_nr TEXT NOT NULL DEFAULT '',
+    handschriftlich INTEGER NOT NULL DEFAULT 0,
+    begruendung TEXT NOT NULL DEFAULT '',
+    notiz TEXT NOT NULL DEFAULT '',
+    kopie_von INTEGER,
+    erstellt TEXT,
+    geaendert TEXT,
+    festgeschrieben_am TEXT,
+    freigegeben_am TEXT,
+    freigegeben_von TEXT,
+    erstattet_am TEXT,
+    storniert_am TEXT,
+    storniert_von TEXT,
+    storno_grund TEXT,
+    unterschrift_json TEXT,
+    pdf TEXT,
+    pdf_storno TEXT,
+    pdf_pruefsumme TEXT
+);
+-- Anlagen zu Bewirtungsbelegen (ab 1.18): Foto oder PDF der Rechnung, Kartenbeleg, Quittung. Das Original bleibt
+-- unverändert; bei Fotos gibt es dazu eine Ansicht (zum Ecken-Ziehen) und die aufbereitete Fassung für das PDF.
+-- Ecken relativ (0 bis 1) im Uhrzeigersinn ab oben links, Drehung im Uhrzeigersinn in Grad.
+CREATE TABLE IF NOT EXISTS bewirtung_dateien (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bewirtung_id INTEGER NOT NULL,
+    art TEXT NOT NULL DEFAULT 'rechnung',
+    typ TEXT NOT NULL,
+    original TEXT NOT NULL,
+    dateiname TEXT NOT NULL DEFAULT '',
+    ansicht TEXT,
+    aufbereitet TEXT,
+    ecken_json TEXT,
+    erkannt INTEGER NOT NULL DEFAULT 0,
+    drehung INTEGER NOT NULL DEFAULT 0,
+    farbe INTEGER NOT NULL DEFAULT 0,
+    seiten INTEGER NOT NULL DEFAULT 1,
+    pruefsumme TEXT NOT NULL,
+    hochgeladen TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_reisen_ende ON reisen(ende);
 CREATE INDEX IF NOT EXISTS idx_sitzungen_nutzer ON sitzungen(nutzer_id);
+CREATE INDEX IF NOT EXISTS idx_bewirtungen_nutzer ON bewirtungen(nutzer_id);
+CREATE INDEX IF NOT EXISTS idx_bewirtung_dateien ON bewirtung_dateien(bewirtung_id);
 """
 
 # Assistenz: Mitarbeiterin, der die Unternehmer die Freigabe der Reisen anderer Mitarbeiter übertragen
@@ -147,6 +208,7 @@ def datenordner() -> Path:
     p = Path(current_app.config["DATEN"])
     p.mkdir(parents=True, exist_ok=True)
     (p / "abrechnungen").mkdir(exist_ok=True)
+    (p / "bewirtungen").mkdir(exist_ok=True)
     return p
 
 
@@ -158,14 +220,27 @@ def db_pfad() -> Path:
 ABRECHNUNGSDATEI = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,150}\.(pdf|csv)", re.IGNORECASE)
 
 
+# Dateien der Bewirtungsbelege im Ordner „bewirtungen“: PDFs sowie Fotos und PDFs der Rechnungen
+BEWIRTUNGSDATEI = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,150}\.(pdf|jpg|jpeg|png)", re.IGNORECASE)
+
+
+def _datei_im_ordner(unterordner: str, muster: re.Pattern, name) -> Path | None:
+    if not isinstance(name, str) or not muster.fullmatch(name):
+        return None
+    ordner = (datenordner() / unterordner).resolve()
+    pfad = (ordner / name).resolve()
+    return pfad if pfad.parent == ordner else None
+
+
 def abrechnungsdatei(name) -> Path | None:
     """Pfad einer Datei im Ordner „abrechnungen“, oder None. Die Namen stehen in der Datenbank – eine fremde
     Sicherung darf damit weder Dateien außerhalb des Ordners lesen noch dort welche anlegen."""
-    if not isinstance(name, str) or not ABRECHNUNGSDATEI.fullmatch(name):
-        return None
-    ordner = (datenordner() / "abrechnungen").resolve()
-    pfad = (ordner / name).resolve()
-    return pfad if pfad.parent == ordner else None
+    return _datei_im_ordner("abrechnungen", ABRECHNUNGSDATEI, name)
+
+
+def bewirtungsdatei(name) -> Path | None:
+    """Pfad einer Datei im Ordner „bewirtungen“, oder None (gleiche Regeln wie bei den Abrechnungen)."""
+    return _datei_im_ordner("bewirtungen", BEWIRTUNGSDATEI, name)
 
 
 def verbindung() -> sqlite3.Connection:
@@ -243,7 +318,10 @@ def _migrieren(con):
                                  ("nutzer", "tipps", "INTEGER NOT NULL DEFAULT 1"),
                                  # ab 1.17: Anmeldung mit Microsoft Entra ID (Adresse, Objekt-ID, nur Microsoft)
                                  ("nutzer", "ms_adresse", "TEXT NOT NULL DEFAULT ''"), ("nutzer", "ms_oid", "TEXT"),
-                                 ("nutzer", "ms_nur", "INTEGER NOT NULL DEFAULT 0")):
+                                 ("nutzer", "ms_nur", "INTEGER NOT NULL DEFAULT 0"),
+                                 # ab 1.18: Bewirtungsbeleg zu einer Reise, Mahlzeit (f, m, a) für die Kürzung
+                                 ("bewirtungen", "reise_id", "INTEGER"),
+                                 ("bewirtungen", "mahlzeit", "TEXT NOT NULL DEFAULT ''")):
         if _spalte_fehlt(con, tabelle, spalte):
             con.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} {typ}")
     # Status je Reise (ab 1.11): entwurf → festgeschrieben → freigegeben, oder storniert.

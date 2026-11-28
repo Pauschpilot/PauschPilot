@@ -7,7 +7,8 @@
     <h1>PauschPilot {{ VERSION }}</h1>
     <p class="claim-klein">Die clevere Abrechnung von Verpflegungspauschalen</p>
     <p>Erfasst Dienstreisen, rechnet Verpflegungsmehraufwand nach § 9 Abs. 4a EStG mit den Pauschbeträgen für In- und Ausland,
-      erstellt die Abrechnung als PDF und die Buchungen als DATEV-Datei für den Steuerberater.</p>
+      erstellt die Abrechnung als PDF und die Buchungen als DATEV-Datei für den Steuerberater. Dazu kommen Bewirtungsbelege mit dem Foto
+      der Rechnung als Anlage.</p>
     <p class="copyright">Copyright © {{ URHEBER.jahr }} {{ URHEBER.name }}</p>
   </div>
 </section>
@@ -43,8 +44,11 @@
     in Zweifelsfällen entscheidet dein Steuerberater. Die Pauschbeträge müssen jedes Jahr mit dem aktuellen BMF-Schreiben abgeglichen werden.</p>
 
   <h3>Deine Daten</h3>
-  <p>PauschPilot läuft auf deinem eigenen Server. Reisen, Abrechnungen und Benutzer liegen nur in dessen Datenordner, die Software sendet
-    keine dieser Daten an Dritte. Für Sicherungen bist du selbst verantwortlich.</p>
+  <p>PauschPilot läuft auf deinem eigenen Server. Reisen, Abrechnungen, Bewirtungsbelege und Benutzer liegen nur in dessen Datenordner, die
+    Software sendet keine dieser Daten an Dritte. Für Sicherungen bist du selbst verantwortlich.</p>
+  <p>Bewirtungsbelege enthalten die Namen der bewirteten Personen und Fotos der Rechnungen. Die Originalfotos bleiben unverändert gespeichert
+    und enthalten oft den Aufnahmeort; die Fassung im PDF hat keine Kamera- und Ortsdaten. Wer welche Belege sieht, regeln die Rollen wie bei
+    den Reisen.</p>
 </section>
 
 <section class="abschnitt karte" id="name-und-logo">
@@ -132,5 +136,7 @@
   <p>Inlandspauschalen: § 9 Abs. 4a EStG. Auslandspauschalen ab 2026: BMF-Schreiben vom 5. Dezember 2025 zu den Pauschbeträgen für
     Verpflegungsmehraufwendungen und Übernachtungskosten bei Auslandsdienstreisen. Gesetze und amtliche Schreiben sind als amtliche Werke
     nach § 5 Urheberrechtsgesetz frei verwendbar.</p>
+  <p>Bewirtungsbelege: § 4 Abs. 5 Satz 1 Nr. 2 EStG und BMF-Schreiben vom 19. November 2025 zur steuerlichen Anerkennung von Aufwendungen
+    für die Bewirtung von Personen aus geschäftlichem Anlass.</p>
 </section>
 {% endblock %}

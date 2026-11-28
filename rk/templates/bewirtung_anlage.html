@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block titel %}{{ a.art_text }} – {{ b.nr }}{% endblock %}
+{% block inhalt %}
+<div class="leiste">
+  <h1>{{ a.art_text }} zu {{ b.nr }}</h1>
+  <a class="leise" href="{{ url_for('rk.bewirtung', bw_id=b.id) }}#anlagen">Zurück zum Beleg</a>
+</div>
+{% if aenderbar %}
+<p class="hilfe breit">Zieh die vier Punkte auf die Ecken des Belegs. PauschPilot zieht ihn dann gerade und macht ihn gut lesbar;
+  rechts siehst du, wie er ins PDF kommt.{% if not a.erkannt %} <strong class="warn-text">Die Ränder wurden nicht sicher erkannt – bitte prüfen.</strong>{% endif %}</p>
+{% endif %}
+<form method="post" class="anlage-raster" id="anlageform">{{ csrf_feld() }}
+  <input type="hidden" name="ecken" id="ecken" value="{{ ecken|tojson }}">
+  <section class="anlage-foto">
+    <h2>Foto</h2>
+    <div class="ecken-rahmen">
+      <img src="{{ url_for('rk.bewirtung_anlage_datei', bw_id=b.id, anlage_id=a.id, variante='ansicht') }}" alt="Foto der Anlage"
+           width="{{ groesse[0] }}" height="{{ groesse[1] }}">
+      {% set r = ([groesse[0], groesse[1]]|max) * 0.035 %}
+      <svg class="ecken-svg" id="ecken-svg" viewBox="0 0 {{ groesse[0] }} {{ groesse[1] }}" preserveAspectRatio="none" role="group"
+           aria-label="Ecken des Belegs">
+        <polygon id="ecken-linie" points="{% for p in ecken %}{{ p[0] * groesse[0] }},{{ p[1] * groesse[1] }} {% endfor %}"></polygon>
+        {% if aenderbar %}{% for p in ecken %}<circle class="ecke" cx="{{ p[0] * groesse[0] }}" cy="{{ p[1] * groesse[1] }}" r="{{ r }}" tabindex="0"
+          aria-label="{{ ['Ecke oben links', 'Ecke oben rechts', 'Ecke unten rechts', 'Ecke unten links'][loop.index0] }} – mit den Pfeiltasten verschieben"></circle>{% endfor %}{% endif %}
+      </svg>
+    </div>
+    {% if aenderbar %}
+    <div class="knoepfe anlage-knoepfe">
+      <button class="knopf knopf-klein" type="submit" name="aktion" value="automatisch">Ränder neu erkennen</button>
+      <button class="knopf knopf-klein" type="submit" name="aktion" value="ganz">Ganzes Bild</button>
+      <button class="knopf knopf-klein" type="submit" name="aktion" value="links" title="90° gegen den Uhrzeigersinn">Links drehen</button>
+      <button class="knopf knopf-klein" type="submit" name="aktion" value="rechts" title="90° im Uhrzeigersinn">Rechts drehen</button>
+    </div>
+    {% endif %}
+  </section>
+  <section class="anlage-ergebnis">
+    <h2>So kommt es ins PDF</h2>
+    <a href="{{ url_for('rk.bewirtung_anlage_datei', bw_id=b.id, anlage_id=a.id, variante='bild') }}" target="_blank">
+      <img src="{{ url_for('rk.bewirtung_anlage_datei', bw_id=b.id, anlage_id=a.id, variante='bild') }}?v={{ a.stand }}" alt="Aufbereitete Fassung"></a>
+    {% if aenderbar %}
+    <label class="haken"><input type="checkbox" name="farbe" value="1" {% if a.farbe %}checked{% endif %}> In Farbe statt Schwarzweiß {{ tipp("bw.farbe") }}</label>
+    <div class="knoepfe">
+      <button class="knopf" type="submit" name="aktion" value="vorschau">Ergebnis aktualisieren</button>
+      <button class="knopf knopf-haupt" type="submit" name="aktion" value="speichern">Übernehmen</button>
+    </div>
+    {% endif %}
+    <p class="hilfe">Das Original bleibt unverändert gespeichert.
+      <a href="{{ url_for('rk.bewirtung_anlage_datei', bw_id=b.id, anlage_id=a.id, variante='original') }}" target="_blank">Original öffnen</a></p>
+  </section>
+</form>
+{% endblock %}
+{% block skripte %}
+{% if aenderbar %}<script src="{{ url_for('static', filename='bewirtung.js') }}?v={{ VERSION }}"></script>{% endif %}
+{% endblock %}

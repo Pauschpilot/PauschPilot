@@ -74,7 +74,19 @@
     {% endif %}
   </div>
 </section>
-{% elif kopie %}
+{% endif %}
+{% if bw_offen %}
+<section class="meldung meldung-warn" aria-label="Bewirtungen zu dieser Reise">
+  {% for w in bw_offen %}{{ w.text }} <a href="{{ url_for('rk.bewirtung', bw_id=w.id) }}">Beleg öffnen</a><br>{% endfor %}
+  Der Arbeitgeber hat das Essen bezahlt, deshalb wird die Verpflegungspauschale an diesem Tag gekürzt.
+  {% if not fest %}Hak die Mahlzeit unten in der Tabelle an.
+  {% elif aktionen.freigeben %}Gib die Reise so nicht frei, sondern storniere sie mit Grund –
+    dann kann {{ reisender.name or reisender.benutzername }} eine korrigierte Kopie festschreiben.
+  {% elif aktionen.stornieren %}Storniere die Reise und korrigiere eine Kopie.
+  {% else %}Für eine Korrektur muss die Reise storniert und als Kopie neu festgeschrieben werden.{% endif %}
+</section>
+{% endif %}
+{% if not r.id and kopie %}
 <p class="meldung meldung-info">Kopie von Reise {{ kopie.nr }}: Prüfe und korrigiere die Angaben und speichere sie als neue Reise.</p>
 {% endif %}
 
@@ -163,9 +175,11 @@
       </div>
       <details class="randhinweis">
         <summary>Flug- oder Schiffsreise über mehrere Tage?</summary>
-        <p class="hilfe">Bei einem Flug gilt ein Land erst mit der Landung als erreicht. Dauert der Flug mehr als zwei Kalendertage, gilt für die Tage
+        <p class="hilfe">Bei einem Flug gilt ein Land erst mit der Landung als erreicht, eine Zwischenlandung nur, wenn du
+          dort übernachten musst. Dauert der Flug mehr als zwei Kalendertage, gilt für die Tage
           zwischen Abflug und Landung der Satz für Österreich. Auf einer Schiffsreise gilt der Satz für Luxemburg, an den Tagen der Ein- und
-          Ausschiffung der des Hafenorts (R 9.6 Abs. 3 LStR). Wähl dafür „Mehrere Länder: Land je Tag wählen“ und stell die Länder entsprechend ein.</p>
+          Ausschiffung der des Hafenorts; für das Personal deutscher Staatsschiffe und von Handelsschiffen unter deutscher Flagge
+          auf hoher See an Bord der Inlandssatz (R 9.6 Abs. 3 LStR). Wähl dafür „Mehrere Länder: Land je Tag wählen“ und stell die Länder entsprechend ein.</p>
       </details>
       <div class="tagtabelle-rahmen">
         <table class="tagtabelle" id="tagtabelle">
@@ -240,7 +254,8 @@
       {% if fest and fest_erg %}{% for w in fest_erg.warnungen %}<li>{{ w }}</li>{% endfor %}{% endif %}
     </ul>
     {% if r.id and aktionen.kopieren %}
-    <p class="nebenaktionen"><a href="{{ url_for('rk.reise', vorlage=r.id) }}">Als Vorlage für neue Reise nutzen</a></p>
+    <p class="nebenaktionen"><a href="{{ url_for('rk.reise', vorlage=r.id) }}">Als Vorlage für neue Reise nutzen</a>
+      {% if r.nutzer_id == nutzer_id_ich and r.status != 'storniert' %}<br><a href="{{ url_for('rk.bewirtung', reise=r.id) }}">Bewirtungsbeleg zu dieser Reise</a>{% endif %}</p>
     {% endif %}
   </aside>
 </form>
@@ -259,6 +274,7 @@
     {% if r.erstattet_am %}<li>Vom Firmenkonto erstattet am {{ r.erstattet_am|datum }}</li>{% endif %}
     {% if r.storniert_am %}<li>Storniert am {{ r.storniert_am|datum }}{% if r.storniert_von %} von {{ wer_text(r.storniert_von) }}{% endif %}{% if r.storno_grund %}: „{{ r.storno_grund }}“{% endif %}</li>{% endif %}
     {% for k in kopien %}<li>Kopie erstellt: <a href="{{ url_for('rk.reise', reise_id=k.id) }}">{{ k.nr }}</a></li>{% endfor %}
+    {% for x in bewirtungen %}<li>Bewirtungsbeleg {% if x.link %}<a href="{{ x.link }}">{{ x.nr }}</a>{% else %}{{ x.nr }}{% endif %} am {{ x.tag|datum }}{% if x.mahlzeit_text %} ({{ x.mahlzeit_text }}){% endif %}: {{ x.lokal }}</li>{% endfor %}
   </ul>
   {% if loeschbar %}
   <form method="post" action="{{ url_for('rk.reise_loeschen', reise_id=r.id) }}" class="loeschen"

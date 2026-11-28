@@ -117,7 +117,7 @@
   <div class="unterschrift-vorschau">
     <img src="{{ url_for('rk.unterschrift_bild') }}?v={{ unterschrift_seit|replace(':', '') }}" alt="Deine hinterlegte Unterschrift">
   </div>
-  <p class="hilfe">Hochgeladen am {{ unterschrift_seit|datum }}. Du hast zugestimmt, dass PauschPilot sie auf deine Reisekostenabrechnungen druckt.
+  <p class="hilfe">Hochgeladen am {{ unterschrift_seit|datum }}. Du hast zugestimmt, dass PauschPilot sie auf deine Reisekostenabrechnungen und Bewirtungsbelege druckt.
     Ziehst du die Zustimmung zurück, wird die Unterschrift gelöscht; bereits erstellte Abrechnungen behalten sie.
     Für eine neue Unterschrift erst diese löschen, dann die neue hochladen.</p>
   <form method="post" action="{{ url_for('rk.unterschrift_loeschen') }}" class="knoepfe"
@@ -129,7 +129,7 @@
     <label class="feld kurz">Foto oder Scan deiner Unterschrift {{ tipp("profil.unterschrift_datei") }} <span class="optional">PNG oder JPG, bis 8 MB</span>
       <input type="file" name="datei" accept=".png,.jpg,.jpeg,image/png,image/jpeg" required></label>
     <label class="haken"><input type="checkbox" name="einverstanden" value="1" required>
-      Ich bin einverstanden, dass PauschPilot diese Unterschrift auf meine Reisekostenabrechnungen druckt. {{ tipp("profil.einverstanden") }}</label>
+      Ich bin einverstanden, dass PauschPilot diese Unterschrift auf meine Reisekostenabrechnungen und Bewirtungsbelege druckt. {{ tipp("profil.einverstanden") }}</label>
     <p class="hilfe">Am besten mit dunklem Stift auf weißem Papier unterschreiben und abfotografieren. PauschPilot schneidet den Rand ab
       und macht den Hintergrund durchsichtig. Hier im Profil siehst nur du sie; sonst erscheint sie nur auf den Abrechnungen.</p>
     <button class="knopf knopf-haupt" type="submit">Unterschrift hochladen</button>

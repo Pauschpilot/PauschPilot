@@ -1,0 +1,304 @@
+{% extends "base.html" %}
+{% block titel %}{{ b.nr or 'Neuer Bewirtungsbeleg' }}{% endblock %}
+{% from "_ampel.html" import ampel with context %}
+{% block inhalt %}
+{% set fremd = person.id != nutzer_id_ich %}
+{% set a = aktionen %}
+<div class="leiste">
+  <h1>{% if b.nr %}Bewirtungsbeleg {{ b.nr }}{% else %}Neuer Bewirtungsbeleg{% endif %}{% if fremd %} <span class="wer-titel">– {{ person.name or person.benutzername }}</span>{% endif %}</h1>
+  <a class="leise" href="{{ zurueck_url }}">{{ 'Zurück zur Freigabe' if g.menue == 'freigabe' else 'Zurück zur Übersicht' }}</a>
+</div>
+
+{% if b.id %}
+{% set st = b.status %}
+{% set hier = url_for('rk.bewirtung', bw_id=b.id) %}
+<section class="statuskarte status-karte-{{ st }}" aria-label="Status des Belegs">
+  <div class="statuskarte-kopf">
+    {{ ampel(st, b.erstattet_am, gross=True, infos=bw_status_info) }}
+    <p class="status-erklaerung">
+      {% if st == 'entwurf' %}Der Beleg lässt sich noch ändern{% if a.loeschen %} oder löschen{% endif %}.
+        {% if a.festschreiben %}Mit „Festschreiben und unterschreiben“ bestätigst du die Angaben elektronisch – danach sind sie nicht mehr änderbar.
+          {% if a.mitarbeiter %}Anschließend gibt dein Arbeitgeber den Beleg frei, dann steht das PDF bereit.{% else %}Das PDF steht danach sofort bereit.{% endif %}
+        {% endif %}
+      {% elif st == 'festgeschrieben' and a.pruefer %}Wartet auf deine Freigabe. Prüfe Anlass, Teilnehmer und Betrag. Stimmt alles, gib den Beleg frei –
+        dann entsteht das PDF. Stimmt etwas nicht, storniere ihn mit einem Grund.
+      {% elif st == 'festgeschrieben' %}Festgeschrieben und unterschrieben am {{ b.festgeschrieben_am|datum }}. Wartet auf die Freigabe{% if a.selbst %} durch deinen Arbeitgeber{% endif %};
+        danach steht das PDF bereit.
+      {% elif st == 'freigegeben' %}{% if a.mitarbeiter %}Freigegeben{% if b.freigegeben_von %} von {{ wer_text(b.freigegeben_von) }}{% endif %} am {{ b.freigegeben_am|datum }}.
+        {% else %}Festgeschrieben und unterschrieben am {{ b.festgeschrieben_am|datum }}.{% endif %}
+        Lade das PDF zusammen mit der Rechnung in DATEV Unternehmen online hoch.
+        {% if b.erstattet_am %}Erstattet am {{ b.erstattet_am|datum }}.{% elif b.zahlart == 'privat' %}Privat bezahlt – die Erstattung steht noch aus.{% endif %}
+      {% else %}Storniert{% if b.storniert_von %} von {{ wer_text(b.storniert_von) }}{% endif %} am {{ b.storniert_am|datum }}{% if b.storno_grund %}: „{{ b.storno_grund }}“{% endif %}.
+        {% if kopien %}Ersetzt durch {% for k in kopien %}<a href="{{ url_for('rk.bewirtung', bw_id=k.id) }}">{{ k.nr }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}
+      {% endif %}
+    </p>
+    {% if a.festschreiben and not anlagen %}
+    <p class="hilfe">Noch kein Foto der Rechnung angehängt. Du kannst es unten unter „Rechnung“ hinzufügen.</p>
+    {% endif %}
+    {% if a.festschreiben and not hat_unterschrift %}
+    <p class="hilfe">Du hast noch keine Unterschrift hinterlegt. Dann steht auf dem Beleg nur der elektronische Vermerk mit Name, Datum und Uhrzeit.
+      <a href="{{ url_for('rk.profil') }}#unterschrift">Unterschrift im Profil hinterlegen</a></p>
+    {% endif %}
+  </div>
+  <div class="statuskarte-aktionen">
+    {% if a.festschreiben %}
+    <form method="post" action="{{ url_for('rk.bewirtung_festschreiben', bw_id=b.id) }}" class="inline"
+          data-frage="Bewirtungsbeleg {{ b.nr }} festschreiben und unterschreiben? {% if hat_unterschrift %}Deine hinterlegte Unterschrift wird auf den Beleg gedruckt. {% endif %}Danach kann er nicht mehr geändert, nur noch storniert werden. Nicht gespeicherte Änderungen gehen verloren.">{{ csrf_feld() }}
+      <input type="hidden" name="zurueck" value="{{ hier }}">
+      <button class="knopf knopf-haupt" type="submit">Festschreiben und unterschreiben</button>
+    </form>
+    {% endif %}
+    {% if a.freigeben %}
+    <form method="post" action="{{ url_for('rk.bewirtung_freigeben', bw_id=b.id) }}" class="inline"
+          data-frage="Bewirtungsbeleg {{ b.nr }} freigeben? Hast du eine Unterschrift hinterlegt, wird sie als Freigabe auf den Beleg gedruckt.">{{ csrf_feld() }}
+      <input type="hidden" name="zurueck" value="{{ hier }}">
+      <button class="knopf knopf-haupt" type="submit">Freigeben</button>
+    </form>
+    {% endif %}
+    {% if a.pdf %}
+    <a class="knopf {{ 'knopf-haupt' if st == 'freigegeben' }}" href="{{ url_for('rk.bewirtung_pdf', bw_id=b.id) }}" target="_blank">PDF öffnen</a>
+    {% endif %}
+    {% if a.vorschau %}
+    <a class="knopf" href="{{ url_for('rk.bewirtung_vorschau', bw_id=b.id) }}" target="_blank">Vorschau</a>
+    {% endif %}
+    {% if a.erstatten %}
+    <form method="post" action="{{ url_for('rk.bewirtung_erstattet', bw_id=b.id) }}" class="inline">{{ csrf_feld() }}
+      <input type="hidden" name="zurueck" value="{{ hier }}">
+      <input type="hidden" name="erstattet" value="{{ '0' if b.erstattet_am else '1' }}">
+      <button class="knopf" type="submit">{{ 'Erstattung zurücknehmen' if b.erstattet_am else 'Als erstattet vermerken' }}</button>
+    </form>
+    {% endif %}
+    {% if a.stornieren %}
+    <details class="storno-auswahl">
+      <summary class="knopf knopf-gefahr-leise">Stornieren …</summary>
+      <form method="post" action="{{ url_for('rk.bewirtung_stornieren', bw_id=b.id) }}" class="storno-form"
+            data-frage="Bewirtungsbeleg {{ b.nr }} stornieren? Er bleibt im Verlauf, gilt aber nicht mehr.">{{ csrf_feld() }}
+        <input type="hidden" name="zurueck" value="{{ hier }}">
+        <label class="feld">Grund {{ tipp("storno.grund") }} <span class="optional">optional</span>
+          <input type="text" name="grund" maxlength="300" placeholder="z. B. falscher Betrag"></label>
+        <button class="knopf knopf-gefahr" type="submit">Beleg stornieren</button>
+      </form>
+    </details>
+    {% endif %}
+    {% if a.kopieren %}
+    <a class="knopf" href="{{ url_for('rk.bewirtung', kopie=b.id) }}" title="Neuer Beleg mit denselben Angaben, z. B. zum Korrigieren">Kopie erstellen</a>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% if reise_info %}
+{% set ri = reise_info %}
+{% set reise_link %}{% if ri.link %}<a href="{{ ri.link }}">{{ ri.reise.nr }}</a>{% elif ri.reise %}{{ ri.reise.nr }}{% endif %}{% if ri.ersetzt %} (Kopie von {{ ri.ersetzt.nr }}){% endif %}{% endset %}
+<section class="meldung {{ 'meldung-warn' if ri.stand in ('ankreuzen', 'fest', 'fehlt', 'storniert', 'ausserhalb') else 'meldung-info' }} reise-hinweis" aria-label="Reise zur Bewirtung">
+  {% if ri.stand == 'fehlt' %}Die verknüpfte Reise gibt es nicht mehr.
+  {% elif ri.stand == 'unternehmer' %}Gehört zu Reise {{ reise_link }}. Bei Unternehmern kürzt eine Bewirtung die Verpflegungspauschale nicht
+    (BMF-Schreiben vom 23.12.2014) – in der Reise also nichts ankreuzen.
+  {% elif ri.stand == 'nicht_dabei' %}Gehört zu Reise {{ reise_link }}. {{ person.name or person.benutzername }} hat nicht mitgegessen, die Verpflegungspauschale bleibt ungekürzt.
+  {% elif ri.stand == 'ohne_mahlzeit' %}Gehört zu Reise {{ reise_link }}. Wähl die Mahlzeit, dann zeigt PauschPilot, ob die Verpflegungspauschale gekürzt werden muss.
+  {% elif ri.stand == 'angekreuzt' %}In Reise {{ reise_link }} ist das {{ ri.mahlzeit }} am {{ b.tag|datum }} angekreuzt – die Verpflegungspauschale
+    ist um {{ ri.kuerzung }} des vollen Tagessatzes gekürzt.
+  {% elif ri.stand == 'storniert' %}Reise {{ reise_link }} ist storniert{% if a.bearbeiten %} – wähl die gültige Reise{% else %}, und es gibt keine gültige Kopie davon{% endif %}.
+  {% elif ri.stand == 'ausserhalb' %}Der Tag der Bewirtung liegt nicht in Reise {{ reise_link }}{% if ri.ersetzt %} – die korrigierte Kopie hat andere Tage{% endif %}.
+    Die Mahlzeit lässt sich dort nicht ankreuzen; prüf die Reise.
+  {% elif ri.stand == 'ankreuzen' %}Der Arbeitgeber bezahlt diese Bewirtung. Deshalb wird die Verpflegungspauschale am {{ b.tag|datum }} um
+    {{ ri.kuerzung }} des vollen Tagessatzes gekürzt. In Reise {{ reise_link }} ist das {{ ri.mahlzeit }} aber noch nicht angekreuzt.
+    <form method="post" action="{{ url_for('rk.bewirtung_mahlzeit', bw_id=b.id) }}" class="inline">{{ csrf_feld() }}
+      <button class="knopf knopf-klein knopf-haupt" type="submit">{{ ri.mahlzeit }} in der Reise ankreuzen</button></form>
+  {% else %}In Reise {{ reise_link }} ist das {{ ri.mahlzeit }} am {{ b.tag|datum }} nicht angekreuzt, die Reise ist aber schon festgeschrieben.
+    Damit ist die Verpflegungspauschale zu hoch: Storniere die Reise und korrigiere eine Kopie.
+  {% endif %}
+</section>
+{% endif %}
+{% if not b.id and kopie %}
+<p class="meldung meldung-info">Kopie von Bewirtungsbeleg {{ kopie.nr }}: Prüfe und korrigiere die Angaben und speichere sie als neuen Beleg.</p>
+{% endif %}
+
+<form method="post" class="reise-raster" enctype="multipart/form-data" novalidate>{{ csrf_feld() }}
+  {% if kopie %}<input type="hidden" name="kopie_von" value="{{ kopie.id }}">{% endif %}
+  <fieldset class="formular" {% if fest %}disabled{% endif %}>
+    <section class="abschnitt" id="anlagen">
+      <h2>Rechnung</h2>
+      {% if anlagen %}
+      <ul class="anlagen-liste">
+        {% for an in anlagen %}
+        <li class="anlage-karte">
+          {% if an.typ == 'pdf' %}
+          <a class="anlage-pdf" href="{{ url_for('rk.bewirtung_anlage_datei', bw_id=b.id, anlage_id=an.id, variante='original') }}" target="_blank">PDF, {{ an.seiten }} {{ 'Seite' if an.seiten == 1 else 'Seiten' }}</a>
+          {% else %}
+          <a href="{{ url_for('rk.bewirtung_anlage', bw_id=b.id, anlage_id=an.id) }}"><img src="{{ url_for('rk.bewirtung_anlage_datei', bw_id=b.id, anlage_id=an.id, variante='bild') }}?v={{ an.stand }}" alt="{{ an.art_text }}" loading="lazy"></a>
+          {% endif %}
+          <strong>{{ an.art_text }}</strong>
+          {% if an.dateiname %}<small class="leise anlage-name">{{ an.dateiname }}</small>{% endif %}
+          {% if an.typ != 'pdf' and not an.erkannt and not fest %}<small class="warn-text">Ränder bitte prüfen</small>{% endif %}
+          <span class="anlage-aktionen">
+            {% if an.typ != 'pdf' %}<a href="{{ url_for('rk.bewirtung_anlage', bw_id=b.id, anlage_id=an.id) }}">{{ 'Ansehen' if fest else 'Ecken prüfen' }}</a>{% endif %}
+            {% if not fest %}<button type="submit" class="knopf knopf-klein knopf-gefahr-leise" formaction="{{ url_for('rk.bewirtung_anlage_entfernen', bw_id=b.id, anlage_id=an.id) }}"
+                    data-frage="{{ an.art_text }} entfernen? Nicht gespeicherte Änderungen am Beleg gehen dabei verloren.">Entfernen</button>{% endif %}
+          </span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% elif fest %}
+      <p class="hilfe">Kein Foto der Rechnung angehängt.{% if b.nr %} Die Papierrechnung gehört mit der Belegnummer {{ b.nr }} zu diesem Beleg.{% endif %}</p>
+      {% endif %}
+      {% if not fest and anlagen|length < max_anlagen %}
+      <div class="zeile zwei">
+        <label class="feld">{{ 'Weitere Datei hinzufügen' if anlagen else 'Foto oder PDF der Rechnung' }} {{ tipp("bw.dateien") }} <span class="optional">JPG, PNG oder PDF, bis 20 MB</span>
+          <input type="file" name="dateien" multiple accept="image/jpeg,image/png,application/pdf,.jpg,.jpeg,.png,.pdf"></label>
+        <label class="feld">Art {{ tipp("bw.anlage_art") }}
+          <select name="anlage_art">
+            {% for k, t in anlage_arten.items() %}<option value="{{ k }}" {% if (k == 'kartenbeleg' and anlagen) or (k == 'rechnung' and not anlagen) %}selected{% endif %}>{{ t }}</option>{% endfor %}
+          </select></label>
+      </div>
+      <p class="hilfe">Am Handy fotografierst du die Rechnung direkt. Leg sie dazu flach auf einen dunklen Untergrund, dann findet
+        PauschPilot die Ränder am besten. Übernommen wird die Datei mit „Beleg speichern“.</p>
+      {% endif %}
+    </section>
+
+    <section class="abschnitt">
+      <h2>Wann und wo?</h2>
+      <div class="zeile zwei">
+        <label class="feld">Tag der Bewirtung {{ tipp("bw.tag") }}
+          <input type="date" name="tag" value="{{ b.tag }}" required></label>
+        <label class="feld">Land {{ tipp("bw.land") }}
+          <select name="land">
+            {% if b.land not in laender %}<option value="{{ b.land }}" selected>{{ b.land }}</option>{% endif %}
+            {% for l in laender %}<option value="{{ l }}" {% if l == b.land %}selected{% endif %}>{{ l }}</option>{% endfor %}
+          </select></label>
+      </div>
+      <div class="zeile zwei">
+        <label class="feld">Lokal {{ tipp("bw.lokal") }}
+          <input type="text" name="lokal" value="{{ b.lokal }}" list="liste-lokal" maxlength="120" required placeholder="z. B. Restaurant Zur Post"></label>
+        <label class="feld">Anschrift des Lokals {{ tipp("bw.anschrift") }}
+          <input type="text" name="anschrift" value="{{ b.anschrift }}" list="liste-anschrift" maxlength="200" required placeholder="Straße, PLZ Ort"></label>
+      </div>
+      {% if reisen or b.reise_id %}
+      <div class="zeile zwei">
+        <label class="feld">Während der Reise {{ tipp("bw.reise") }} <span class="optional">optional</span>
+          <select name="reise_id">
+            <option value="">– keine Reise –</option>
+            {% for r in reisen %}<option value="{{ r.id }}" {% if r.id == b.reise_id %}selected{% endif %}>{{ r.text }}</option>{% endfor %}
+          </select></label>
+        <label class="feld">Mahlzeit {{ tipp("bw.mahlzeit") }} <span class="optional">nur mit Reise</span>
+          <select name="mahlzeit">
+            <option value="">–</option>
+            {% for k, t in mahlzeiten.items() %}<option value="{{ k }}" {% if k == b.mahlzeit %}selected{% endif %}>{{ t }}</option>{% endfor %}
+          </select></label>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="abschnitt">
+      <h2>Wer war dabei?</h2>
+      <label class="haken"><input type="checkbox" name="selbst_dabei" value="1" {% if b.selbst_dabei %}checked{% endif %}>
+        {{ 'Ich war' if not fremd else (person.name or person.benutzername) ~ ' war' }} dabei {{ tipp("bw.selbst_dabei") }}</label>
+      <label class="feld">Bewirtete Personen {{ tipp("bw.teilnehmer") }} <span class="optional">je Zeile eine Person: Name, Firma</span>
+        <textarea name="teilnehmer" rows="4" required placeholder="Erika Mustermann, Muster Messtechnik GmbH&#10;Max Muster, Beispiel AG">{{ teilnehmer_text }}</textarea></label>
+      <p class="hilfe">Alle Gäste mit Namen, auch deine Kolleginnen und Kollegen, die mitgegessen haben. Die Firma ist freiwillig, hilft aber beim Nachweis.</p>
+    </section>
+
+    <section class="abschnitt">
+      <h2>Warum?</h2>
+      <label class="feld">Anlass der Bewirtung {{ tipp("bw.anlass") }}
+        <input type="text" name="anlass" value="{{ b.anlass }}" list="liste-anlass" maxlength="300" required
+               placeholder="z. B. Abstimmung Abnahme Messanlage mit Muster Messtechnik GmbH"></label>
+    </section>
+
+    <section class="abschnitt">
+      <h2>Was hat es gekostet?</h2>
+      <div class="zeile drei">
+        <label class="feld">Währung {{ tipp("bw.waehrung") }}
+          <input type="text" name="waehrung" value="{{ b.waehrung }}" list="liste-waehrung" maxlength="3" autocapitalize="characters" required></label>
+        <label class="feld">Rechnungsbetrag {{ tipp("bw.betrag") }}
+          <input type="text" inputmode="decimal" name="betrag" value="{{ eingabe.betrag }}" required placeholder="0,00"></label>
+        <label class="feld">Trinkgeld {{ tipp("bw.trinkgeld") }} <span class="optional">optional</span>
+          <input type="text" inputmode="decimal" name="trinkgeld" value="{{ eingabe.trinkgeld }}" placeholder="0,00"></label>
+      </div>
+      <div class="zeile drei">
+        <label class="feld">Nachweis fürs Trinkgeld {{ tipp("bw.nachweis") }} <span class="optional">nur mit Trinkgeld</span>
+          <select name="trinkgeld_nachweis">
+            <option value="" {% if not b.trinkgeld_nachweis %}selected{% endif %}>–</option>
+            {% for k, t in nachweise.items() %}<option value="{{ k }}" {% if k == b.trinkgeld_nachweis %}selected{% endif %}>{{ t }}</option>{% endfor %}
+          </select></label>
+        <label class="feld">Gesamtbetrag in Euro {{ tipp("bw.betrag_eur") }} <span class="optional">nur bei fremder Währung</span>
+          <input type="text" inputmode="decimal" name="betrag_eur" value="{{ eingabe.betrag_eur }}" placeholder="0,00"></label>
+        <label class="feld">Bezahlt mit {{ tipp("bw.zahlart") }}
+          <select name="zahlart">
+            {% for k, t in zahlarten.items() %}<option value="{{ k }}" {% if k == b.zahlart %}selected{% endif %}>{{ t }}</option>{% endfor %}
+          </select></label>
+      </div>
+      <div class="zeile zwei">
+        <label class="feld">Rechnungsnummer {{ tipp("bw.rechnung_nr") }} <span class="optional">optional, steht auf der Rechnung</span>
+          <input type="text" name="rechnung_nr" value="{{ b.rechnung_nr }}" maxlength="60"></label>
+      </div>
+    </section>
+
+    <section class="abschnitt">
+      <h2>Besonderheiten</h2>
+      <label class="haken"><input type="checkbox" name="handschriftlich" value="1" {% if b.handschriftlich %}checked{% endif %}>
+        Die Rechnung ist handschriftlich {{ tipp("bw.handschriftlich") }} <span class="optional">kommt fast nur im Ausland vor</span></label>
+      <label class="feld">Begründung {{ tipp("bw.begruendung") }} <span class="optional">nur bei handschriftlicher Rechnung</span>
+        <textarea name="begruendung" rows="2" maxlength="600" placeholder="z. B. Kleines Lokal ohne Kasse, in Land X sind maschinelle Belege nicht vorgeschrieben">{{ b.begruendung }}</textarea></label>
+      <label class="feld">Notiz {{ tipp("bw.notiz") }} <span class="optional">optional, nur für dich, nicht auf dem Beleg</span>
+        <textarea name="notiz" rows="2" maxlength="1000">{{ b.notiz }}</textarea></label>
+    </section>
+  </fieldset>
+
+  <aside class="ergebnis">
+    <h2>Beleg</h2>
+    {% if b.id %}
+    <dl class="ergebnis-liste">
+      <div><dt>Personen</dt><dd>{{ uebersicht.personen }}</dd></div>
+      {% if b.waehrung != 'EUR' %}<div><dt>Gesamt in Euro</dt><dd>{{ uebersicht.gesamt_eur|euro }}</dd></div>{% endif %}
+    </dl>
+    <p class="ergebnis-gesamt"><span>Gesamt</span> <strong>{{ uebersicht.gesamt_text }}</strong></p>
+    {% endif %}
+    {% if not fest %}
+    <div class="knoepfe">
+      <button class="knopf knopf-haupt" type="submit">Beleg speichern</button>
+      <button class="knopf" type="submit" name="festschreiben" value="1"
+              data-frage="Speichern und festschreiben? {% if hat_unterschrift %}Deine hinterlegte Unterschrift wird auf den Beleg gedruckt. {% endif %}Danach kann der Beleg nicht mehr geändert werden.">Speichern und festschreiben</button>
+    </div>
+    {% endif %}
+    <details class="randhinweis" {% if not b.id %}open{% endif %}>
+      <summary>Hat die Rechnung alles?</summary>
+      <p class="hilfe">Der Bewirtungsbeleg ergänzt nur Anlass und Teilnehmer. Die Rechnung des Lokals muss selbst stimmen:</p>
+      <ul class="hilfe pruefliste">
+        <li>Name und Anschrift des Lokals</li>
+        <li>Datum der Bewirtung</li>
+        <li>Speisen und Getränke einzeln, nicht nur „Speisen und Getränke“</li>
+        <li>Betrag und Steuer, in Deutschland mit Angaben der Kasse (z. B. Transaktionsnummer)</li>
+        <li>über 250 € der Name deiner Firma</li>
+      </ul>
+      <p class="hilfe">Schreib den Beleg möglichst bald fest – das Finanzamt verlangt die Angaben zeitnah. Alle Angaben ohne Gewähr.</p>
+    </details>
+  </aside>
+</form>
+
+{% if b.id %}
+<section class="abschnitt karte reise-status">
+  <h2>Verlauf</h2>
+  <ul class="verlauf">
+    <li>Erfasst am {{ b.erstellt|datum if b.erstellt else '–' }}{% if quelle %} als Kopie von <a href="{{ url_for('rk.bewirtung', bw_id=quelle.id) }}">{{ quelle.nr }}</a>{% endif %}</li>
+    {% if b.festgeschrieben_am %}<li>Festgeschrieben und unterschrieben am {{ b.festgeschrieben_am|datum }} um {{ b.festgeschrieben_am|zeit }} Uhr</li>{% endif %}
+    {% if b.freigegeben_am and a.mitarbeiter %}<li>Freigegeben am {{ b.freigegeben_am|datum }}{% if b.freigegeben_von %} von {{ wer_text(b.freigegeben_von) }}{% endif %}</li>{% endif %}
+    {% if b.erstattet_am %}<li>Erstattet am {{ b.erstattet_am|datum }}</li>{% endif %}
+    {% if b.storniert_am %}<li>Storniert am {{ b.storniert_am|datum }}{% if b.storniert_von %} von {{ wer_text(b.storniert_von) }}{% endif %}{% if b.storno_grund %}: „{{ b.storno_grund }}“{% endif %}</li>{% endif %}
+    {% for k in kopien %}<li>Kopie erstellt: <a href="{{ url_for('rk.bewirtung', bw_id=k.id) }}">{{ k.nr }}</a></li>{% endfor %}
+  </ul>
+  {% if a.loeschen %}
+  <form method="post" action="{{ url_for('rk.bewirtung_loeschen', bw_id=b.id) }}" class="loeschen"
+        data-frage="Bewirtungsbeleg {{ b.nr }} wirklich löschen?">{{ csrf_feld() }}
+    <button class="knopf knopf-gefahr" type="submit">Beleg löschen</button>
+  </form>
+  {% elif b.status != 'entwurf' and a.kopieren %}
+  <p class="hilfe">Festgeschriebene Belege bleiben dauerhaft erhalten. Für eine korrigierte Fassung „Kopie erstellen“ nutzen.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<datalist id="liste-lokal">{% for v in vorschlaege.lokal %}<option value="{{ v }}">{% endfor %}</datalist>
+<datalist id="liste-anschrift">{% for v in vorschlaege.anschrift %}<option value="{{ v }}">{% endfor %}</datalist>
+<datalist id="liste-anlass">{% for v in vorschlaege.anlass %}<option value="{{ v }}">{% endfor %}</datalist>
+<datalist id="liste-waehrung">{% for v in waehrungen %}<option value="{{ v }}">{% endfor %}</datalist>
+{% endblock %}

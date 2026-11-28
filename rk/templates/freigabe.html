@@ -5,7 +5,7 @@
 <div class="leiste">
   <h1>Freigabe</h1>
 </div>
-<p class="einleitung">Festgeschriebene Reisen der Mitarbeiter. Öffne eine Reise, um die Angaben zu prüfen. Stimmt alles, gib sie zur Erstattung frei.
+<p class="einleitung">Festgeschriebene Reisen und Bewirtungsbelege der Mitarbeiter. Öffne eine Reise, um die Angaben zu prüfen. Stimmt alles, gib sie zur Erstattung frei.
   Stimmt etwas nicht, storniere sie mit einem Grund – die Person kann dann eine korrigierte Kopie festschreiben.
   {% if ist_assistenz %}Du entscheidest im Auftrag der Geschäftsführung; im Verlauf der Reise steht dein Name.{% endif %}</p>
 
@@ -42,7 +42,8 @@
         <td class="nowrap"><a href="{{ url_for('rk.reise', reise_id=x.id) }}">{{ x.daten.nr }}</a></td>
         <td>{{ x.daten.beginn|zeitraum(x.daten.ende) }}</td>
         <td>{{ x.daten.ziel }} <small class="leise">{{ x.daten.anlass }}</small>
-          {% if x.ergebnis and x.ergebnis.warnungen %}<br><small class="warn-text">{{ x.ergebnis.warnungen|join(' ') }}</small>{% endif %}</td>
+          {% if x.ergebnis and x.ergebnis.warnungen %}<br><small class="warn-text">{{ x.ergebnis.warnungen|join(' ') }}</small>{% endif %}
+          {% for w in bw_offen.get(x.id, []) %}<br><small class="warn-text">{{ w.text }}</small>{% endfor %}</td>
         <td class="r"><strong>{{ x.ergebnis.summen.gesamt|euro if x.ergebnis else '–' }}</strong></td>
         <td>{{ x.daten.festgeschrieben_am|datum if x.daten.festgeschrieben_am else '–' }}</td>
         <td><div class="entscheidung">
@@ -71,6 +72,50 @@
   <p class="leer-text">Keine Reisen warten auf Freigabe. Sobald jemand eine Reise festschreibt, erscheint sie hier.</p>
 </section>
 {% endfor %}
+
+{% if bewirtungen %}
+<section class="abschnitt freigabe-gruppe" id="bewirtungen">
+  <div class="freigabe-kopf">
+    <h2>Bewirtungsbelege</h2>
+    <span class="freigabe-summe">{{ bewirtungen|length }} {{ "Beleg" if bewirtungen|length == 1 else "Belege" }}</span>
+  </div>
+  <p class="hilfe">Öffne einen Beleg, um Anlass, Teilnehmer und Betrag zu prüfen. Mit der Freigabe entsteht das PDF.
+    Hast du im Profil eine Unterschrift hinterlegt, wird sie als Freigabe darauf gedruckt.</p>
+  <div class="tabellenrahmen">
+  <table class="liste freigabe-tabelle bewirtung-tabelle">
+    <colgroup><col class="sp-nr"><col class="sp-zeitraum"><col><col class="sp-geld"><col class="sp-datum"><col class="sp-entscheidung"></colgroup>
+    <thead><tr><th>Nr.</th><th>Tag</th><th>Lokal / Anlass</th><th class="r">Gesamt</th><th>Festgeschrieben</th><th>Entscheidung</th></tr></thead>
+    <tbody>
+    {% for z in bewirtungen %}
+      <tr>
+        <td class="nowrap"><a href="{{ url_for('rk.bewirtung', bw_id=z.id) }}">{{ z.nr }}</a></td>
+        <td>{{ z.tag|datum }}</td>
+        <td>{{ z.lokal }} <small class="leise">{{ namen.get(z.nutzer_id, '') }} · {{ z.anlass }}</small></td>
+        <td class="r"><strong>{{ z.gesamt_text }}</strong></td>
+        <td>{{ z.festgeschrieben_am|datum if z.festgeschrieben_am else '–' }}</td>
+        <td><div class="entscheidung">
+          <form method="post" action="{{ url_for('rk.bewirtung_freigeben', bw_id=z.id) }}" class="inline"
+                data-frage="Bewirtungsbeleg {{ z.nr }} freigeben? Deine hinterlegte Unterschrift wird als Freigabe auf den Beleg gedruckt.">{{ csrf_feld() }}
+            <input type="hidden" name="zurueck" value="{{ hier }}">
+            <button class="knopf knopf-klein knopf-haupt" type="submit">Freigeben</button>
+          </form>
+          <details class="storno-auswahl">
+            <summary class="knopf knopf-klein knopf-gefahr-leise">Stornieren …</summary>
+            <form method="post" action="{{ url_for('rk.bewirtung_stornieren', bw_id=z.id) }}" class="storno-form">{{ csrf_feld() }}
+              <input type="hidden" name="zurueck" value="{{ hier }}">
+              <label class="feld">Grund {{ tipp("storno.grund") }} <span class="optional">optional, sieht {{ namen.get(z.nutzer_id, '') }}</span>
+                <input type="text" name="grund" maxlength="300" placeholder="z. B. Teilnehmer fehlt"></label>
+              <button class="knopf knopf-gefahr knopf-klein" type="submit">Beleg {{ z.nr }} stornieren</button>
+            </form>
+          </details>
+        </div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
 
 {% if entschieden %}
 <section class="abschnitt">

@@ -12,6 +12,14 @@ from decimal import ROUND_HALF_UP, Decimal
 
 INLAND = "Deutschland"
 ERSATZLAND = "Luxemburg"  # BMF: für nicht aufgeführte Länder gilt der Satz für Luxemburg
+# BMF-Schreiben zu den Auslandsreisekosten: Länder ohne eigene Zeile, für die ausdrücklich der Satz eines anderen
+# Landes gilt (seit Jahren unverändert). Sie stehen mit in der Länderauswahl; eine eigene Tabellenzeile hat Vorrang.
+ZUORDNUNG = {
+    "Mikronesien": "Philippinen",
+    **{land: "Trinidad und Tobago" for land in (
+        "Antigua und Barbuda", "Dominica", "Grenada", "Guyana", "St. Kitts und Nevis", "St. Lucia",
+        "St. Vincent und die Grenadinen", "Suriname")},
+}
 
 ART_TEXT = {
     "eintaegig": "Eintägig",
@@ -72,8 +80,11 @@ class Pauschalen:
     def jahre(self):
         return sorted(self.tabelle)
 
-    def laender(self, jahr: int | None = None):
-        """Liste der Länder-Schlüssel (Inland zuerst) für ein Jahr."""
+    def laender(self, jahr: int | None = None, zuordnungen: bool = True):
+        """Liste der Länder-Schlüssel (Inland zuerst) für ein Jahr.
+
+        Mit `zuordnungen` kommen die Länder aus `ZUORDNUNG` alphabetisch einsortiert dazu, sofern ihr Zielland im
+        Jahr in der Tabelle steht und sie keine eigene Zeile haben."""
         if not self.tabelle:
             return [INLAND]
         if jahr is None or jahr not in self.tabelle:
@@ -82,7 +93,16 @@ class Pauschalen:
             self.tabelle[jahr].items(),
             key=lambda kv: (kv[0] != INLAND, kv[1].get("sortierung") or 0, kv[0]),
         )
-        return [k for k, _ in zeilen]
+        liste = [k for k, _ in zeilen]
+        if zuordnungen:
+            vorhanden = set(liste)
+            for land, ziel in ZUORDNUNG.items():
+                if land in vorhanden or ziel not in vorhanden:
+                    continue
+                # hinter das letzte Land, das alphabetisch davor liegt (die BMF-Reihenfolge stellt Umlaute teils voran)
+                pos = max((i for i, k in enumerate(liste) if k != INLAND and _sortname(k) < _sortname(land)), default=0)
+                liste.insert(pos + 1, land)
+        return liste
 
     def zeile(self, jahr, schluessel):
         return self.tabelle.get(jahr, {}).get(schluessel)
@@ -99,6 +119,12 @@ class Pauschalen:
             raise ValueError("Es sind keine Pauschalen hinterlegt.")
         tab_jahr = jahr
         zeile = self.zeile(jahr, schluessel)
+        ziel = ZUORDNUNG.get(schluessel)
+        if zeile is None and ziel and not any(schluessel in t for t in self.tabelle.values()):
+            # Land ohne eigene Zeile, für das laut BMF der Satz eines anderen Landes gilt
+            satz = self.get(jahr, ziel)
+            satz.hinweise.insert(0, f"Für „{schluessel}“ gilt laut BMF der Satz für {ziel}.")
+            return satz
         if zeile is None:
             # in einem anderen Jahr vorhanden?
             kandidaten = [j for j in self.tabelle if schluessel in self.tabelle[j]]
@@ -128,6 +154,11 @@ class Pauschalen:
             jahr=tab_jahr,
             hinweise=hinweise,
         )
+
+
+def _sortname(name: str) -> str:
+    """Vergleichswert für die alphabetische Einordnung (Umlaute wie Grundbuchstaben)."""
+    return (name.lower().replace("ä", "a").replace("ö", "o").replace("ü", "u").replace("ß", "ss"))
 
 
 def land_schluessel(land: str, ort: str = "") -> str:

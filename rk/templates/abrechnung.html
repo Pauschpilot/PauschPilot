@@ -58,7 +58,8 @@
   <td><a href="{{ url_for('rk.reise', reise_id=x.id) }}">{{ x.daten.nr }}</a></td>
   <td>{{ x.daten.beginn|zeitraum(x.daten.ende) }}</td>
   <td>{{ x.daten.ziel }} <small class="leise">{{ x.daten.anlass }}</small>
-    {% if x.ergebnis and x.ergebnis.warnungen and x.status != 'storniert' %}<br><small class="warn-text">{{ x.ergebnis.warnungen|join(' ') }}</small>{% endif %}</td>
+    {% if x.ergebnis and x.ergebnis.warnungen and x.status != 'storniert' %}<br><small class="warn-text">{{ x.ergebnis.warnungen|join(' ') }}</small>{% endif %}
+    {% for w in bw_offen.get(x.id, []) %}<br><small class="warn-text">{{ w.text }}</small>{% endfor %}</td>
 {%- endmacro %}
 
 {% if ist_unternehmer and mitarbeiter_person %}

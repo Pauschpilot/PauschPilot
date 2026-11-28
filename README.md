@@ -10,6 +10,10 @@ Verpflegungspauschalen nach § 9 Abs. 4a EStG aus und erstellt je Person und Mon
 
 Beides gibt es auch zusammen als ZIP – zum Hochladen in DATEV Unternehmen online oder per E-Mail an die Kanzlei.
 
+Dazu kommen **Bewirtungsbelege**: Hat eine Restaurantrechnung keinen Vordruck für Bewirtungen – etwa im Ausland –,
+fotografierst du sie, trägst Anlass und Teilnehmer ein und bekommst ein PDF mit elektronischer Unterschrift und der
+Rechnung als Anlage (siehe Abschnitt 5, „Bewirtungsbelege“).
+
 ---
 
 ## 1. Installation (einmalig, ca. 10 Minuten)
@@ -214,14 +218,55 @@ Unternehmer-Variante eine Privatentnahme – im Zweifel mit dem Steuerberater ab
 **Statistik:** Unter „Statistik“ siehst du je Jahr die Pauschalen pro Monat, Reisetage nach Art,
 deine häufigsten Reiseziele und Länder – und als Unternehmer, wie viel Steuern du dir durch die Pauschalen
 sparst („nicht dem Finanzamt geschenkt“). Dafür im Profil deinen Steuersatz eintragen (Grenzsteuersatz,
-Standard 40 %); das Ergebnis ist eine Schätzung. Der Reiter **Mitarbeiter** fasst die Reisen aller
+Standard 40 %); das Ergebnis ist eine Schätzung. Darunter stehen die Bewirtungen: Bewirtungskosten mit
+Trinkgeld (in Euro), Personen am Tisch, Durchschnitt je Person, Kosten je Monat und die häufigsten Lokale;
+stornierte Belege zählen nicht mit. Der Reiter **Mitarbeiter** fasst die Reisen und Bewirtungen aller
 Mitarbeiter zusammen, mit Summe, offenen Erstattungen und einer Rangliste je Person.
+
+### Bewirtungsbelege
+
+Für Restaurantrechnungen ohne Vordruck für Bewirtungen (oft im Ausland, aber auch bei vielen Kassenbons) erstellst du
+unter **Bewirtung** den Eigenbeleg nach § 4 Abs. 5 Satz 1 Nr. 2 EStG:
+
+1. **Neuer Bewirtungsbeleg** → Foto der Rechnung (am Handy direkt mit der Kamera) oder PDF wählen, dazu Tag, Lokal mit
+   Anschrift, Land, die bewirteten Personen (je Zeile „Name, Firma“), Anlass, Rechnungsbetrag, Trinkgeld mit Nachweis
+   und bei fremder Währung den Gesamtbetrag in Euro. Übernommen wird alles mit „Beleg speichern“.
+2. PauschPilot erkennt die Ränder des Belegs, zieht ihn gerade und macht ihn in Schwarzweiß gut lesbar. Unter
+   **Ecken prüfen** ziehst du die vier Ecken bei Bedarf nach, drehst das Bild oder nimmst es in Farbe. Das Original
+   bleibt unverändert gespeichert. Am besten liegt die Rechnung beim Fotografieren flach auf einem dunklen Untergrund.
+3. **Festschreiben und unterschreiben** – das ist die elektronische Unterschrift der bewirtenden Person mit Datum und
+   Uhrzeit. Eine im Profil hinterlegte Unterschrift kommt mit auf den Beleg. Danach ist er nicht mehr änderbar, nur
+   noch stornierbar. Unterschreiben kann nur die Person, die bewirtet hat.
+4. Belege von Mitarbeitern gibt ein Unternehmer oder die Assistenz unter **Freigabe** frei (die Assistenz nie ihre
+   eigenen). Erst dann entsteht das PDF. Eigene Belege der Unternehmer sind mit dem Festschreiben fertig.
+5. Das PDF – Seite 1 der Bewirtungsbeleg, danach die Rechnung und weitere Nachweise als Anlagen – lädst du in DATEV
+   Unternehmen online hoch.
+
+- Die Ampel funktioniert wie bei Reisen. Ein falscher Beleg wird storniert (mit Grund) und über „Kopie erstellen“
+  korrigiert; die Kopie übernimmt auch die Fotos. Löschen geht nur bei Entwürfen, die nie festgeschrieben waren.
+  Bei privat bezahlten Belegen vermerkt der Unternehmer die Erstattung.
+- **Auf Dienstreise:** Wähl die Reise und die Mahlzeit. Bei Arbeitnehmern (Mitarbeiter, angestellter Geschäftsführer),
+  die mitgegessen haben, kürzt das Essen die Verpflegungspauschale des Tages (Frühstück 20 %, Mittag- und Abendessen
+  je 40 % des vollen Tagessatzes). Der Beleg zeigt, ob die Mahlzeit in der Reise angekreuzt ist, und kreuzt sie auf
+  Knopfdruck an, solange die Reise ein Entwurf ist. Ist die Reise schon festgeschrieben, warnen Reise, Freigabe und
+  Abrechnung, bis sie storniert und als Kopie korrigiert ist; der Beleg folgt der Kopie von selbst. Bei Unternehmern
+  wird nicht gekürzt.
+- **Ohne Foto der Rechnung** schreibst du die Belegnummer auf die Papierrechnung und bewahrst beides zusammen auf.
+- **Die Rechnung selbst muss stimmen:** in Deutschland mit der Kasse erstellt, Speisen und Getränke einzeln, ab 250 €
+  mit dem Namen der Firma. Der Bewirtungsbeleg ergänzt nur Anlass und Teilnehmer. Eine handschriftliche Rechnung
+  erkennt das Finanzamt nur in Ausnahmefällen im Ausland an, mit Begründung.
+- **Fotos im Format HEIC** (iPhone) kann PauschPilot nicht lesen: am iPhone unter Einstellungen → Kamera → Formate
+  „Maximale Kompatibilität“ wählen.
+- Grundlage ist das BMF-Schreiben vom 19.11.2025. Für digitale Belege verlangt das Finanzamt eine
+  Verfahrensdokumentation; ob die Papierrechnung nach dem Foto weg darf, klärst du mit deinem Steuerberater.
 
 ## 6. Welche Regeln die App kennt
 
 - Inland 2026: **14 €** bei mehr als 8 Stunden (eintägig) sowie für An- und Abreisetag, **28 €** je vollem Tag.
 - Ausland: Länder- und Städtesätze aus dem **BMF-Schreiben vom 05.12.2025** (gültig ab 01.01.2026).
-  Nicht aufgeführte Länder bekommen den Satz für Luxemburg.
+  Nicht aufgeführte Länder bekommen den Satz für Luxemburg – außer den Ländern, die das BMF ausdrücklich zuordnet:
+  Mikronesien bekommt den Satz der Philippinen, Antigua und Barbuda, Dominica, Grenada, Guyana, St. Kitts und Nevis, St. Lucia, St. Vincent und die Grenadinen sowie Suriname den Satz für Trinidad und Tobago.
+  Diese Länder stehen mit in der Länderauswahl (eine eigene Zeile in der Tabelle hätte Vorrang).
 - Kürzung für Mahlzeiten, die der Arbeitgeber stellt oder veranlasst: Frühstück 20 %, Mittag- und Abendessen je 40 %
   des 24-Stunden-Satzes (im Ausland des jeweiligen Landes). Nie unter 0 €. Lädt ein Kunde ein, ohne dass der
   Arbeitgeber das veranlasst hat, wird nicht gekürzt.
@@ -238,15 +283,23 @@ Mitarbeiter zusammen, mit Summe, offenen Erstattungen und einer Rangliste je Per
 - Mehrere Reisen derselben Person am selben Tag: Zeiten werden zusammengerechnet bzw. es zählt nur der höhere Pauschbetrag.
 - Übernachtungspauschalen (Übernachtung ohne Hotelrechnung) nur bei Erstattung an Arbeitnehmer (Mitarbeiter,
   angestellter Geschäftsführer). Jede Nacht wird in der Tagestabelle in der Spalte „Nacht“ angehakt und bekommt den
-  Satz des Landes, in dem übernachtet wurde (Inland 20 €, Ausland laut BMF-Tabelle).
+  Satz des Landes, in dem übernachtet wurde (Inland 20 €, Ausland laut BMF-Tabelle). Nicht, wenn die Unterkunft – auch über einen
+  Kunden – kostenlos gestellt wurde, und nicht für Nächte im Fahrzeug.
 - Mehrere Länder auf einer Reise: Land je Tag wählbar (maßgeblich ist der Ort, der vor 24 Uhr zuletzt
   erreicht wurde; am Rückreisetag der letzte Tätigkeitsort im Ausland).
 - Flug- und Schiffsreisen (R 9.6 Abs. 3 LStR) wählst du über „Land je Tag“ von Hand: Ein Land gilt mit der Landung
-  als erreicht; dauert ein Flug mehr als zwei Kalendertage, gilt für die Tage dazwischen der Satz für Österreich.
-  Auf einem Schiff gilt der Satz für Luxemburg, an den Tagen der Ein- und Ausschiffung der des Hafenorts.
-- Kilometerpauschale eigener Pkw: 0,30 €/km (einstellbar).
+  als erreicht, eine Zwischenlandung nur, wenn dort eine Übernachtung nötig ist; dauert ein Flug mehr als zwei Kalendertage, gilt für die Tage dazwischen der Satz für Österreich.
+  Auf einem Schiff gilt der Satz für Luxemburg, an den Tagen der Ein- und Ausschiffung der des Hafenorts; für das
+  Personal deutscher Staatsschiffe und von Handelsschiffen unter deutscher Flagge auf hoher See an Bord der Inlandssatz.
+- Kilometerpauschale eigener Pkw: 0,30 €/km (einstellbar; mehr ist nur mit Nachweis der Gesamtkosten steuerfrei).
 - **Dreimonatsfrist:** Die App gibt einen Hinweis, wenn du seit über drei Monaten regelmäßig am selben Ort bist.
   Sie kürzt dann aber nicht selbst – das bitte mit dem Steuerberater klären.
+
+- **Bewirtungsbelege:** Pflichtangaben nach § 4 Abs. 5 Satz 1 Nr. 2 EStG (Ort, Tag, Teilnehmer, Anlass, Höhe) und
+  digitaler Eigenbeleg nach dem BMF-Schreiben vom 19.11.2025: elektronische Unterschrift mit Zeitpunkt, keine
+  Änderung nach dem Festschreiben, Rechnung als Anlage im selben PDF. Hinweise bei zu allgemeinem Anlass, bei
+  Trinkgeld ohne Nachweis und wenn die Bewirtung beim Festschreiben mehr als 14 Tage zurückliegt. Abziehbar sind
+  70 % der angemessenen Kosten; das bucht der Steuerberater.
 
 Nicht enthalten: Hotel-, Bahn- und Flugrechnungen. Die buchst du wie bisher mit Beleg (Vorsteuer!).
 
@@ -259,8 +312,9 @@ Solange für ein Jahr keine Werte hinterlegt sind, rechnet die App mit dem Vorja
 ## 8. Sicherung
 
 Alle Daten liegen im Ordner `data` neben der `docker-compose.yml` (Datenbank mit Benutzern, Unterschriften und
-Zwei-Faktor-Schlüsseln sowie alle erstellten PDFs/CSVs). Behandle Sicherungen deshalb so vertraulich wie
-Passwörter. Nimm diesen Ordner in die regelmäßige Datensicherung des Servers auf. Zusätzlich gibt es in der App im Konto-Menü unter **Sicherung und Protokoll** einen
+Zwei-Faktor-Schlüsseln sowie alle erstellten PDFs/CSVs, im Unterordner `bewirtungen` die Bewirtungsbelege mit den
+Fotos der Rechnungen). Die Originalfotos enthalten oft den Aufnahmeort. Behandle Sicherungen deshalb so vertraulich
+wie Passwörter. Nimm diesen Ordner in die regelmäßige Datensicherung des Servers auf. Zusätzlich gibt es in der App im Konto-Menü unter **Sicherung und Protokoll** einen
 Download als ZIP und die Wiederherstellung daraus.
 
 Beim **Wiederherstellen** (ZIP bis 1 GB) prüft PauschPilot die Datei, bevor sich etwas ändert: Größe und Inhalt der
@@ -405,10 +459,14 @@ Wir nehmen begründete Hinweise ernst und streben eine sachliche, möglichst au�
 - Fehler, Wünsche und Anfragen zu Anpassungen: <mayday@pauschpilot.de>
 - Sicherheitslücken bitte vertraulich melden, nicht als öffentliches Issue – wie, steht in der
   [`SECURITY.md`](SECURITY.md).
-- PauschPilot unterstützen: <https://buymeacoffee.com/pauschpilot.de>
+- PauschPilot ist kostenlos und bleibt es. Wenn dir die App Zeit und Nerven spart, kannst du sie freiwillig
+  unterstützen – ohne Gegenleistung für Support oder Funktionen:
+  - mit einem Kaffee: <https://buymeacoffee.com/pauschpilot.de>
+  - mit einem Lego-Set für mein Kind:
+    [Lego-Wunschliste auf Amazon](https://www.amazon.de/hz/wishlist/ls/33YJGGSD7GD6N?ref_=wl_share)
 
 In der App stehen Website und Mail-Adresse auf der Seite **Über PauschPilot**, in der Hilfe und in der Fußzeile. Ändern lassen sie
-sich an einer Stelle: `KONTAKT` in `rk/__init__.py`. Der Spenden-Link steht auf der Seite **Über PauschPilot**.
+sich an einer Stelle: `KONTAKT` in `rk/__init__.py`. Der Link zu Buy me a coffee steht auf der Seite **Über PauschPilot**.
 
 ---
 

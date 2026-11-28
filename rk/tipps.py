@@ -19,7 +19,8 @@ TEXTE: dict[str, str | dict[str, str]] = {
                                 "zusammengezählt.",
     "reise.ziel": "Ort, an dem du beruflich zu tun hattest, z. B. „Hamburg“. Steht auf dem Beleg für das Finanzamt.",
     "reise.land": "Land des Reiseziels, „Deutschland“ für das Inland. Manche Großstädte haben eigene Sätze. Fehlt ein Land, "
-                  "gilt der Satz für Luxemburg.",
+                  "gilt der Satz für Luxemburg. Länder, für die das BMF den Satz eines anderen Landes vorgibt, z. B. "
+                  "Grenada oder Mikronesien, stehen mit in der Liste.",
     "reise.anlass": "Warum du unterwegs warst, z. B. „Kundentermin“ oder „Messe“. Pflichtangabe für das Finanzamt.",
     "reise.kunde": "Freiwillig. Hilft beim Wiederfinden und in der Statistik und steht mit auf der Abrechnung.",
     "reise.fruehstueck_inkl": {
@@ -51,7 +52,8 @@ TEXTE: dict[str, str | dict[str, str]] = {
               "der Betrag erscheint im roten Hinweis für den Steuerberater.",
     },
     "reise.nacht": "Übernachtung ohne Hotelrechnung in der Nacht nach diesem Tag. Gibt es nur bei Mitarbeitern; es gilt die "
-                   "Pauschale des Landes, in dem übernachtet wurde. Nicht ankreuzen, wenn die Firma die Unterkunft bezahlt hat.",
+                   "Pauschale des Landes, in dem übernachtet wurde. Nicht ankreuzen, wenn die Firma die Unterkunft "
+                   "bezahlt hat, sie – auch über einen Kunden – kostenlos gestellt wurde oder du im Fahrzeug geschlafen hast.",
     "reise.km": "Gefahrene Kilometer mit deinem privaten Pkw für diese Reise, hin und zurück. Mit Firmenwagen leer lassen. "
                 "Satz: {satz} € je Kilometer.",
     "reise.notiz": "Freiwillig. Steht unter der Reise auf der PDF-Abrechnung, z. B. ein Hinweis für die Buchhaltung.",
@@ -131,8 +133,8 @@ TEXTE: dict[str, str | dict[str, str]] = {
                            "Voreingestellt ist „RK“.",
     "einst.buchung_je": "Eine Buchung je Reise ist am leichtesten nachzuvollziehen. Eine Sammelbuchung je Monat hält die "
                         "Buchhaltung kürzer.",
-    "einst.km_satz": "Betrag je gefahrenem Kilometer mit dem privaten Pkw, derzeit 0,30 €. Gilt für alle Reisen, die noch nicht "
-                     "festgeschrieben sind.",
+    "einst.km_satz": "Betrag je gefahrenem Kilometer mit dem privaten Pkw, gesetzlich 0,30 €. Mehr nur eintragen, wenn die "
+                     "Gesamtkosten des Autos nachgewiesen sind. Gilt für alle Reisen, die noch nicht festgeschrieben sind.",
 
     # ------------------------------------------------------------ Profil und Anmeldung
     "profil.name": "Dein Vor- und Nachname. Steht als Reisende/r auf der Abrechnung.",
@@ -155,6 +157,44 @@ TEXTE: dict[str, str | dict[str, str]] = {
     "anmelden.passwort": "Beim ersten Mal das Startpasswort, danach dein eigenes. Nach fünf falschen Versuchen ist die "
                          "Anmeldung kurz gesperrt.",
     "anmelden.code": "Der sechsstellige Code aus deiner Authenticator-App oder einer deiner Wiederherstellungscodes.",
+
+    # ------------------------------------------------------------ Bewirtungsbeleg
+    "bw.tag": "Der Tag, an dem ihr gegessen habt. Er steht auch auf der Rechnung.",
+    "bw.land": "Land, in dem das Lokal liegt. Im Ausland gelten für die Rechnung grundsätzlich dieselben Anforderungen "
+               "wie in Deutschland.",
+    "bw.lokal": "Name des Restaurants, Cafés oder Hotels – so wie auf der Rechnung. Zusammen mit der Anschrift ist das "
+                "der Ort der Bewirtung.",
+    "bw.anschrift": "Straße, Postleitzahl und Ort des Lokals, wie auf der Rechnung.",
+    "bw.selbst_dabei": "Haken, wenn die bewirtende Person mitgegessen hat. Sie zählt dann bei den Teilnehmern mit.",
+    "bw.teilnehmer": "Je Zeile eine Person, zum Beispiel „Erika Mustermann, Muster Messtechnik GmbH“. Alle Gäste mit "
+                     "Namen, auch Kolleginnen und Kollegen. Die Firma ist freiwillig.",
+    "bw.anlass": "Worum es ging, möglichst konkret: Projekt, Kunde, Thema. „Geschäftsessen“ oder „Kundenpflege“ allein "
+                 "reichen dem Finanzamt nicht.",
+    "bw.waehrung": "Währung der Rechnung als Kürzel, z. B. EUR, CHF oder USD.",
+    "bw.betrag": "Betrag laut Rechnung in deren Währung, ohne Trinkgeld.",
+    "bw.trinkgeld": "Trinkgeld, das nicht auf der Rechnung steht. Es gehört zu den Bewirtungskosten, braucht aber einen "
+                    "Nachweis.",
+    "bw.nachweis": "Womit du das Trinkgeld belegen kannst: auf der Rechnung quittiert, auf dem Kartenbeleg oder per "
+                   "Quittung des Empfängers.",
+    "bw.betrag_eur": "Nur bei fremder Währung: der Gesamtbetrag in Euro, am besten der Betrag, den die Kreditkarte "
+                     "abgebucht hat.",
+    "bw.zahlart": "Bei „privat bezahlt“ kann der Unternehmer die Erstattung vermerken, sobald der Beleg freigegeben ist.",
+    "bw.rechnung_nr": "Nummer der Rechnung des Lokals. Sie verbindet den Bewirtungsbeleg eindeutig mit der Rechnung.",
+    "bw.handschriftlich": "Nur ankreuzen, wenn es keine maschinell erstellte Rechnung gab. Das erkennt das Finanzamt nur in "
+                          "Ausnahmefällen im Ausland an, mit Begründung.",
+    "bw.begruendung": "Warum es keine maschinell erstellte Rechnung gab, z. B. weil sie im jeweiligen Land nicht "
+                      "vorgeschrieben ist.",
+    "bw.notiz": "Nur für dich in PauschPilot, erscheint nicht auf dem Beleg.",
+    "bw.reise": "Fand die Bewirtung auf einer Dienstreise statt, wähl die Reise. Bei Arbeitnehmern kürzt das Essen dann "
+                "die Verpflegungspauschale des Tages; PauschPilot zeigt dir, ob das in der Reise angekreuzt ist.",
+    "bw.mahlzeit": "Welche Mahlzeit die Bewirtung war. Frühstück kürzt die Pauschale um 20 %, Mittag- und Abendessen um je "
+                   "40 % des vollen Tagessatzes – nur bei Arbeitnehmern, nicht bei Unternehmern.",
+    "bw.dateien": "Foto der Rechnung oder eine Rechnung als PDF. PauschPilot erkennt beim Foto die Ränder, zieht den Beleg "
+                  "gerade und hängt ihn an das PDF an. Das Original bleibt unverändert gespeichert.",
+    "bw.anlage_art": "Was die Datei zeigt: die Rechnung des Lokals oder einen weiteren Nachweis, z. B. den Kartenbeleg mit "
+                     "dem Trinkgeld.",
+    "bw.farbe": "Schwarzweiß ist auf den meisten Rechnungen am besten lesbar und hält die Datei klein. Farbe lohnt sich, "
+                "wenn etwas farbig markiert oder gestempelt ist.",
 
     # ------------------------------------------------------------ Pauschalen und Sicherung
     "pauschalen.neues_jahr": "Legt die Tabelle für ein neues Jahr als Kopie des angezeigten Jahres an. Einfacher: die "

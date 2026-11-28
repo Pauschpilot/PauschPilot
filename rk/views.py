@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import io
 import re
@@ -17,8 +18,11 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import (datev, entra, farben, lizenzen, marke, pdf, sicherung, sitzung, statistik, tipps, unterschrift,
                zweifaktor)
+from . import belegbild
+from . import bewirtung as bw
 from .berechnung import ART_KURZ, ART_TEXT, INLAND
-from .db import (ADMIN, OTP_AUS, ROLLEN, STARTPASSWORT_MIN, abrechnungsdatei, datenordner, einstellungen, jetzt,
+from .db import (ADMIN, OTP_AUS, ROLLEN, STARTPASSWORT_MIN, abrechnungsdatei, bewirtungsdatei, datenordner,
+                 einstellungen, jetzt,
                  pauschalen_aus_csv, protokolliere, speichere_einstellungen, startpasswort_unsicher, verbindung, zahl)
 from .dienste import (STATUS, abrechenbar, abrechnungsart, alle_nutzer, alle_reisen, als_arbeitnehmer, anzeigename,
                       buchungen, ist_mitarbeiter, km_satz_cent, konten_fuer, lade_pauschalen, monatsname,
@@ -122,6 +126,17 @@ def _offene_freigaben() -> list[dict]:
     personen = alle_nutzer()
     zeilen = [dict(z) for z in verbindung().execute(
         "SELECT * FROM reisen WHERE status = 'festgeschrieben' AND abrechnung_id IS NULL ORDER BY beginn")]
+    return [z for z in zeilen if ist_mitarbeiter(personen.get(z["nutzer_id"]))
+            and (ist_unternehmer() or z["nutzer_id"] != g.nutzer["id"])]
+
+
+def _offene_bewirtungen() -> list[dict]:
+    """Festgeschriebene Bewirtungsbelege von Mitarbeitern, die die angemeldete Person freigeben darf."""
+    if not ist_pruefer():
+        return []
+    personen = alle_nutzer()
+    zeilen = [dict(z) for z in verbindung().execute(
+        "SELECT * FROM bewirtungen WHERE status = 'festgeschrieben' ORDER BY tag, id")]
     return [z for z in zeilen if ist_mitarbeiter(personen.get(z["nutzer_id"]))
             and (ist_unternehmer() or z["nutzer_id"] != g.nutzer["id"])]
 
@@ -505,7 +520,8 @@ def marke_kontext():
         "ist_unternehmer": ist_unternehmer(),
         "ist_assistenz": ist_assistenz(),
         "ist_pruefer": ist_pruefer(),
-        "freigabe_anzahl": len(_offene_freigaben()) if n else 0,
+        "freigabe_anzahl": len(_offene_freigaben()) + len(_offene_bewirtungen()) if n else 0,
+        "bw_status_info": bw.STATUS,
         "wer_text": wer_text,
         "nutzer_id_ich": n["id"] if n else None,
         "farben_css": farben.css(e),
@@ -744,9 +760,10 @@ def benutzer_loeschen(uid):
     if n is None:
         abort(404)
     belegt = con.execute("SELECT (SELECT COUNT(*) FROM reisen WHERE nutzer_id = ?) + "
-                         "(SELECT COUNT(*) FROM abrechnungen WHERE nutzer_id = ?)", (uid, uid)).fetchone()[0]
+                         "(SELECT COUNT(*) FROM abrechnungen WHERE nutzer_id = ?) + "
+                         "(SELECT COUNT(*) FROM bewirtungen WHERE nutzer_id = ?)", (uid, uid, uid)).fetchone()[0]
     if uid == ich()["id"] or belegt:
-        flash("Dieser Benutzer hat Reisen oder Abrechnungen und bleibt deshalb erhalten. "
+        flash("Dieser Benutzer hat Reisen, Abrechnungen oder Bewirtungsbelege und bleibt deshalb erhalten. "
               "Du kannst ihn stattdessen deaktivieren." if belegt else "Du kannst dich nicht selbst löschen.", "fehler")
         return redirect(url_for("rk.benutzer_bearbeiten", uid=uid))
     if n["rolle"] == "unternehmer" and n["aktiv"] and _aktive_unternehmer(uid) == 0:
@@ -1060,11 +1077,16 @@ def reise(reise_id=None):
         if zeile["abrechnung_id"]:
             abrechnung = con.execute("SELECT * FROM abrechnungen WHERE id = ?", (zeile["abrechnung_id"],)).fetchone()
         fest_erg = json.loads(zeile["ergebnis_json"]) if zeile["ergebnis_json"] else None
+    bewirtungen = [dict(z, mahlzeit_text=bw.MAHLZEITEN.get(z["mahlzeit"], ""),
+                        link=url_for("rk.bewirtung", bw_id=z["id"]) if darf_bewirtung(z) else None)
+                   for z in bw.belege_zur_reise(zeile)] if zeile else []
+    bw_offen = _bw_offen([zeile]).get(zeile["id"], []) if zeile else []
     kopien = [dict(z) for z in con.execute("SELECT id, nr, status FROM reisen WHERE kopie_von = ?", (reise_id,))] \
         if reise_id else []
     quelle = con.execute("SELECT id, nr FROM reisen WHERE id = ?", (zeile["kopie_von"],)).fetchone() \
         if zeile and zeile["kopie_von"] else None
-    return formular(werte, fest=fest, abrechnung=abrechnung, fest_erg=fest_erg, verlauf=verlauf,
+    return formular(werte, fest=fest, abrechnung=abrechnung, fest_erg=fest_erg, verlauf=verlauf, bewirtungen=bewirtungen,
+                    bw_offen=bw_offen,
                     loeschbar=bool(zeile) and _aktionen(zeile, verlauf)["loeschen"], kopien=kopien, quelle=quelle)
 
 
@@ -1230,6 +1252,8 @@ def reise_loeschen(reise_id):
               "Du kannst sie stornieren und eine Kopie zum Korrigieren erstellen.", "fehler")
         return redirect(url_for("rk.reise", reise_id=reise_id))
     con.execute("DELETE FROM reisen WHERE id = ?", (reise_id,))
+    # Entwürfe von Bewirtungsbelegen lösen sich von der Reise; festgeschriebene behalten den Verweis
+    con.execute("UPDATE bewirtungen SET reise_id = NULL WHERE reise_id = ? AND status = 'entwurf'", (reise_id,))
     protokolliere("Reise gelöscht", z["nr"], dict(z))
     con.commit()
     flash(f"Reise {z['nr']} gelöscht.", "ok")
@@ -1430,6 +1454,8 @@ def abrechnung():
                            ohne_name=not (reisender.get("name") or "").strip(), im_zeitraum=im_zeitraum,
                            zur_freigabe=zur_freigabe, entwuerfe=entwuerfe, nicht_freigegeben=nicht_freigegeben,
                            aktionen=aktionen, mitarbeiter_person=ist_mitarbeiter(reisender),
+                           bw_offen=_bw_offen([x["daten"] for x in im_zeitraum + zur_freigabe
+                                               if x["status"] != "storniert"]),
                            ort_vorschlag=_ort_vorschlag(reisender["id"], e) if ist_unternehmer() else "",
                            heute=date.today().isoformat(),
                            hat_unterschrift=unterschrift.hochgeladen_am(reisender["id"]) is not None,
@@ -1512,8 +1538,11 @@ def freigabe():
     eigene_wartend = sum(1 for x in alle_reisen(nutzer=ich()["id"]) if x["status"] == "festgeschrieben") \
         if ist_assistenz() else 0
     namen = {i: anzeigename(n) for i, n in personen.items()}
+    bewirtungen = [_bw_listeneintrag(z) for z in _offene_bewirtungen()]
+    bw_offen = _bw_offen([x["daten"] for g_ in gruppen_liste for x in g_["reisen"]])
     return render_template("freigabe.html", gruppen=gruppen_liste, entschieden=entschieden[:12], namen=namen,
-                           anzahl=len(offen), eigene_wartend=eigene_wartend, hier=request.full_path)
+                           anzahl=len(offen), eigene_wartend=eigene_wartend, hier=request.full_path,
+                           bewirtungen=bewirtungen, bw_offen=bw_offen)
 
 
 ORT_MAX = 60
@@ -1788,6 +1817,578 @@ def abrechnung_stornieren(abr_id):
     return redirect(url_for("rk.abrechnung", von=a["von"], bis=a["bis"], fuer=a["nutzer_id"]))
 
 
+# ---------------------------------------------------------------- Bewirtungsbelege
+# Eigenbeleg über eine Bewirtung aus geschäftlichem Anlass (Fachlogik in rk/bewirtung.py). Festschreiben ist die
+# elektronische Unterschrift der bewirtenden Person – das kann nur sie selbst. Belege von Mitarbeitern gibt ein
+# Unternehmer oder die Assistenz frei (nie die eigenen), Unternehmer geben ihre eigenen mit dem Festschreiben frei.
+def prueft_bewirtung_fuer(z: dict) -> bool:
+    """Die Assistenz sieht Belege anderer Mitarbeiter ab dem Festschreiben, nie ihre eigenen zur Prüfung."""
+    if not ist_assistenz() or z["nutzer_id"] == g.nutzer["id"]:
+        return False
+    return ist_mitarbeiter(alle_nutzer().get(z["nutzer_id"])) and bool(
+        z["festgeschrieben_am"] or z["status"] != "entwurf")
+
+
+def darf_bewirtung(z: dict) -> bool:
+    return darf(z["nutzer_id"]) or prueft_bewirtung_fuer(z)
+
+
+def _bewirtung_laden(bw_id: int) -> dict:
+    z = verbindung().execute("SELECT * FROM bewirtungen WHERE id = ?", (bw_id,)).fetchone()
+    if z is None or not darf_bewirtung(dict(z)):
+        abort(404)
+    return dict(z)
+
+
+def _bw_aktionen(z: dict) -> dict:
+    """Was darf die angemeldete Person mit diesem Bewirtungsbeleg tun?"""
+    st = z["status"]
+    u = ist_unternehmer()
+    selbst = z["nutzer_id"] == ich()["id"]
+    mitarbeiter = ist_mitarbeiter(alle_nutzer().get(z["nutzer_id"]))
+    pruefer = mitarbeiter and not selbst and (u or prueft_bewirtung_fuer(z))
+    return {
+        "bearbeiten": selbst and st == "entwurf",
+        "festschreiben": selbst and st == "entwurf",
+        "freigeben": pruefer and st == "festgeschrieben",
+        "stornieren": not z["erstattet_am"] and (
+            (st == "festgeschrieben" and (selbst or pruefer))
+            or (st == "freigegeben" and (pruefer or (u and not mitarbeiter)))),
+        "erstatten": u and st == "freigegeben" and z["zahlart"] == "privat",
+        "loeschen": selbst and st == "entwurf" and not z["festgeschrieben_am"],
+        "kopieren": selbst,
+        "pdf": st in ("freigegeben", "storniert") and bool(z["pdf"]),
+        "vorschau": st in ("entwurf", "festgeschrieben"),
+        "pruefer": pruefer,
+        "mitarbeiter": mitarbeiter,
+        "selbst": selbst,
+    }
+
+
+def _bw_reise_info(z: dict) -> dict | None:
+    """Verknüpfte Reise und was die Bewirtung für deren Pauschale bedeutet (für Hinweis und Knopf)."""
+    if not z.get("reise_id"):
+        return None
+    # Ist die verknüpfte Reise storniert und korrigiert worden, gilt ihre gültige Kopie
+    r, ersetzt = bw.reise_zum_beleg(z)
+    if r is None:
+        return {"stand": "fehlt"}
+    person = alle_nutzer().get(z["nutzer_id"])
+    info = {"reise": r, "ersetzt": ersetzt, "text": bw.reise_text(r),
+            "link": url_for("rk.reise", reise_id=r["id"]) if darf_reise(r) else None,
+            "mahlzeit": bw.MAHLZEITEN.get(z.get("mahlzeit") or ""), "kuerzung": bw.KUERZUNG_TEXT.get(z.get("mahlzeit") or ""),
+            "arbeitnehmer": als_arbeitnehmer(person, einstellungen())}
+    if r["status"] == "storniert":
+        info["stand"] = "storniert"
+    elif not info["arbeitnehmer"]:
+        info["stand"] = "unternehmer"
+    elif not z.get("selbst_dabei"):
+        info["stand"] = "nicht_dabei"
+    elif not info["mahlzeit"]:
+        info["stand"] = "ohne_mahlzeit"
+    elif not bw.tag_in_reise(r, z["tag"]):
+        info["stand"] = "ausserhalb"
+    elif bw.mahlzeit_angekreuzt(r, z["tag"], z["mahlzeit"]):
+        info["stand"] = "angekreuzt"
+    elif r["status"] == "entwurf" and not r["abrechnung_id"] and darf(r["nutzer_id"]):
+        info["stand"] = "ankreuzen"
+    else:
+        info["stand"] = "fest"
+    return info
+
+
+def _bw_offen(reisen: list[dict]) -> dict[int, list[dict]]:
+    """Je Reise (von Arbeitnehmern) die Bewirtungen, deren Mahlzeit dort nicht angekreuzt ist."""
+    e = einstellungen()
+    personen = alle_nutzer()
+    return bw.offene_mahlzeiten([r for r in reisen if als_arbeitnehmer(personen.get(r["nutzer_id"]), e)])
+
+
+def _bw_listeneintrag(z: dict) -> dict:
+    return dict(z, gesamt_text=bw.geld(bw.gesamt(z), z["waehrung"]), gesamt_eur=bw.gesamt_eur(z),
+                personen=bw.anzahl_personen(z))
+
+
+def _person_zu(benutzername: str | None) -> dict | None:
+    if not benutzername:
+        return None
+    return next((n for n in alle_nutzer().values() if n["benutzername"].lower() == benutzername.lower()), None)
+
+
+def _bw_pdf(z: dict, vorschau: bool) -> bytes:
+    """PDF des Belegs aus dem gespeicherten Stand. Die Unterschrift der bewirtenden Person steht nur darauf, wenn sie
+    beim Festschreiben hinterlegt war und es noch ist; die der freigebenden Person, wenn sie eine hinterlegt hat."""
+    e = einstellungen()
+    gast = alle_nutzer().get(z["nutzer_id"])
+    mitarbeiter = ist_mitarbeiter(gast)
+    try:
+        vermerk = json.loads(z.get("unterschrift_json") or "{}")
+    except json.JSONDecodeError:
+        vermerk = {}
+    bild = unterschrift.laden(z["nutzer_id"]) if vermerk.get("bewirtende") else None
+    pruefer = None
+    freigeber = _person_zu(z.get("freigegeben_von"))
+    if mitarbeiter and z.get("freigegeben_am") and freigeber:
+        pruefer = {"name": wer_text(freigeber["benutzername"]), "benutzername": freigeber["benutzername"],
+                   "am": z["freigegeben_am"], "unterschrift": unterschrift.laden(freigeber["id"])}
+    anlagen = []
+    for a in bw.anlagen(z["id"]):
+        pfad = bw.anlage_pfad(a["original"] if a["typ"] == "pdf" else a["aufbereitet"])
+        if pfad is not None:
+            anlagen.append({"typ": a["typ"], "pfad": pfad, "art": a["art"], "art_text": a["art_text"],
+                            "seiten": a["seiten"]})
+    r, _ = bw.reise_zum_beleg(z)  # bei korrigierter Reise die gültige Kopie
+    reise = bw.reise_text(r).replace(" · ", ", ") if r is not None else ""
+    return pdf.erzeuge_bewirtung(b=z, e=e, logo=marke.logo_pfad("pdf", e), gastgeber=anzeigename(gast),
+                                 benutzername=gast["benutzername"] if gast else "", unterschrift=bild,
+                                 mitarbeiter=mitarbeiter, pruefer=pruefer, vorschau=vorschau, anlagen=anlagen,
+                                 reise=reise)
+
+
+def _bw_status_setzen(z: dict, neu: str, **felder) -> None:
+    werte = dict(felder, status=neu)
+    verbindung().execute(f"UPDATE bewirtungen SET {', '.join(k + ' = ?' for k in werte)}, geaendert = ? WHERE id = ?",
+                         list(werte.values()) + [jetzt(), z["id"]])
+    aktion = {"festgeschrieben": "Bewirtungsbeleg festgeschrieben", "freigegeben": "Bewirtungsbeleg freigegeben",
+              "storniert": "Bewirtungsbeleg storniert"}[neu]
+    protokolliere(aktion, z["nr"], werte)
+
+
+def _bw_abschliessen(z: dict, felder: dict) -> str | None:
+    """Beleg freigeben: PDF aus dem endgültigen Stand erzeugen, ablegen und den Status setzen. Liefert eine
+    Fehlermeldung oder None. Gelingt das PDF nicht, bleibt der Beleg, wie er war."""
+    neu = dict(z, **felder, status="freigegeben")
+    name = bw.pdf_name(neu)
+    pfad = bewirtungsdatei(name)
+    try:
+        if pfad is None:
+            raise ValueError(name)
+        daten = _bw_pdf(neu, vorschau=False)
+        pfad.write_bytes(daten)
+    except Exception:  # noqa: BLE001 – Status nur ändern, wenn das PDF wirklich da ist
+        current_app.logger.exception("PDF für Bewirtungsbeleg %s nicht erstellt", z["nr"])
+        return f"Das PDF für {z['nr']} ließ sich nicht erstellen. Der Beleg ist unverändert; bitte noch einmal versuchen."
+    _bw_status_setzen(z, "freigegeben", **felder, pdf=name, pdf_pruefsumme=hashlib.sha256(daten).hexdigest())
+    return None
+
+
+def _bw_festschreiben(z: dict) -> tuple[str | None, str]:
+    """Festschreiben = elektronisch unterschreiben. Liefert (Fehler, Erfolgsmeldung)."""
+    jetzt_text = jetzt()
+    felder = {"festgeschrieben_am": jetzt_text,
+              "unterschrift_json": json.dumps({"bewirtende": unterschrift.hochgeladen_am(z["nutzer_id"]) is not None})}
+    if ist_mitarbeiter(alle_nutzer().get(z["nutzer_id"])):
+        _bw_status_setzen(z, "festgeschrieben", **felder)
+        return None, (f"Bewirtungsbeleg {z['nr']} festgeschrieben und unterschrieben. Er wartet jetzt auf die Freigabe; "
+                      "danach steht das PDF bereit.")
+    felder.update(freigegeben_am=jetzt_text, freigegeben_von=ich()["benutzername"])
+    fehler = _bw_abschliessen(z, felder)
+    return fehler, (f"Bewirtungsbeleg {z['nr']} festgeschrieben und unterschrieben. Das PDF steht bereit – lade es "
+                    "zusammen mit der Rechnung in DATEV Unternehmen online hoch.")
+
+
+def _bw_storno_pdf(z: dict) -> str | None:
+    """Dateiname der Kopie mit STORNIERT-Vermerk (legt sie bei Bedarf an)."""
+    if z["status"] != "storniert" or not z["pdf"]:
+        return None
+    name = z["pdf_storno"] or bw.storno_name(z)
+    ziel, quelle = bewirtungsdatei(name), bewirtungsdatei(z["pdf"])
+    if ziel is None or quelle is None or not quelle.is_file():
+        abort(404)
+    if not ziel.exists():
+        pdf.stempel_storniert(quelle, ziel, datum(z["storniert_am"] or jetzt()))
+        con = verbindung()
+        con.execute("UPDATE bewirtungen SET pdf_storno = ? WHERE id = ?", (name, z["id"]))
+        con.commit()
+    return name
+
+
+@bp.route("/bewirtung")
+def bewirtungen():
+    heute = date.today()
+    jahr = request.args.get("jahr", type=int) or heute.year
+    wer, ids, wer_titel = _personenwahl(request.args.get("wer"))
+    platz = ", ".join("?" for _ in ids) or "NULL"
+    zeilen = [_bw_listeneintrag(dict(z)) for z in verbindung().execute(
+        f"SELECT * FROM bewirtungen WHERE nutzer_id IN ({platz}) ORDER BY tag DESC, id DESC", ids)]
+    jahre = sorted({int(z["tag"][:4]) for z in zeilen} | {heute.year}, reverse=True)
+    monate: dict[int, list] = {}
+    summe = {"anzahl": 0, "eur": 0, "offen": 0}
+    for z in zeilen:
+        if int(z["tag"][:4]) != jahr:
+            continue
+        monate.setdefault(int(z["tag"][5:7]), []).append(z)
+        if z["status"] == "storniert":
+            continue
+        summe["anzahl"] += 1
+        summe["eur"] += z["gesamt_eur"]
+        summe["offen"] += z["status"] != "freigegeben"
+    gruppen = [{"monat": m, "name": monatsname(jahr, m), "belege": monate[m],
+                "summe": sum(z["gesamt_eur"] for z in monate[m] if z["status"] != "storniert")}
+               for m in sorted(monate, reverse=True)]
+    namen = {i: anzeigename(n) for i, n in alle_nutzer().items()}
+    return render_template("bewirtungen.html", jahr=jahr, jahre=jahre, gruppen=gruppen, summe=summe, wer=wer,
+                           wer_titel=wer_titel, namen=namen, personen=_andere_personen(), einzelperson=wer.isdigit())
+
+
+def _bw_eingabe(werte: dict) -> dict:
+    """Beträge als Text fürs Formular."""
+    return {k: (euro(werte[k], False) if werte.get(k) else "") for k in ("betrag", "trinkgeld", "betrag_eur")}
+
+
+@bp.route("/bewirtung/neu", methods=["GET", "POST"])
+@bp.route("/bewirtung/<int:bw_id>", methods=["GET", "POST"])
+def bewirtung(bw_id=None):
+    con = verbindung()
+    zeile = _bewirtung_laden(bw_id) if bw_id is not None else None
+    kopie = None
+    if zeile is None:
+        kopie_id = request.values.get("kopie", type=int) or request.form.get("kopie_von", type=int)
+        if kopie_id:
+            k = con.execute("SELECT * FROM bewirtungen WHERE id = ?", (kopie_id,)).fetchone()
+            kopie = dict(k) if k and k["nutzer_id"] == ich()["id"] else None
+    aktionen = _bw_aktionen(zeile) if zeile else {}
+    aenderbar = zeile is None or aktionen["bearbeiten"]
+    person = alle_nutzer().get(zeile["nutzer_id"]) if zeile else ich()
+
+    def formular(werte, teilnehmer_text, eingabe):
+        if zeile and not darf(zeile["nutzer_id"]):
+            g.menue = "freigabe"  # die Assistenz kommt von der Freigabe-Liste
+        zurueck_url = (url_for("rk.bewirtungen", jahr=(werte.get("tag") or "")[:4] or None,
+                               wer=_ansicht_fuer(person["id"])) if darf(person["id"]) else url_for("rk.freigabe"))
+        return render_template("bewirtung.html", b=werte, teilnehmer_text=teilnehmer_text, eingabe=eingabe,
+                               uebersicht=_bw_listeneintrag(werte) if zeile else {},
+                               fest=not aenderbar, aktionen=aktionen, person=person, kopie=kopie,
+                               laender=bw.laender(), waehrungen=bw.WAEHRUNGEN, zahlarten=bw.ZAHLARTEN,
+                               nachweise=bw.NACHWEISE, zurueck_url=zurueck_url,
+                               vorschlaege=bw.vorschlaege(None if ist_unternehmer() else ich()["id"]),
+                               hat_unterschrift=unterschrift.hochgeladen_am(ich()["id"]) is not None,
+                               zeitnah=bw.ZEITNAH_TAGE, anlagen=bw.anlagen(zeile["id"]) if zeile else [],
+                               anlage_arten=bw.ANLAGE_ARTEN, max_anlagen=bw.MAX_ANLAGEN,
+                               reisen=bw.reisen_zur_auswahl(person["id"], werte.get("reise_id")),
+                               mahlzeiten=bw.MAHLZEITEN, reise_info=_bw_reise_info(werte) if zeile else None,
+                               kopien=[dict(k) for k in con.execute(
+                                   "SELECT id, nr, status FROM bewirtungen WHERE kopie_von = ?", (bw_id,))] if bw_id else [],
+                               quelle=con.execute("SELECT id, nr FROM bewirtungen WHERE id = ?",
+                                                  (zeile["kopie_von"],)).fetchone() if zeile and zeile["kopie_von"] else None)
+
+    if request.method == "POST":
+        if not aenderbar:
+            if zeile["status"] == "entwurf":
+                flash(f"Nur {anzeigename(person)} selbst kann diesen Entwurf ändern und unterschreiben.", "fehler")
+            else:
+                flash("Dieser Bewirtungsbeleg ist festgeschrieben und kann nicht mehr geändert werden. "
+                      "Du kannst ihn stornieren und eine Kopie zum Korrigieren erstellen.", "fehler")
+            return redirect(url_for("rk.bewirtung", bw_id=bw_id))
+        daten, fehler, hinweise = bw.formular_daten(request.form)
+        daten["reise_id"] = request.form.get("reise_id", type=int) or None
+        reise_fehler = bw.reise_pruefen(daten["reise_id"], person["id"], daten["tag"])
+        if reise_fehler:
+            fehler.append(reise_fehler)
+        elif daten["reise_id"] and not daten["mahlzeit"] and daten["selbst_dabei"] \
+                and als_arbeitnehmer(person, einstellungen()):
+            hinweise.append("Wähl noch die Mahlzeit, dann zeigt PauschPilot, ob die Verpflegungspauschale der Reise "
+                            "gekürzt werden muss.")
+        dateien = [d for d in request.files.getlist("dateien") if d and d.filename]
+        if fehler:
+            for f in fehler:
+                flash(f, "fehler")
+            if dateien:
+                flash("Die gewählten Dateien wurden noch nicht übernommen. Bitte wähl sie nach dem Korrigieren noch "
+                      "einmal aus.", "fehler")
+            werte = dict(zeile or {}, **daten)
+            eingabe = {k: request.form.get(k, "") for k in ("betrag", "trinkgeld", "betrag_eur")}
+            return formular(werte, request.form.get("teilnehmer", ""), eingabe)
+        spalten = ["tag", "lokal", "anschrift", "land", "anlass", "teilnehmer_json", "selbst_dabei", "waehrung", "betrag",
+                   "trinkgeld", "betrag_eur", "trinkgeld_nachweis", "zahlart", "rechnung_nr", "handschriftlich",
+                   "begruendung", "notiz", "reise_id", "mahlzeit"]
+        if zeile:
+            con.execute(f"UPDATE bewirtungen SET {', '.join(s + ' = ?' for s in spalten)}, geaendert = ? WHERE id = ?",
+                        [daten[s] for s in spalten] + [jetzt(), bw_id])
+            nr = zeile["nr"]
+            protokolliere("Bewirtungsbeleg geändert", nr, {"vorher": {s: zeile[s] for s in spalten}, "nachher": daten})
+        else:
+            nr = bw.naechste_nr(int(daten["tag"][:4]))
+            con.execute(f"INSERT INTO bewirtungen (nr, nutzer_id, {', '.join(spalten)}, erstellt, geaendert, status, "
+                        f"kopie_von) VALUES (?, ?, {', '.join('?' for _ in spalten)}, ?, ?, 'entwurf', ?)",
+                        [nr, ich()["id"]] + [daten[s] for s in spalten] + [jetzt(), jetzt(), kopie["id"] if kopie else None])
+            protokolliere("Bewirtungsbeleg angelegt", nr, dict(daten, kopie_von=kopie["nr"] if kopie else None))
+        con.commit()
+        gespeichert = dict(con.execute("SELECT * FROM bewirtungen WHERE nr = ?", (nr,)).fetchone())
+        for h in hinweise:
+            flash(h, "warn")
+        flash(f"Bewirtungsbeleg {nr} gespeichert.", "ok")
+        if kopie and not zeile:
+            try:
+                bw.anlagen_kopieren(kopie, gespeichert)
+            except (belegbild.BildFehler, OSError) as err:
+                flash(f"Die Anlagen von {kopie['nr']} ließen sich nicht übernehmen: {err}", "fehler")
+            con.commit()
+        _bw_dateien_uebernehmen(gespeichert, dateien, request.form.get("anlage_art"))
+        if request.form.get("festschreiben"):
+            for h in bw.festschreib_hinweise(gespeichert):
+                flash(h, "warn")
+            fehler_fest, meldung = _bw_festschreiben(gespeichert)
+            con.commit()
+            flash(fehler_fest or meldung, "fehler" if fehler_fest else "ok")
+        return redirect(url_for("rk.bewirtung", bw_id=gespeichert["id"]))
+
+    if zeile:
+        werte = dict(zeile)
+    elif kopie:
+        werte = {k: kopie[k] for k in ("tag", "lokal", "anschrift", "land", "anlass", "teilnehmer_json", "selbst_dabei",
+                                       "waehrung", "betrag", "trinkgeld", "betrag_eur", "trinkgeld_nachweis", "zahlart",
+                                       "rechnung_nr", "handschriftlich", "begruendung", "notiz", "reise_id", "mahlzeit")}
+        werte["nr"] = ""
+    else:
+        werte = {"nr": "", "tag": date.today().isoformat(), "lokal": "", "anschrift": "", "land": INLAND, "anlass": "",
+                 "teilnehmer_json": "[]", "selbst_dabei": 1, "waehrung": "EUR", "betrag": 0, "trinkgeld": 0,
+                 "betrag_eur": None, "trinkgeld_nachweis": "", "zahlart": "firma", "rechnung_nr": "",
+                 "handschriftlich": 0, "begruendung": "", "notiz": "", "reise_id": None, "mahlzeit": ""}
+        reise_vorlage = request.args.get("reise", type=int)
+        if reise_vorlage:  # „Bewirtung zu dieser Reise“ von der Reise aus
+            r = con.execute("SELECT * FROM reisen WHERE id = ? AND nutzer_id = ?", (reise_vorlage, ich()["id"])).fetchone()
+            if r is not None:
+                werte.update(reise_id=r["id"], tag=r["beginn"][:10], land=r["land"])
+    return formular(werte, bw.teilnehmer_text(werte), _bw_eingabe(werte))
+
+
+@bp.route("/bewirtung/<int:bw_id>/mahlzeit", methods=["POST"])
+def bewirtung_mahlzeit(bw_id):
+    """Die Mahlzeit der Bewirtung in der verknüpften Reise ankreuzen (nur Arbeitnehmer, Reise im Entwurf)."""
+    z = _bewirtung_laden(bw_id)
+    info = _bw_reise_info(z)
+    ziel = url_for("rk.bewirtung", bw_id=bw_id)
+    if not info or info["stand"] != "ankreuzen":
+        flash("Die Mahlzeit lässt sich hier nicht in die Reise übernehmen.", "fehler")
+        return redirect(ziel)
+    r = info["reise"]
+    bw.mahlzeit_ankreuzen(r, z["tag"], z["mahlzeit"], z["nr"])
+    verbindung().commit()
+    flash(f"{info['mahlzeit']} am {datum(z['tag'])} in Reise {r['nr']} angekreuzt. Die Verpflegungspauschale dieses "
+          f"Tages ist jetzt um {info['kuerzung']} des vollen Tagessatzes gekürzt.", "ok")
+    return redirect(ziel)
+
+
+def _bw_ziel(bw_id: int) -> str:
+    return _zurueck(request.form.get("zurueck"), url_for("rk.bewirtung", bw_id=bw_id))
+
+
+@bp.route("/bewirtung/<int:bw_id>/festschreiben", methods=["POST"])
+def bewirtung_festschreiben(bw_id):
+    z = _bewirtung_laden(bw_id)
+    ziel = _bw_ziel(bw_id)
+    if not _bw_aktionen(z)["festschreiben"]:
+        flash(f"Bewirtungsbeleg {z['nr']} kann nicht festgeschrieben werden. Das kann nur die bewirtende Person, "
+              "solange er ein Entwurf ist.", "fehler")
+        return redirect(ziel)
+    for h in bw.festschreib_hinweise(z):
+        flash(h, "warn")
+    fehler, meldung = _bw_festschreiben(z)
+    verbindung().commit()
+    flash(fehler or meldung, "fehler" if fehler else "ok")
+    return redirect(ziel)
+
+
+@bp.route("/bewirtung/<int:bw_id>/freigeben", methods=["POST"])
+@nur_pruefer
+def bewirtung_freigeben(bw_id):
+    z = _bewirtung_laden(bw_id)
+    ziel = _bw_ziel(bw_id)
+    if not _bw_aktionen(z)["freigeben"]:
+        flash(f"Bewirtungsbeleg {z['nr']} kann nicht freigegeben werden.", "fehler")
+        return redirect(ziel)
+    fehler = _bw_abschliessen(z, {"freigegeben_am": jetzt(), "freigegeben_von": ich()["benutzername"]})
+    verbindung().commit()
+    flash(fehler or f"Bewirtungsbeleg {z['nr']} freigegeben. Das PDF steht bereit.", "fehler" if fehler else "ok")
+    return redirect(ziel)
+
+
+@bp.route("/bewirtung/<int:bw_id>/stornieren", methods=["POST"])
+def bewirtung_stornieren(bw_id):
+    z = _bewirtung_laden(bw_id)
+    ziel = _bw_ziel(bw_id)
+    if not _bw_aktionen(z)["stornieren"]:
+        grund = ("Er ist schon als erstattet vermerkt – nimm zuerst den Vermerk zurück." if z["erstattet_am"]
+                 else "Das ist in diesem Status oder mit deiner Rolle nicht möglich.")
+        flash(f"Bewirtungsbeleg {z['nr']} kann nicht storniert werden. {grund}", "fehler")
+        return redirect(ziel)
+    _bw_status_setzen(z, "storniert", storniert_am=jetzt(), storniert_von=ich()["benutzername"],
+                      storno_grund=(request.form.get("grund") or "").strip()[:300] or None)
+    con = verbindung()
+    con.commit()
+    if z["pdf"]:
+        try:
+            _bw_storno_pdf(dict(con.execute("SELECT * FROM bewirtungen WHERE id = ?", (bw_id,)).fetchone()))
+        except Exception as fehler:  # noqa: BLE001 – Storno gilt trotzdem; die Kopie entsteht beim Abruf erneut
+            current_app.logger.warning("Storno-PDF für %s nicht erzeugt: %s", z["nr"], fehler)
+    flash(f"Bewirtungsbeleg {z['nr']} storniert. Er bleibt im Verlauf; für eine korrigierte Fassung „Kopie erstellen“ "
+          "nutzen." + (" War das PDF schon beim Steuerberater, gib ihm Bescheid." if z["pdf"] else ""), "ok")
+    return redirect(ziel)
+
+
+@bp.route("/bewirtung/<int:bw_id>/erstattet", methods=["POST"])
+@nur_unternehmer
+def bewirtung_erstattet(bw_id):
+    z = _bewirtung_laden(bw_id)
+    ziel = _bw_ziel(bw_id)
+    if not _bw_aktionen(z)["erstatten"]:
+        flash(f"Bewirtungsbeleg {z['nr']}: Eine Erstattung gibt es nur bei privat bezahlten, freigegebenen Belegen.",
+              "fehler")
+        return redirect(ziel)
+    wert = date.today().isoformat() if request.form.get("erstattet") == "1" else None
+    con = verbindung()
+    con.execute("UPDATE bewirtungen SET erstattet_am = ? WHERE id = ?", (wert, bw_id))
+    protokolliere("Erstattung vermerkt" if wert else "Erstattung zurückgenommen", z["nr"], {"erstattet_am": wert})
+    con.commit()
+    return redirect(ziel)
+
+
+@bp.route("/bewirtung/<int:bw_id>/loeschen", methods=["POST"])
+def bewirtung_loeschen(bw_id):
+    z = _bewirtung_laden(bw_id)
+    if not _bw_aktionen(z)["loeschen"]:
+        flash("Dieser Bewirtungsbeleg war schon festgeschrieben und bleibt deshalb erhalten. "
+              "Du kannst ihn stornieren und eine Kopie zum Korrigieren erstellen.", "fehler")
+        return redirect(url_for("rk.bewirtung", bw_id=bw_id))
+    con = verbindung()
+    bw.anlagen_entfernen(z)
+    con.execute("DELETE FROM bewirtungen WHERE id = ?", (bw_id,))
+    protokolliere("Bewirtungsbeleg gelöscht", z["nr"], z)
+    con.commit()
+    flash(f"Bewirtungsbeleg {z['nr']} gelöscht.", "ok")
+    return redirect(url_for("rk.bewirtungen", jahr=z["tag"][:4]))
+
+
+def _bw_dateien_uebernehmen(z: dict, dateien: list, art: str | None) -> None:
+    """Hochgeladene Fotos oder PDFs an einen Entwurf hängen. Fehler je Datei als Meldung."""
+    con = verbindung()
+    for datei in dateien:
+        name = datei.filename or "Datei"
+        try:
+            _, hinweise = bw.anlage_hinzufuegen(z, datei.read(), name, art or "rechnung")
+        except belegbild.BildFehler as err:
+            flash(f"„{name}“ wurde nicht übernommen: {err}", "fehler")
+            continue
+        except OSError:
+            current_app.logger.exception("Anlage für %s nicht gespeichert", z["nr"])
+            flash(f"„{name}“ ließ sich nicht speichern. Bitte noch einmal versuchen.", "fehler")
+            continue
+        con.commit()
+        for h in hinweise:
+            flash(h, "warn")
+        flash(f"„{name}“ angehängt.", "ok")
+
+
+def _bw_anlage_laden(bw_id: int, anlage_id: int) -> tuple[dict, dict]:
+    z = _bewirtung_laden(bw_id)
+    a = bw.anlage_laden(bw_id, anlage_id)
+    if a is None:
+        abort(404)
+    return z, a
+
+
+@bp.route("/bewirtung/<int:bw_id>/anlage/<int:anlage_id>", methods=["GET", "POST"])
+def bewirtung_anlage(bw_id, anlage_id):
+    """Ecken prüfen und nachziehen, drehen, Farbe oder Graustufen – nur im Entwurf durch die bewirtende Person."""
+    z, a = _bw_anlage_laden(bw_id, anlage_id)
+    if a["typ"] == "pdf":
+        abort(404)
+    aenderbar = _bw_aktionen(z)["bearbeiten"]
+    if request.method == "POST":
+        if not aenderbar:
+            flash("Der Beleg ist festgeschrieben; die Anlagen lassen sich nicht mehr ändern.", "fehler")
+            return redirect(url_for("rk.bewirtung", bw_id=bw_id))
+        aktion = request.form.get("aktion", "speichern")
+        drehung = a["drehung"]
+        if aktion == "links":
+            drehung -= 90
+        elif aktion == "rechts":
+            drehung += 90
+        try:
+            if aktion == "automatisch":
+                sicher = bw.anlage_bearbeiten(z, a, automatisch=True, farbe=bool(request.form.get("farbe")))
+                flash("Ränder neu erkannt." if sicher else "Die Ränder ließen sich nicht sicher erkennen – es gilt das "
+                      "ganze Bild. Zieh die Ecken bitte von Hand.", "ok" if sicher else "warn")
+            else:
+                if aktion == "ganz":
+                    ecken = belegbild.GANZ
+                else:
+                    try:
+                        ecken = belegbild.ecken_pruefen(json.loads(request.form.get("ecken") or "null"))
+                    except json.JSONDecodeError:
+                        ecken = None
+                bw.anlage_bearbeiten(z, a, ecken, drehung, bool(request.form.get("farbe")))
+                if aktion == "speichern":
+                    verbindung().commit()
+                    flash("Anlage übernommen.", "ok")
+                    return redirect(url_for("rk.bewirtung", bw_id=bw_id) + "#anlagen")
+        except belegbild.BildFehler as err:
+            flash(str(err), "fehler")
+        verbindung().commit()
+        return redirect(url_for("rk.bewirtung_anlage", bw_id=bw_id, anlage_id=anlage_id))
+    a = bw.anlage_laden(bw_id, anlage_id)
+    ansicht = bw.anlage_pfad(a["ansicht"])
+    groesse = (1, 1)
+    if ansicht is not None:
+        from PIL import Image
+        with Image.open(ansicht) as bild:
+            groesse = bild.size
+    if not darf(z["nutzer_id"]):
+        g.menue = "freigabe"
+    return render_template("bewirtung_anlage.html", b=z, a=a, aenderbar=aenderbar, groesse=groesse,
+                           ecken=json.loads(a["ecken_json"] or "null") or belegbild.GANZ)
+
+
+@bp.route("/bewirtung/<int:bw_id>/anlage/<int:anlage_id>/entfernen", methods=["POST"])
+def bewirtung_anlage_entfernen(bw_id, anlage_id):
+    z, a = _bw_anlage_laden(bw_id, anlage_id)
+    if not _bw_aktionen(z)["bearbeiten"]:
+        flash("Der Beleg ist festgeschrieben; die Anlagen bleiben erhalten.", "fehler")
+    else:
+        bw.anlage_entfernen(z, a)
+        verbindung().commit()
+        flash(f"„{a['dateiname'] or a['art_text']}“ entfernt.", "ok")
+    return redirect(url_for("rk.bewirtung", bw_id=bw_id) + "#anlagen")
+
+
+@bp.route("/bewirtung/<int:bw_id>/anlage/<int:anlage_id>/<variante>")
+def bewirtung_anlage_datei(bw_id, anlage_id, variante):
+    """Ansicht (zum Ecken-Ziehen), aufbereitete Fassung oder Original einer Anlage."""
+    _, a = _bw_anlage_laden(bw_id, anlage_id)
+    name = {"ansicht": a["ansicht"], "bild": a["aufbereitet"], "original": a["original"]}.get(variante)
+    pfad = bw.anlage_pfad(name) if name else None
+    if pfad is None:
+        abort(404)
+    art = pfad.suffix.lower().lstrip(".")
+    mime = {"pdf": "application/pdf", "png": "image/png"}.get(art, "image/jpeg")
+    antwort = send_file(pfad, mimetype=mime, download_name=f"{a['art_text']}_{pfad.name}", max_age=0)
+    antwort.headers["Cache-Control"] = "private, no-cache"
+    antwort.headers["X-Content-Type-Options"] = "nosniff"
+    return antwort
+
+
+@bp.route("/bewirtung/<int:bw_id>/beleg.pdf")
+def bewirtung_pdf(bw_id):
+    z = _bewirtung_laden(bw_id)
+    if not _bw_aktionen(z)["pdf"]:
+        abort(404)
+    name = z["pdf"] if request.args.get("original") == "1" else (_bw_storno_pdf(z) or z["pdf"])
+    pfad = bewirtungsdatei(name)
+    if pfad is None or not pfad.is_file():
+        abort(404)
+    return send_file(pfad, mimetype="application/pdf", download_name=name)
+
+
+@bp.route("/bewirtung/<int:bw_id>/vorschau.pdf")
+def bewirtung_vorschau(bw_id):
+    z = _bewirtung_laden(bw_id)
+    if not _bw_aktionen(z)["vorschau"]:
+        abort(404)
+    return Response(_bw_pdf(z, vorschau=True), mimetype="application/pdf",
+                    headers={"Content-Disposition": f"inline; filename=Vorschau_{z['nr']}.pdf"})
+
+
 # ---------------------------------------------------------------- Einstellungen
 FELDER = ["firma", "firma_strasse", "firma_plz", "firma_ort", "firma_land", "abrechnungsart", "skr", "konto_vma",
           "konto_fahrt", "konto_uebernachtung", "gegenkonto", "an_konto_vma", "an_konto_fahrt",
@@ -1871,7 +2472,7 @@ def statistik_seite():
         ids = [i for i, n in alle_nutzer().items() if ist_mitarbeiter(n)]
     else:
         ansicht, ids = "eigene", [me["id"]]
-    jahre = statistik.jahre_mit_reisen(ids) or [date.today().year]
+    jahre = statistik.jahre_mit_daten(ids) or [date.today().year]
     jahr = request.args.get("jahr", type=int) or jahre[0]
     if jahr not in jahre:
         jahre = sorted(set(jahre) | {jahr}, reverse=True)
@@ -2020,7 +2621,7 @@ def unterschrift_hochladen():
               "und die bisherige löschen.", "fehler")
         return redirect(ziel)
     if not request.form.get("einverstanden"):
-        flash("Bitte bestätige, dass PauschPilot deine Unterschrift auf deine Abrechnungen drucken darf.", "fehler")
+        flash("Bitte bestätige, dass PauschPilot deine Unterschrift auf deine Abrechnungen und Bewirtungsbelege drucken darf.", "fehler")
         return redirect(ziel)
     if Path(datei.filename).suffix.lower() not in unterschrift.ERLAUBT:
         flash("Dieses Dateiformat geht hier nicht. Erlaubt: PNG oder JPG.", "fehler")
@@ -2078,7 +2679,7 @@ def hilfe():
     except ValueError:
         satz = None
     return render_template("hilfe.html", satz=satz, jahr=satz.jahr if satz else jahr, km=km_satz_cent(e),
-                           auslaender=max(len(p.laender(jahr)) - 1, 0), e=e,
+                           auslaender=max(len(p.laender(jahr, zuordnungen=False)) - 1, 0), e=e,
                            kuerzung_f=round(satz.voll * 0.2) if satz else 0,
                            kuerzung_ma=round(satz.voll * 0.4) if satz else 0)
 
@@ -2229,9 +2830,10 @@ def sicherung_wiederherstellen():
     session.clear()  # neuer Schlüssel: alle sind abgemeldet, auch du
     zusatz = f" {bericht['uebersprungen']} unbekannte Einträge der ZIP-Datei wurden übersprungen." \
         if bericht["uebersprungen"] else ""
-    reisen, abrechnungen = bericht["reisen"], bericht["abrechnungen"]
+    reisen, abrechnungen, belege = bericht["reisen"], bericht["abrechnungen"], bericht.get("bewirtungen", 0)
     flash(f"Sicherung eingespielt: {reisen} {'Reise' if reisen == 1 else 'Reisen'}, {abrechnungen} "
-          f"{'Abrechnung' if abrechnungen == 1 else 'Abrechnungen'}. "
+          f"{'Abrechnung' if abrechnungen == 1 else 'Abrechnungen'}"
+          + (f", {belege} {'Bewirtungsbeleg' if belege == 1 else 'Bewirtungsbelege'}" if belege else "") + ". "
           f"Aus Sicherheitsgründen sind jetzt alle abgemeldet – bitte melde dich neu an. Aktive Unternehmer-Konten: "
           f"{', '.join(bericht['unternehmer'])} – prüfe, ob du alle kennst. Der vorherige Stand liegt als "
           f"{bericht['kopie']} im Datenordner.{zusatz}", "ok")

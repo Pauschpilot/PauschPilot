@@ -29,7 +29,7 @@ S = {
     "titel": ParagraphStyle("titel", fontName="Helvetica-Bold", fontSize=18, leading=22, textColor=TINTE),
     "unter": ParagraphStyle("unter", fontName="Helvetica", fontSize=10, leading=13, textColor=GRAU),
     "h2": ParagraphStyle("h2", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=PETROL,
-                         spaceBefore=10, spaceAfter=4),
+                         spaceBefore=10, spaceAfter=4, keepWithNext=1),  # Überschrift nie allein am Seitenende
     "h3": ParagraphStyle("h3", fontName="Helvetica-Bold", fontSize=9.5, leading=12, textColor=TINTE),
     "text": ParagraphStyle("text", fontName="Helvetica", fontSize=8.5, leading=11, textColor=TINTE),
     "klein": ParagraphStyle("klein", fontName="Helvetica", fontSize=7.5, leading=9.5, textColor=GRAU),
@@ -299,11 +299,12 @@ def erzeuge(*, reisen, posten, e, nr, zeitraum_text, vorschau=False, logo=None, 
         daten.append([datum(p["datum"]), p["beleg"], _p(p["text"]), p["konto"], p["gegenkonto"], euro(p["betrag"])])
     teile.append(_tabelle(daten, [20 * mm, 22 * mm, breite - 108 * mm, 16 * mm, 22 * mm, 28 * mm], 3))
 
-    # Einzelnachweis
-    teile.append(Paragraph("Einzelnachweis je Reise", stil_h2))
+    # Einzelnachweis – die Überschrift gehört in den Block der ersten Reise, damit sie nie allein am Seitenende steht
+    ueberschrift = [Paragraph("Einzelnachweis je Reise", stil_h2)]
     for x in reisen:
         d, erg = x["daten"], x["ergebnis"]
-        block = [Paragraph(f"{escape(d['nr'])}  {escape(d['ziel'])} – {escape(d['anlass'])}", S["h3"])]
+        block = ueberschrift + [Paragraph(f"{escape(d['nr'])}  {escape(d['ziel'])} – {escape(d['anlass'])}", S["h3"])]
+        ueberschrift = []
         info = (f"{zeitraum(d['beginn'], d['ende'])}, Abwesenheit {stunden(erg['dauer_h'])}, "
                 f"Land: {d['land']}")
         if d.get("kunde"):
@@ -343,6 +344,7 @@ def erzeuge(*, reisen, posten, e, nr, zeitraum_text, vorschau=False, logo=None, 
             block.append(_p("Notiz: " + d["notiz"], "klein"))
         block.append(Spacer(1, 8))
         teile.append(KeepTogether(block))
+    teile += ueberschrift  # ohne Reisen (kommt praktisch nicht vor)
 
     if unternehmer and not summen["kuerzung"]:
         # Bei Unternehmern kürzen Mahlzeiten nicht (BMF-Schreiben vom 23.12.2014)
@@ -376,6 +378,281 @@ def erzeuge(*, reisen, posten, e, nr, zeitraum_text, vorschau=False, logo=None, 
         ("VALIGN", (0, 0), (-1, 0), "BOTTOM"), ("BOTTOMPADDING", (0, 0), (-1, 0), 1),
     ]))
     teile.append(KeepTogether([_p(bestaetigung, "text"), unterschrift_tabelle]))
+
+    doc.build(teile, onFirstPage=seite, onLaterPages=seite)
+    return puffer.getvalue()
+
+
+BEWIRTUNG_GRUNDLAGE = "§ 4 Abs. 5 Satz 1 Nr. 2 EStG"
+
+
+def _zeitpunkt(wert) -> str:
+    """„2026-11-27T21:41:05“ → „27.11.2026 um 21:41 Uhr“."""
+    if not wert:
+        return ""
+    t = datetime.fromisoformat(wert) if isinstance(wert, str) else wert
+    return f"{t:%d.%m.%Y} um {t:%H:%M} Uhr"
+
+
+def _anlagen_zeilen(anlagen: list[dict], start: int) -> list[str]:
+    """„1. Rechnung (Foto, Seite 2)“ – je Anlage mit den Seiten im fertigen PDF."""
+    zeilen, seite = [], start
+    for i, a in enumerate(anlagen, 1):
+        n = a["seiten"] if a["typ"] == "pdf" else 1
+        bereich = f"Seite {seite}" if n == 1 else f"Seiten {seite}–{seite + n - 1}"
+        zeilen.append(f"{i}. {a['art_text']} ({'PDF' if a['typ'] == 'pdf' else 'Foto'}, {bereich})")
+        seite += n
+    return zeilen
+
+
+def erzeuge_bewirtung(*, anlagen: list[dict] | None = None, **angaben) -> bytes:
+    """Bewirtungsbeleg als PDF: Seite 1 der Eigenbeleg (siehe `_bewirtung_eigenbeleg`), danach die Anlagen.
+
+    `anlagen`: [{"typ": "jpg"|"png"|"pdf", "pfad", "art", "art_text", "seiten"}] – Fotos in der aufbereiteten Fassung, PDFs
+    unverändert. Jede Anlagenseite trägt oben „Anlage n zu Bewirtungsbeleg …“, der Eigenbeleg nennt alle Anlagen mit
+    Seitenzahlen: Eigenbeleg und Rechnung sind so digital zusammengefügt und verweisen aufeinander (BMF, Rn. 20)."""
+    from pypdf import PdfReader, PdfWriter
+
+    anlagen = anlagen or []
+    start = 2
+    for _ in range(3):  # Reicht der Eigenbeleg über mehr als eine Seite, verschieben sich die Seitenzahlen
+        haupt = _bewirtung_eigenbeleg(anlagen_zeilen=_anlagen_zeilen(anlagen, start),
+                                      mit_rechnung=any(a.get("art") == "rechnung" for a in anlagen), **angaben)
+        seiten = len(PdfReader(BytesIO(haupt)).pages)
+        if not anlagen or seiten + 1 == start:
+            break
+        start = seiten + 1
+    if not anlagen:
+        return haupt
+    nr = angaben["b"].get("nr") or "Entwurf"
+    writer = PdfWriter()
+    writer.append(BytesIO(haupt))
+    for i, a in enumerate(anlagen, 1):
+        titel = f"Anlage {i} zu Bewirtungsbeleg {nr}: {a['art_text']}"
+        if a["typ"] == "pdf":
+            leser = PdfReader(str(a["pfad"]))
+            for k, seite in enumerate(leser.pages, 1):
+                # erst in die neue Datei übernehmen, dann stempeln (das Original bleibt unberührt)
+                _anlage_stempeln(writer.add_page(seite), f"{titel} – Seite {k} von {len(leser.pages)}")
+        else:
+            writer.append(BytesIO(_bildseite(a["pfad"], titel, f"{nr}  |  Bewirtungsbeleg nach {BEWIRTUNG_GRUNDLAGE}",
+                                             len(writer.pages) + 1)))
+    writer.add_metadata({"/Title": f"Bewirtungsbeleg {nr}", "/Author": angaben.get("gastgeber") or "",
+                         "/Producer": "PauschPilot"})
+    puffer = BytesIO()
+    writer.write(puffer)
+    return puffer.getvalue()
+
+
+def _bildseite(pfad, titel: str, fuss: str, seite: int) -> bytes:
+    """Eine A4-Seite mit dem aufbereiteten Foto, oben der Verweis auf den Bewirtungsbeleg."""
+    from reportlab.pdfgen import canvas as rl_canvas
+
+    puffer = BytesIO()
+    c = rl_canvas.Canvas(puffer, pagesize=A4)
+    breite, hoehe = A4
+    c.setTitle(titel)
+    c.setFont("Helvetica-Bold", 10)
+    c.setFillColor(TINTE)
+    c.drawString(18 * mm, hoehe - 14 * mm, titel)
+    c.setFont("Helvetica", 7)
+    c.setFillColor(GRAU)
+    c.drawString(18 * mm, 10 * mm, fuss)
+    c.drawRightString(breite - 18 * mm, 10 * mm, f"Erstellt mit PauschPilot  |  Seite {seite}")
+    b, h = ImageReader(str(pfad)).getSize()
+    faktor = min((breite - 36 * mm) / b, (hoehe - 40 * mm) / h)
+    w, hh = b * faktor, h * faktor
+    x, y = (breite - w) / 2, hoehe - 20 * mm - hh
+    c.drawImage(str(pfad), x, y, w, hh)
+    c.setStrokeColor(LINIE)
+    c.setLineWidth(0.4)
+    c.rect(x, y, w, hh)
+    c.showPage()
+    c.save()
+    return puffer.getvalue()
+
+
+def _anlage_stempeln(seite, text: str) -> None:
+    """Oben auf eine Seite einer PDF-Anlage: „Anlage n zu Bewirtungsbeleg …“ auf weißem Grund."""
+    from pypdf import PdfReader
+    from reportlab.pdfgen import canvas as rl_canvas
+
+    try:
+        seite.transfer_rotation_to_content()  # gedrehte Seiten: Vermerk trotzdem waagerecht oben
+    except Exception:  # noqa: BLE001 – im Zweifel ohne Ausrichtung stempeln
+        pass
+    links, unten = float(seite.mediabox.left), float(seite.mediabox.bottom)
+    rechts, oben = float(seite.mediabox.right), float(seite.mediabox.top)
+    puffer = BytesIO()
+    c = rl_canvas.Canvas(puffer, pagesize=(rechts, oben))
+    c.setFont("Helvetica-Bold", 7.5)
+    breite = c.stringWidth(text, "Helvetica-Bold", 7.5)
+    c.setFillColor(colors.Color(1, 1, 1, alpha=0.88))
+    c.rect(links + 3 * mm, oben - 8 * mm, breite + 4 * mm, 5 * mm, stroke=0, fill=1)
+    c.setFillColor(TINTE)
+    c.drawString(links + 5 * mm, oben - 6.4 * mm, text)
+    c.save()
+    puffer.seek(0)
+    seite.merge_page(PdfReader(puffer).pages[0])
+
+
+def _bewirtung_eigenbeleg(*, b: dict, e: dict, logo=None, gastgeber: str = "", benutzername: str = "",
+                          unterschrift: bytes | None = None, mitarbeiter: bool = False, pruefer: dict | None = None,
+                          vorschau: bool = False, anlagen_zeilen: list[str] | None = None,
+                          mit_rechnung: bool = False, reise: str = "") -> bytes:
+    """Seite 1: Bewirtungsbeleg (Eigenbeleg). `b` ist die Zeile aus der Tabelle `bewirtungen`.
+
+    `unterschrift`: hinterlegte Unterschrift der bewirtenden Person (PNG) oder None. Bei Belegen von Mitarbeitern
+    kommt ein zweites Feld für die Freigabe dazu; `pruefer` = {"name", "benutzername", "am", "unterschrift"}.
+    Der Vermerk mit Zeitpunkten ist die elektronische Unterschrift bzw. Genehmigung (BMF 19.11.2025, Rn. 19, 22)."""
+    from . import bewirtung as bw
+
+    puffer = BytesIO()
+    nr = b.get("nr") or "Entwurf"
+    waehrung = b.get("waehrung") or "EUR"
+
+    def seite(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7)
+        canvas.setFillColor(GRAU)
+        canvas.drawString(18 * mm, 10 * mm, f"{nr}  |  Bewirtungsbeleg nach {BEWIRTUNG_GRUNDLAGE}")
+        canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, f"Erstellt mit PauschPilot  |  Seite {doc.page}")
+        if vorschau:
+            canvas.setFont("Helvetica-Bold", 54)
+            canvas.setFillColor(colors.Color(0.85, 0.2, 0.15, alpha=0.12))
+            canvas.translate(A4[0] / 2, A4[1] / 2)
+            canvas.rotate(35)
+            canvas.drawCentredString(0, 0, "VORSCHAU")
+        canvas.restoreState()
+
+    stil_h2 = ParagraphStyle("h2_firma", parent=S["h2"], textColor=colors.HexColor(farben.pdf_ueberschrift(e)))
+    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
+                            topMargin=16 * mm, bottomMargin=18 * mm,
+                            title=f"Bewirtungsbeleg {nr}", author=gastgeber or "")
+    breite = A4[0] - 36 * mm
+    teile = []
+
+    links = [Paragraph("Bewirtungsbeleg", S["titel"]),
+             Paragraph("Eigenbeleg über eine geschäftliche Bewirtung", S["unter"])]
+    rechts = Paragraph(
+        f"<b>{escape(nr)}</b><br/>Tag der Bewirtung: {datum(b['tag'])}<br/>PDF erstellt: {datetime.now():%d.%m.%Y %H:%M}"
+        + ("<br/><font color='#B5482E'><b>Vorschau – nicht gültig</b></font>" if vorschau else ""),
+        S["kopf_r"],
+    )
+    logo_bild = _logo(logo)
+    if logo_bild is not None:
+        rechts = [logo_bild, Spacer(1, 4 * mm), rechts]
+    kopf = Table([[links, rechts]], colWidths=[breite * 0.6, breite * 0.4])
+    kopf.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT"),
+                              ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+    teile += [kopf, Spacer(1, 6)]
+
+    ort = " ".join(x for x in (e.get("firma_plz"), e.get("firma_ort")) if x)
+    adresse = ", ".join(x for x in (e.get("firma_strasse"), ort, e.get("firma_land")) if x)
+    adresse = adresse or (e.get("anschrift") or "").replace("\n", ", ")
+    firma = [f"<b>{escape(e['firma'])}</b>"] if e.get("firma") else []
+    if adresse:
+        firma.append(escape(adresse))
+    if firma:
+        teile.append(Paragraph("<br/>".join(firma), S["text"]))
+
+    # Angaben nach § 4 Abs. 5 Satz 1 Nr. 2 EStG: Ort, Tag, Teilnehmer, Anlass, Höhe
+    teile.append(Paragraph("Angaben zur Bewirtung", stil_h2))
+    personen = bw.teilnehmer(b)
+    gaeste = "\n".join(f"{i}. {t['name']}" + (f", {t['firma']}" if t["firma"] else "")
+                        for i, t in enumerate(personen, 1))
+    betraege = [["Rechnungsbetrag", bw.geld(b["betrag"], waehrung)]]
+    if b.get("trinkgeld"):
+        nachweis = bw.NACHWEISE.get(b.get("trinkgeld_nachweis") or "", "")
+        betraege.append([f"Trinkgeld ({nachweis})" if nachweis else "Trinkgeld", bw.geld(b["trinkgeld"], waehrung)])
+        betraege.append(["Gesamtbetrag", bw.geld(bw.gesamt(b), waehrung)])
+    if waehrung != "EUR":
+        betraege.append(["Gesamtbetrag in Euro", euro(bw.gesamt_eur(b))])
+    hoehe = Table([[_p(a), _p(w, "zelle_r")] for a, w in betraege], colWidths=[62 * mm, 32 * mm], hAlign="LEFT")
+    stil_hoehe = [("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                  ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 1)]
+    if b.get("trinkgeld"):  # Strich über dem Gesamtbetrag
+        stil_hoehe.append(("LINEABOVE", (0, 2), (-1, 2), 0.5, LINIE))
+    hoehe.setStyle(TableStyle(stil_hoehe))
+    rechnung = (f"Nr. {b['rechnung_nr']}" if b.get("rechnung_nr") else "ohne Nummer") + (
+        " – als Anlage beigefügt." if mit_rechnung else
+        " – die Rechnung gehört zu diesem Beleg und wird mit ihm aufbewahrt.")
+    zeilen = [
+        ("Tag der Bewirtung", _p(datum(b["tag"], True), "text")),
+        ("Ort der Bewirtung", _p(f"{b['lokal']}\n{b['anschrift']}\n{b['land']}", "text")),
+        ("Bewirtende Person", _p(gastgeber + (" (hat teilgenommen)" if b.get("selbst_dabei") else
+                                              " (hat nicht teilgenommen)"), "text")),
+        ("Bewirtete Personen", _p(gaeste or "–", "text")),
+        ("Teilnehmer insgesamt", _p(f"{bw.anzahl_personen(b)} Personen" + (" einschließlich der bewirtenden Person"
+                                                                           if b.get("selbst_dabei") else ""), "text")),
+        ("Anlass der Bewirtung", _p(b["anlass"], "text")),
+        *([("Während der Reise", _p(reise + (f" – {bw.MAHLZEITEN[b['mahlzeit']]}" if b.get("mahlzeit") in bw.MAHLZEITEN
+                                             else ""), "text"))] if reise else []),
+        ("Höhe der Aufwendungen", hoehe),
+        ("Bezahlt", _p(bw.ZAHLARTEN.get(b.get("zahlart") or "", ""), "text")),
+        ("Rechnung des Lokals", _p(rechnung, "text")),
+    ]
+    if anlagen_zeilen:
+        zeilen.append(("Anlagen", _p("\n".join(anlagen_zeilen), "text")))
+    if b.get("handschriftlich"):
+        zeilen.append(("Handschriftliche Rechnung", _p("Es gab keine maschinell erstellte Rechnung. Begründung: "
+                                                       + (b.get("begruendung") or ""), "text")))
+    stil_label = ParagraphStyle("label", parent=S["text"], fontName="Helvetica-Bold", textColor=GRAU)
+    angaben = Table([[Paragraph(escape(a), stil_label), w] for a, w in zeilen], colWidths=[42 * mm, breite - 42 * mm])
+    angaben.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4), ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4), ("LINEBELOW", (0, 0), (-1, -2), 0.3, LINIE),
+    ]))
+    teile.append(angaben)
+    teile.append(Spacer(1, 6))
+    teile.append(_p("Bei Bewirtung in einem Lokal genügen auf dem Eigenbeleg Anlass und Teilnehmer, die Rechnung ist "
+                    "beizufügen. Als Betriebsausgabe abziehbar sind 70 % der angemessenen Aufwendungen "
+                    f"({BEWIRTUNG_GRUNDLAGE}). Alle Angaben ohne Gewähr, keine Steuerberatung.", "klein"))
+
+    # Unterschriften: Ort und Datum wie von Hand, daneben die hinterlegte Unterschrift
+    teile.append(Spacer(1, 14))
+    bestaetigung = ("Ich bestätige, dass die Bewirtung geschäftlich veranlasst war und die Angaben vollständig "
+                    "und richtig sind.")
+    feld = breite * 0.42
+    fest_am = b.get("festgeschrieben_am")
+    ort_firma = (e.get("firma_ort") or "").strip()
+    # Ort und Datum erst, wenn unterschrieben ist – vorher bleibt das Feld leer
+    ort_datum = ", ".join(x for x in (ort_firma, datum(fest_am)) if x) if fest_am else ""
+    if mitarbeiter:
+        p_ort = ", ".join(x for x in (ort_firma, datum(pruefer["am"])) if x) if pruefer else ""
+        oben = [_ort_und_unterschrift(ort_datum, unterschrift, feld), "",
+                _ort_und_unterschrift(p_ort, (pruefer or {}).get("unterschrift"), feld)]
+        unten = [f"Ort, Datum, Unterschrift {gastgeber}", "",
+                 "Sachlich geprüft und freigegeben" + (f": {pruefer['name']}" if pruefer else "")]
+    else:
+        oben = [_p(ort_datum, "text") if ort_datum else "", "", _unterschrift_bild(unterschrift, feld) or ""]
+        unten = ["Ort, Datum", "", f"Unterschrift {gastgeber}"]
+    tabelle = Table([oben, [_p(x, "klein") if x else "" for x in unten]], colWidths=[feld, breite * 0.16, feld],
+                    rowHeights=[18 * mm, None])
+    tabelle.setStyle(TableStyle([
+        ("LINEABOVE", (0, 1), (0, 1), 0.6, TINTE), ("LINEABOVE", (2, 1), (2, 1), 0.6, TINTE),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, 0), 0),
+        ("VALIGN", (0, 0), (-1, 0), "BOTTOM"), ("BOTTOMPADDING", (0, 0), (-1, 0), 1),
+    ]))
+
+    # Vermerk über die elektronische Unterschrift bzw. Genehmigung
+    if fest_am:
+        vermerk = (f"Elektronischer Beleg, erfasst am {_zeitpunkt(b.get('erstellt'))}. Festgeschrieben und elektronisch "
+                   f"unterschrieben von {gastgeber}" + (f" (Benutzer „{benutzername}“)" if benutzername else "")
+                   + f" am {_zeitpunkt(fest_am)}.")
+        if mitarbeiter:
+            vermerk += (f" Sachlich geprüft und freigegeben von {pruefer['name']} am {_zeitpunkt(pruefer['am'])}."
+                        if pruefer else " Die Freigabe steht noch aus.")
+        vermerk += (" Danach lassen sich die Angaben nicht mehr ändern, nur stornieren. Jede Aktion steht im "
+                    "Änderungsprotokoll von PauschPilot.")
+    else:
+        vermerk = "Vorschau: Der Beleg ist noch nicht festgeschrieben und damit noch nicht unterschrieben."
+    kasten = Table([[_p(vermerk, "klein")]], colWidths=[breite])
+    kasten.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), HELL), ("BOX", (0, 0), (-1, -1), 0.4, LINIE),
+                                ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                                ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
+    teile.append(KeepTogether([_p(bestaetigung, "text"), tabelle, Spacer(1, 8), kasten]))
 
     doc.build(teile, onFirstPage=seite, onLaterPages=seite)
     return puffer.getvalue()

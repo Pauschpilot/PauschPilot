@@ -174,6 +174,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--petrol); outline
 fieldset[disabled] input, fieldset[disabled] select, fieldset[disabled] textarea { background: var(--papier); color: var(--grau); }
 .datumzeit { display: grid; grid-template-columns: 1.4fr 1fr; gap: 0.4rem; }
 .haken { display: inline-flex; align-items: center; gap: 0.5rem; margin: 0.2rem 1.2rem 0.4rem 0; cursor: pointer; }
+/* Mit Zusatztext: Der Zusatztext rutscht bei Platzmangel in die nächste Zeile, statt die Beschriftung zu quetschen */
+.haken:has(> .optional) { flex-wrap: wrap; row-gap: 0.1rem; }
 .haken input, td input[type=checkbox] { width: 1.15rem; height: 1.15rem; accent-color: var(--petrol); }
 .hilfe { color: var(--grau); font-size: 0.88rem; margin: 0 0 0.7rem; max-width: 72ch; }
 .hilfe.breit { max-width: 90ch; }
@@ -318,6 +320,29 @@ form + .hilfe { margin-top: 0.9rem; }
 .reise-betrag { text-align: right; font-weight: 600; }
 .reise-betrag small { display: block; font-weight: 400; color: var(--grau); }
 .reise-nr { font-size: 0.8rem; color: var(--grau); text-align: right; }
+.reise-personen { color: var(--grau); font-size: 0.88rem; white-space: nowrap; }  /* Bewirtungsbelege */
+.pruefliste { margin: 0 0 0.7rem; padding-left: 1.1rem; }
+/* Anlagen der Bewirtungsbelege: Liste im Formular und Seite „Ecken prüfen“ */
+.anlagen-liste { list-style: none; margin: 0 0 0.8rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.8rem; }
+.anlage-karte { width: 11rem; display: flex; flex-direction: column; gap: 0.3rem; padding: 0.5rem; border: 1px solid var(--linie);
+  border-radius: var(--radius); background: var(--flaeche); font-size: 0.88rem; }
+.anlage-karte img, .anlage-pdf { display: flex; width: 100%; height: 9rem; object-fit: contain; background: #fff; border-radius: 3px; }
+.anlage-pdf { align-items: center; justify-content: center; font-weight: 600; color: var(--grau); text-decoration: none; }
+.anlage-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anlage-aktionen { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; margin-top: auto; }
+.anlage-raster { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1.5rem; align-items: start; }
+.ecken-rahmen { position: relative; line-height: 0; }
+.ecken-rahmen img { display: block; width: 100%; height: auto; border-radius: 4px; }
+.ecken-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ecken-svg polygon { fill: rgba(255, 190, 0, 0.12); stroke: #FFBE00; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.ecken-svg .ecke { display: none; fill: rgba(11, 33, 70, 0.55); stroke: #FFBE00; stroke-width: 3; vector-effect: non-scaling-stroke;
+  cursor: grab; touch-action: none; }
+.ecken-svg.bereit .ecke { display: inline; }
+.ecken-svg .ecke.zieht { cursor: grabbing; fill: rgba(11, 33, 70, 0.8); }
+.ecken-svg .ecke:focus-visible { outline: none; stroke: #fff; stroke-width: 4; }
+.anlage-knoepfe { margin-top: 0.8rem; }
+.anlage-ergebnis img { display: block; max-width: 100%; height: auto; max-height: 70vh; border: 1px solid var(--linie); background: #fff; }
+@media (max-width: 900px) { .anlage-raster { grid-template-columns: 1fr; } }
 .schloss, .warnpunkt { display: inline-block; font-size: 0.72rem; padding: 0 0.35rem; border-radius: 3px; margin-left: 0.2rem; }
 .schloss { background: var(--papier); border: 1px solid var(--linie); }
 .warnpunkt { background: var(--warn-hell); color: var(--warn-text); }
@@ -411,7 +436,9 @@ details[open] > summary { margin-bottom: 0.8rem; }
 .kacheln dt { color: var(--grau); font-size: 0.82rem; }
 .kacheln dd { margin: 0; font-size: 1.35rem; font-weight: 600; }
 .diagramm { margin-bottom: 1.6rem; }
-.diagramm h2 { font-size: 1.1rem; margin-bottom: 0.3rem; }
+.diagramm h2, .diagramm h3 { font-size: 1.1rem; margin: 0 0 0.3rem; }
+.statistik-teil { margin-top: 2.4rem; padding-top: 1.4rem; border-top: 1px solid var(--linie); }
+.statistik-teil > h2 { margin: 0 0 0.3rem; }
 .diagramm-kopf { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin-bottom: 0.6rem; }
 .legende-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; font-size: 0.85rem; color: var(--grau); }
 .legende-liste li { display: inline-flex; align-items: center; gap: 0.4rem; }
@@ -445,6 +472,7 @@ svg.saeulen .spalte:focus-visible .treffer { stroke: var(--petrol); stroke-width
 .rang-spur { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 .rang-balken { height: 14px; min-width: 2px; background: #2a78d6; border-radius: 0 4px 4px 0; flex: none; }
 .rang-balken.grau { background: #b9c3cf; }
+.rang-balken.bewirtung { background: #1baf7a; }
 .rang-wert { font-size: 0.82rem; color: var(--grau); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tooltip {
   position: fixed; z-index: 50; pointer-events: none; background: var(--flaeche); color: var(--tinte);
@@ -633,6 +661,9 @@ details.lizenz summary .leise { font-weight: 400; margin-left: 0.4rem; }
 .freigabe-tabelle .sp-geld { width: 6.5rem; }
 .freigabe-tabelle .sp-datum { width: 9rem; }
 .freigabe-tabelle .sp-entscheidung { width: 14rem; }
+.bewirtung-tabelle .sp-nr { width: 9.5rem; }
+.bewirtung-tabelle .sp-zeitraum { width: 7.5rem; }
+.bewirtung-tabelle .sp-geld { width: 8rem; }
 
 /* Hilfe */
 .hilfe-kopf { display: inline-flex; align-items: center; gap: 0.35rem; color: #D8E1EC; text-decoration: none; font-size: 0.95rem;

@@ -19,6 +19,7 @@
         <li><a href="#status">Status und Ampel</a></li>
         {% if ist_pruefer %}<li><a href="#freigabe">Freigabe</a></li>{% endif %}
         <li><a href="#abrechnung">Abrechnung und Erstattung</a></li>
+        <li><a href="#bewirtung">Bewirtungsbelege</a></li>
         <li><a href="#statistik">Statistik</a></li>
         <li><a href="#konto">Profil und Passwort</a></li>
         <li><a href="#rollen">Rollen{% if ist_unternehmer %} und Benutzer{% endif %}</a></li>
@@ -35,7 +36,7 @@
 
   <div class="hilfe-text" id="hilfe-text">
     <p class="einleitung">PauschPilot rechnet die Verpflegungspauschalen deiner Dienstreisen aus und macht daraus eine Abrechnung
-      für den Steuerberater. Diese Hilfe zeigt, was du als <span class="rolle rolle-{{ rolle }}">{{ nutzer.rolle }}</span> tun kannst.
+      für den Steuerberater, dazu Bewirtungsbelege für Restaurantrechnungen. Diese Hilfe zeigt, was du als <span class="rolle rolle-{{ rolle }}">{{ nutzer.rolle }}</span> tun kannst.
       Steuerliche Einzelfälle klärt sie nicht – dafür ist dein Steuerberater da.</p>
     <p class="hilfe-leer" id="hilfe-leer" hidden>Dazu steht nichts in der Hilfe. Versuch ein anderes Wort oder schau unter „Häufige Fragen“.</p>
 
@@ -189,13 +190,17 @@
     {% if ist_pruefer %}
     <section class="hilfe-abschnitt" id="freigabe">
       <h2>Freigabe</h2>
-      <p>Die Seite <strong>Freigabe</strong> im Hauptmenü sammelt alle festgeschriebenen Reisen der Mitarbeiter, nach Person sortiert.
-        Die Zahl neben dem Menüpunkt zeigt, wie viele warten.</p>
+      <p>Die Seite <strong>Freigabe</strong> im Hauptmenü sammelt alle festgeschriebenen Reisen der Mitarbeiter, nach Person sortiert,
+        und darunter ihre festgeschriebenen Bewirtungsbelege. Die Zahl neben dem Menüpunkt zeigt, wie viele warten.</p>
       <ul class="liste-punkte">
         <li>Ein Klick auf die Reisenummer öffnet die Reise mit allen Tagen und Mahlzeiten zum Prüfen.</li>
         <li><strong>Freigeben</strong> gibt die Reise zur Erstattung frei.</li>
         <li><strong>Stornieren …</strong> macht sie ungültig. Den Grund, den du einträgst, sieht die reisende Person; sie kann dann eine korrigierte Kopie festschreiben.</li>
         <li><strong>Alle freigeben</strong> erscheint, wenn eine Person mehrere Reisen eingereicht hat.</li>
+        <li>Eine gelbe Zeile unter einer Reise zeigt: Zu ihr gehört ein Bewirtungsbeleg mit einer Mahlzeit, die in der Reise nicht angekreuzt ist.
+          Dann ist die Pauschale zu hoch – die Reise nicht freigeben, sondern mit Grund stornieren.</li>
+        <li><strong>Bewirtungsbelege</strong> öffnest du über die Belegnummer und prüfst Anlass, Teilnehmer, Betrag und Foto. Mit der Freigabe
+          entsteht ihr PDF; hast du eine Unterschrift hinterlegt, kommt sie als Freigabe darauf.</li>
         <li><strong>Zuletzt entschieden</strong> listet die letzten Freigaben und Stornos mit Datum und Namen. Eine versehentliche Freigabe
           stornierst du auf der Reise-Seite, solange sie in keiner Abrechnung steckt und nicht erstattet ist.</li>
       </ul>
@@ -251,13 +256,54 @@
       {% endif %}
     </section>
 
+    {# ------------------------------------------------------------ Bewirtung #}
+    <section class="hilfe-abschnitt" id="bewirtung">
+      <h2>Bewirtungsbelege</h2>
+      <p>Hast du Kunden oder Geschäftspartner zum Essen eingeladen und die Rechnung hat keinen Vordruck für Bewirtungen – etwa im Ausland –,
+        erstellst du unter <strong>Bewirtung</strong> den Bewirtungsbeleg. Du bekommst ein PDF mit deiner elektronischen Unterschrift und der
+        Rechnung als Anlage, das {% if ist_unternehmer %}du in DATEV Unternehmen online hochlädst{% else %}in DATEV Unternehmen online hochgeladen wird{% endif %}.</p>
+      <ol class="hilfe-schritte">
+        <li><strong>Neuer Bewirtungsbeleg</strong>: Unter „Rechnung“ das Foto aufnehmen (am Handy öffnet sich die Kamera) oder ein PDF wählen.
+          Leg die Rechnung flach auf einen dunklen Untergrund, dann findet PauschPilot die Ränder am besten.</li>
+        <li>Tag, Lokal mit Anschrift und Land eintragen, die bewirteten Personen je Zeile als „Name, Firma“, den Anlass möglichst konkret
+          (z. B. „Abstimmung Abnahme Messanlage mit Muster Messtechnik GmbH“ statt „Geschäftsessen“), den Betrag und ein Trinkgeld mit Nachweis.
+          Bei fremder Währung zusätzlich den Betrag in Euro, z. B. laut Kreditkarte.</li>
+        <li><strong>Beleg speichern.</strong> Unter <strong>Ecken prüfen</strong> siehst du, wie die Rechnung ins PDF kommt. Stimmen die Ränder nicht,
+          zieh die vier Punkte auf die Ecken; drehen und Farbe gehen dort auch. Das Original bleibt unverändert gespeichert.</li>
+        <li>Mit <strong>Vorschau</strong> prüfen, dann <strong>Festschreiben und unterschreiben</strong>. Das ist deine elektronische Unterschrift mit
+          Datum und Uhrzeit; eine im Profil hinterlegte Unterschrift kommt mit aufs PDF. Danach lässt sich nichts mehr ändern.</li>
+        <li>{% if ist_unternehmer %}Bei deinen eigenen Belegen steht das PDF sofort bereit. Belege von Mitarbeitern gibst du unter
+          <strong>Freigabe</strong> frei; erst dann entsteht ihr PDF.{% else %}Dein Arbeitgeber gibt den Beleg frei, dann steht das PDF bereit.{% endif %}</li>
+      </ol>
+      <h3>Auf Dienstreise</h3>
+      <p>Wähl unter „Während der Reise“ die Reise und die Mahlzeit.
+        {% if ist_unternehmer %}Bei Mitarbeitern und beim angestellten Geschäftsführer kürzt das Essen die Verpflegungspauschale des Tages, wenn sie
+        mitgegessen haben – Frühstück um 20 %, Mittag- und Abendessen um je 40 % des vollen Tagessatzes. Bei deinen eigenen Reisen als Unternehmer
+        wird nicht gekürzt.{% else %}Hast du mitgegessen, kürzt das Essen die Verpflegungspauschale des Tages – Frühstück um 20 %, Mittag- und
+        Abendessen um je 40 % des vollen Tagessatzes.{% endif %}
+        Der Beleg zeigt, ob die Mahlzeit in der Reise angekreuzt ist, und kreuzt sie mit einem Klick an, solange die Reise ein Entwurf ist.
+        Ist die Reise schon festgeschrieben, warnen Beleg und Reise: Reise stornieren, Kopie erstellen und dort die Mahlzeit ankreuzen.
+        Der Beleg folgt der Kopie von selbst.</p>
+      <h3>Gut zu wissen</h3>
+      <ul class="liste-punkte">
+        <li>Der Bewirtungsbeleg ergänzt nur Anlass und Teilnehmer. Die Rechnung selbst muss stimmen: in Deutschland mit der Kasse erstellt,
+          Speisen und Getränke einzeln, ab 250 € mit dem Namen der Firma. Die Liste „Hat die Rechnung alles?“ im Beleg hilft beim Prüfen.</li>
+        <li>Ohne Foto: die Belegnummer auf die Papierrechnung schreiben und beides zusammen aufbewahren.</li>
+        <li>Fehler nach dem Festschreiben: Beleg stornieren und „Kopie erstellen“ – die Kopie übernimmt auch die Fotos.</li>
+        <li>Schreib Belege bald nach dem Essen fest. Das Finanzamt verlangt die Angaben zeitnah; nach 14 Tagen weist PauschPilot darauf hin.</li>
+        {% if ist_unternehmer %}<li>Privat bezahlte Belege vermerkst du nach der Freigabe als erstattet.</li>{% endif %}
+      </ul>
+    </section>
+
     {# ------------------------------------------------------------ Statistik #}
     <section class="hilfe-abschnitt" id="statistik">
       <h2>Statistik</h2>
-      <p>Je Jahr: Pauschalen je Monat, Reisetage nach Art, die häufigsten Reiseziele und Länder.
+      <p>Je Jahr: Pauschalen je Monat, Reisetage nach Art, die häufigsten Reiseziele und Länder. Darunter die Bewirtungen:
+        Bewirtungskosten mit Trinkgeld, Personen am Tisch, Durchschnitt je Person, Kosten je Monat und die häufigsten Lokale.
+        Stornierte Belege zählen nicht mit.
         {% if ist_unternehmer %}Als Unternehmer siehst du zusätzlich, wie viel Steuern dir die Pauschalen sparen – eine Schätzung mit dem Steuersatz
-        aus deinem Profil. Der Reiter <strong>Mitarbeiter</strong> fasst die Reisen aller Mitarbeiter zusammen, mit offenen Erstattungen und einer
-        Übersicht je Person.{% else %}Du siehst nur deine eigenen Reisen.{% endif %}</p>
+        aus deinem Profil. Der Reiter <strong>Mitarbeiter</strong> fasst die Reisen und Bewirtungen aller Mitarbeiter zusammen, mit offenen Erstattungen
+        und einer Übersicht je Person.{% else %}Du siehst nur deine eigenen Reisen und Bewirtungen.{% endif %}</p>
     </section>
 
     {# ------------------------------------------------------------ Konto #}
@@ -282,9 +328,8 @@
           anderen Geräten oder Browsern du noch angemeldet bist, und meldest dich mit „Auf allen anderen Geräten abmelden“ dort ab –
           praktisch, wenn du dich auf einem fremden Rechner angemeldet hast. Nach 30 Tagen ohne Nutzung läuft eine Anmeldung von selbst ab.</li>
         <li><strong>Unterschrift:</strong> Foto oder Scan deiner Unterschrift hochladen (PNG oder JPG). PauschPilot schneidet den Rand ab und macht den
-          Hintergrund durchsichtig. Sie kommt nur auf Abrechnungen; dem stimmst du beim Hochladen zu. Mit „Zustimmung zurückziehen und Unterschrift löschen“
-          ist sie jederzeit wieder weg (für eine neue erst die alte löschen);
-          fertige Abrechnungen behalten sie.</li>
+          Hintergrund durchsichtig. Sie kommt nur auf Abrechnungen und Bewirtungsbelege; dem stimmst du beim Hochladen zu. Mit „Zustimmung zurückziehen
+          und Unterschrift löschen“ ist sie jederzeit wieder weg (für eine neue erst die alte löschen); fertige Abrechnungen und Belege behalten sie.</li>
         <li><strong>Passwort vergessen:</strong> {% if ist_unternehmer %}Einem Mitarbeiter gibst du unter „Benutzer“ → Bearbeiten ein neues Startpasswort.
           Hast du selbst als einziger Unternehmer dein Passwort vergessen, hilft der Eintrag <code>RK_PASSWORT_ZURUECKSETZEN</code> in der
           <code>docker-compose.yml</code> (siehe README, Abschnitt Passwort). Er wirkt einmal; danach die Zeile wieder auskommentieren
@@ -363,7 +408,7 @@
     <section class="hilfe-abschnitt" id="sicherung">
       <h2>Sicherung und Protokoll</h2>
       <ul class="liste-punkte">
-        <li><strong>Sicherung herunterladen</strong> liefert alle Daten als ZIP: Datenbank mit Benutzern, Reisen und Einstellungen sowie alle PDFs, DATEV-Dateien und Logos.</li>
+        <li><strong>Sicherung herunterladen</strong> liefert alle Daten als ZIP: Datenbank mit Benutzern, Reisen und Einstellungen sowie alle PDFs, DATEV-Dateien, Fotos der Bewirtungsbelege und Logos.</li>
         <li><strong>Sicherung wiederherstellen</strong> ersetzt alle aktuellen Daten durch den Stand der ZIP-Datei (bis 1 GB). Den bisherigen Stand legt PauschPilot vorher automatisch als ZIP im Datenordner ab.
           Vorher prüft PauschPilot die Datei vollständig; eine beschädigte oder veränderte Sicherung lehnt es ab, und es bleibt alles, wie es war.
           Danach sind alle abgemeldet und melden sich neu an. Prüf in der Meldung, ob du alle genannten Unternehmer-Konten kennst.</li>
@@ -382,20 +427,25 @@
           einer Reise mit Übernachtung; {{ satz.voll|euro }} für jeden vollen Tag (24 Stunden).</li>
         {% endif %}
         <li><strong>Ausland:</strong> Länder- und Städtesätze aus dem BMF-Schreiben des jeweiligen Jahres. Für ein Land, das nicht in der Tabelle steht,
-          gilt der Satz für Luxemburg.</li>
+          gilt der Satz für Luxemburg – außer für Mikronesien (Satz der Philippinen) und für Antigua und Barbuda, Dominica, Grenada, Guyana, St. Kitts und Nevis, St. Lucia, St. Vincent und die Grenadinen sowie Suriname
+          (Satz für Trinidad und Tobago). Diese Länder stehen mit in der Länderauswahl.</li>
         <li><strong>Mahlzeiten vom Arbeitgeber</strong> (selbst gestellt oder veranlasst) kürzen die Pauschale: Frühstück um 20 %, Mittag- und Abendessen um je 40 % des 24-Stunden-Satzes
           {%- if satz %} (Inland {{ kuerzung_f|euro }} bzw. {{ kuerzung_ma|euro }}){% endif %}. Unter 0 € geht es nie. Eine Einladung durch einen Kunden ohne Veranlassung des Arbeitgebers kürzt nicht.</li>
+        <li><strong>Bewirtung auf Dienstreise:</strong> Isst ein Arbeitnehmer bei einer Bewirtung mit, die der Arbeitgeber bezahlt, gilt das als gestellte Mahlzeit
+          und kürzt die Pauschale des Tages. Bewirtungskosten selbst sind zu 70 % als Betriebsausgabe abziehbar; das bucht der Steuerberater.</li>
         {% if ist_unternehmer %}<li><strong>Unternehmer:</strong> Bei den eigenen Reisen kürzen Mahlzeiten nicht (BMF-Schreiben vom 23.12.2014). Ein Frühstück im Hotelpreis wird stattdessen
           aus der Hotelrechnung herausgerechnet, mit denselben Prozentsätzen. Die PDF-Abrechnung zeigt dafür oben einen roten Hinweis für den Steuerberater
           mit allen Tagen und der Summe.</li>{% endif %}
         <li><strong>Mehrere Länder an einem Tag:</strong> Es zählt das Land, das du vor 24 Uhr zuletzt erreicht hast; am Rückreisetag der letzte Tätigkeitsort im Ausland.</li>
-        <li><strong>Flug- und Schiffsreisen:</strong> Ein Land gilt mit der Landung als erreicht. Dauert ein Flug mehr als zwei Kalendertage, gilt für die Tage dazwischen
-          der Satz für Österreich; auf einem Schiff der für Luxemburg, an den Tagen der Ein- und Ausschiffung der des Hafenorts (R 9.6 Abs. 3 LStR).
+        <li><strong>Flug- und Schiffsreisen:</strong> Ein Land gilt mit der Landung als erreicht, eine Zwischenlandung nur, wenn du dort übernachten musst. Dauert ein Flug mehr als zwei Kalendertage, gilt für die Tage dazwischen
+          der Satz für Österreich; auf einem Schiff der für Luxemburg, an den Tagen der Ein- und Ausschiffung der des Hafenorts; für das Personal deutscher
+          Staatsschiffe und von Handelsschiffen unter deutscher Flagge auf hoher See an Bord der Inlandssatz (R 9.6 Abs. 3 LStR).
           Stell das über „Mehrere Länder: Land je Tag wählen“ von Hand ein.</li>
         <li><strong>Rückkehr genau um 0:00 Uhr:</strong> Der Tag davor zählt als voller Tag, der neue Kalendertag nicht mehr (Grenzfall).</li>
         <li><strong>Zwei Reisen am selben Tag:</strong> Die Zeiten werden zusammengerechnet, es gibt die Pauschale nur einmal – den höheren Betrag. Rechts im Ergebnis steht dann, mit welcher Reise der Tag verrechnet wurde.</li>
-        <li><strong>Übernachtungspauschale</strong> (Nacht ohne Hotelrechnung) nur bei Erstattung an Arbeitnehmer{% if satz %}, Inland {{ satz.nacht|euro }}{% endif %}.</li>
-        <li><strong>Eigener Pkw:</strong> {{ km|euro }} je gefahrenem Kilometer.</li>
+        <li><strong>Übernachtungspauschale</strong> (Nacht ohne Hotelrechnung) nur bei Erstattung an Arbeitnehmer{% if satz %}, Inland {{ satz.nacht|euro }}{% endif %} – nicht, wenn die Unterkunft
+          kostenlos gestellt wurde, auch über einen Kunden, und nicht für Nächte im Fahrzeug.</li>
+        <li><strong>Eigener Pkw:</strong> {{ km|euro }} je gefahrenem Kilometer. Mehr als 0,30 € ist nur mit Nachweis der Gesamtkosten des Autos steuerfrei.</li>
         <li><strong>Dreimonatsfrist:</strong> Bist du länger als drei Monate regelmäßig am selben Ort tätig, gibt es danach keine Pauschale mehr.
           PauschPilot weist darauf hin, kürzt aber nicht selbst – das klärst du mit dem Steuerberater.</li>
       </ul>
@@ -420,6 +470,15 @@
         <details class="frage"><summary>Der Kunde hat mich zum Essen eingeladen.</summary>
           <p>Nicht anhaken, solange {% if ist_unternehmer %}bei Mitarbeitern {% endif %}nicht der Arbeitgeber die Einladung veranlasst hat. Dann wird nicht gekürzt.
             {% if ist_unternehmer %}Bei deinen eigenen Reisen als Unternehmer kürzt eine Einladung nie.{% endif %}</p></details>
+        <details class="frage"><summary>Die Restaurantrechnung hat keinen Vordruck für Bewirtungen.</summary>
+          <p>Unter „Bewirtung“ einen Bewirtungsbeleg erstellen und die Rechnung fotografieren. Das PDF enthält Anlass, Teilnehmer, deine
+            elektronische Unterschrift und die Rechnung als Anlage.</p></details>
+        <details class="frage"><summary>Mein Foto vom iPhone wird nicht angenommen.</summary>
+          <p>Das iPhone speichert Fotos oft im Format HEIC, das PauschPilot nicht lesen kann. Unter Einstellungen → Kamera → Formate
+            „Maximale Kompatibilität“ wählen, dann speichert es JPG.</p></details>
+        <details class="frage"><summary>Die Ränder der Rechnung wurden falsch erkannt.</summary>
+          <p>Unter „Ecken prüfen“ die vier Punkte auf die Ecken ziehen und „Übernehmen“. Klappt es gar nicht, „Ganzes Bild“ nehmen.
+            Am besten erkennt PauschPilot eine helle Rechnung auf dunklem Untergrund.</p></details>
         <details class="frage"><summary>Es erscheint „Bitte Seite neu laden“.</summary>
           <p>Die Seite war sehr lange geöffnet, du hast dich zwischendurch in einem anderen Fenster ab- und wieder angemeldet, oder die Anfrage kam
             nicht von PauschPilot selbst. Aus Sicherheitsgründen wird dann nichts gespeichert. Lade die Seite neu und gib die Angaben noch einmal ein.</p></details>

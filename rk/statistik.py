@@ -1,6 +1,8 @@
 """Auswertungen für die Statistik-Seite. Alle Geldbeträge in Cent."""
 import math
 
+from . import bewirtung as bw
+from .db import verbindung
 from .dienste import MONATE, alle_nutzer, alle_reisen, anzeigename
 
 # Kategorische Farben in fester Reihenfolge (geprüft mit dem Palette-Validator, Fläche #ffffff)
@@ -8,6 +10,7 @@ FARBE_1 = "#2a78d6"   # blau
 FARBE_2 = "#eb6834"   # orange
 FARBE_3 = "#1baf7a"   # aqua
 GRAU = "#b9c3cf"      # Nebensache (ohne Pauschale, Weitere)
+BEWIRTUNG = FARBE_3   # Bewirtungen haben auf der ganzen Seite dieselbe Farbe
 
 MONATE_KURZ = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
 
@@ -25,8 +28,62 @@ def _schoene_obergrenze(wert: float) -> tuple[float, float]:
     return schritt * math.ceil(wert / schritt), schritt
 
 
-def jahre_mit_reisen(nutzer_ids) -> list[int]:
-    return sorted({int(x["daten"]["ende"][:4]) for x in alle_reisen(nutzer=nutzer_ids)}, reverse=True)
+def _bewirtungen_laden(nutzer_ids) -> list[dict]:
+    """Bewirtungsbelege der Personen ohne stornierte (wie bei den Reisen zählen Entwürfe mit)."""
+    ids = list(nutzer_ids) or [-1]
+    platz = ", ".join("?" for _ in ids)
+    return [dict(z) for z in verbindung().execute(
+        f"SELECT * FROM bewirtungen WHERE nutzer_id IN ({platz}) AND status != 'storniert' ORDER BY tag, id", ids)]
+
+
+def jahre_mit_daten(nutzer_ids) -> list[int]:
+    """Jahre mit Reisen oder Bewirtungsbelegen, das neueste zuerst."""
+    jahre = {int(x["daten"]["ende"][:4]) for x in alle_reisen(nutzer=nutzer_ids)}
+    jahre |= {int(z["tag"][:4]) for z in _bewirtungen_laden(nutzer_ids)}
+    return sorted(jahre, reverse=True)
+
+
+def bewirtungen(jahr: int, nutzer_ids, namen: dict | None = None) -> dict:
+    """Bewirtungsbelege des Jahres: Beträge in Euro mit Trinkgeld (bei fremder Währung der Euro-Betrag)."""
+    if namen is None:
+        namen = {i: anzeigename(n) for i, n in alle_nutzer().items()}
+    belege = [z for z in _bewirtungen_laden(nutzer_ids) if int(z["tag"][:4]) == jahr]
+    monate = [{"nr": m, "name": MONATE[m - 1], "kurz": MONATE_KURZ[m - 1], "gesamt": 0, "anzahl": 0}
+              for m in range(1, 13)]
+    summe = {"betrag": 0, "personen": 0, "offen": 0, "nicht_erstattet": 0, "nicht_erstattet_anzahl": 0}
+    lokale: dict[str, dict] = {}
+    personen: dict[int, dict] = {}
+    for z in belege:
+        betrag = bw.gesamt_eur(z)
+        m = monate[int(z["tag"][5:7]) - 1]
+        m["gesamt"] += betrag
+        m["anzahl"] += 1
+        summe["betrag"] += betrag
+        summe["personen"] += bw.anzahl_personen(z)
+        summe["offen"] += z["status"] != "freigegeben"
+        nicht_erstattet = betrag if z["zahlart"] == "privat" and not z["erstattet_am"] else 0
+        if nicht_erstattet:
+            summe["nicht_erstattet"] += nicht_erstattet
+            summe["nicht_erstattet_anzahl"] += 1
+        name = " ".join((z["lokal"] or "").split()) or "ohne Namen"
+        lo = lokale.setdefault(name.casefold(), {"name": name, "betrag": 0, "anzahl": 0})
+        lo["betrag"] += betrag
+        lo["anzahl"] += 1
+        pe = personen.setdefault(z["nutzer_id"], {"name": namen.get(z["nutzer_id"], "unbekannt"), "betrag": 0,
+                                                  "anzahl": 0, "offen": 0})
+        pe["betrag"] += betrag
+        pe["anzahl"] += 1
+        pe["offen"] += nicht_erstattet
+    return {
+        "anzahl": len(belege),
+        "summe": summe,
+        "je_person": round(summe["betrag"] / summe["personen"]) if summe["personen"] else 0,
+        "monate": monate,
+        "saeulen": _saeulen(monate, [("gesamt", BEWIRTUNG, "Bewirtungen")]),
+        "lokale": _rangliste(list(lokale.values()), "betrag", 8),
+        "personen": _rangliste(list(personen.values()), "betrag", 8),
+        "anzahl_personen": len(personen),
+    }
 
 
 def auswerten(jahr: int, steuersatz: float, nutzer_ids) -> dict:
@@ -102,11 +159,16 @@ def auswerten(jahr: int, steuersatz: float, nutzer_ids) -> dict:
         "anzahl_personen": len(personen),
         "fahrt_name": "Fahrt und Übernachtung" if summe["uebernachtung"] else "Fahrtkosten",
         "nicht_erstattet": nicht_erstattet,
+        "bewirtung": bewirtungen(jahr, nutzer_ids, namen),
     }
 
 
-def _saeulen(monate: list[dict]) -> dict:
-    """Geometrie für das gestapelte Säulendiagramm (SVG, viewBox 720 × 260)."""
+def _saeulen(monate: list[dict], teile: list[tuple] | None = None) -> dict:
+    """Geometrie für das (gestapelte) Säulendiagramm (SVG, viewBox 720 × 260).
+
+    `teile`: (Schlüssel, Farbe, Name) je Segment von unten nach oben; die Höhe der Säule ist `gesamt`."""
+    if teile is None:
+        teile = [("vma", FARBE_1, "Verpflegung"), ("fahrt", FARBE_2, "Fahrtkosten")]
     breite, hoehe = 720, 260
     links, rechts, oben, unten = 56, 8, 14, 28
     plot_b, plot_h = breite - links - rechts, hoehe - oben - unten
@@ -129,7 +191,6 @@ def _saeulen(monate: list[dict]) -> dict:
         x = links + band * i + (band - balken) / 2
         segmente = []
         basis = 0.0
-        teile = [("vma", FARBE_1, "Verpflegung"), ("fahrt", FARBE_2, "Fahrtkosten")]
         sichtbare = [t for t in teile if m[t[0]] > 0]
         for nr, (schl, farbe, name) in enumerate(sichtbare):
             euro = m[schl] / 100
@@ -143,7 +204,7 @@ def _saeulen(monate: list[dict]) -> dict:
             basis += euro
         spalten.append({
             "x": round(x, 1), "mitte": round(x + balken / 2, 1), "kurz": m["kurz"], "name": m["name"],
-            "segmente": segmente, "vma": m["vma"], "fahrt": m["fahrt"], "gesamt": m["gesamt"], "reisen": m["reisen"],
+            "segmente": segmente, **{k: v for k, v in m.items() if k not in ("nr", "name", "kurz")},
             "kappe": round(y(basis) - 6, 1), "beschriften": i == hoechster,
             "treffer_x": round(links + band * i, 1), "treffer_b": round(band, 1),
         })
@@ -182,7 +243,8 @@ def _rangliste(eintraege: list[dict], feld: str, anzahl: int) -> dict:
         eintraege = eintraege[:anzahl - 1] + [{
             "name": f"Weitere ({len(rest)})", "betrag": sum(e["betrag"] for e in rest),
             "reisen": sum(e.get("reisen", 0) for e in rest), "tage": sum(e.get("tage", 0) for e in rest),
-            "offen": sum(e.get("offen", 0) for e in rest), "weitere": True}]
+            "offen": sum(e.get("offen", 0) for e in rest), "anzahl": sum(e.get("anzahl", 0) for e in rest),
+            "weitere": True}]
     hoechster = max((e[feld] for e in eintraege), default=0) or 1
     for e in eintraege:
         e["breite"] = round(e[feld] / hoechster * 100, 1)

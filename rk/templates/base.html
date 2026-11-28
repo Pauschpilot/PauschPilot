@@ -30,9 +30,10 @@
     <a href="{{ url_for('rk.uebersicht') }}" {% if ep in ('rk.uebersicht', 'rk.reise') and g.menue != 'freigabe' %}aria-current="page"{% endif %}>Reisen</a>
     {% if ist_pruefer %}
     <a href="{{ url_for('rk.freigabe') }}" {% if ep == 'rk.freigabe' or g.menue == 'freigabe' %}aria-current="page"{% endif %}>Freigabe{% if freigabe_anzahl %}
-      <span class="zaehler" title="{{ freigabe_anzahl }} {{ 'Reise wartet' if freigabe_anzahl == 1 else 'Reisen warten' }} auf Freigabe">{{ freigabe_anzahl }}</span>{% endif %}</a>
+      <span class="zaehler" title="{{ freigabe_anzahl }} {{ 'Eintrag wartet' if freigabe_anzahl == 1 else 'Einträge warten' }} auf Freigabe">{{ freigabe_anzahl }}</span>{% endif %}</a>
     {% endif %}
     <a href="{{ url_for('rk.abrechnung') }}" {% if ep == 'rk.abrechnung' %}aria-current="page"{% endif %}>Abrechnung</a>
+    <a href="{{ url_for('rk.bewirtungen') }}" {% if ep in ('rk.bewirtungen', 'rk.bewirtung') and g.menue != 'freigabe' %}aria-current="page"{% endif %}>Bewirtung</a>
     <a href="{{ url_for('rk.statistik_seite') }}" {% if ep == 'rk.statistik_seite' %}aria-current="page"{% endif %}>Statistik</a>
   </nav>
   <div class="kopf-rechts">

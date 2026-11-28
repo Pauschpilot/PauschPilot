@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block titel %}Bewirtung {{ jahr }}{% endblock %}
+{% from "_ampel.html" import ampel with context %}
+{% block inhalt %}
+<div class="leiste">
+  <div class="jahrwahl">
+    <h1>Bewirtung {{ jahr }}{% if wer_titel %} <span class="wer-titel">– {{ wer_titel }}</span>{% endif %}</h1>
+    <form method="get" class="inline auswahlzeile">
+      {% if jahre|length > 1 %}
+      <label class="unsichtbar" for="jahr">Jahr wählen</label>
+      <select id="jahr" name="jahr" data-auto-absenden>
+        {% for j in jahre %}<option value="{{ j }}" {% if j == jahr %}selected{% endif %}>{{ j }}</option>{% endfor %}
+      </select>
+      {% else %}<input type="hidden" name="jahr" value="{{ jahr }}">{% endif %}
+      {% if personen %}
+      <label class="unsichtbar" for="wer">Wessen Belege?</label>
+      <select id="wer" name="wer" data-auto-absenden>
+        <option value="ich" {% if wer == 'ich' %}selected{% endif %}>Meine Belege</option>
+        <option value="mitarbeiter" {% if wer == 'mitarbeiter' %}selected{% endif %}>Alle Mitarbeiter</option>
+        <option value="alle" {% if wer == 'alle' %}selected{% endif %}>Alle Personen</option>
+        <optgroup label="Einzelne Person">
+          {% for pe in personen %}<option value="{{ pe.id }}" {% if wer == pe.id|string %}selected{% endif %}>{{ pe.anzeige }}{% if not pe.aktiv %} (deaktiviert){% endif %}</option>{% endfor %}
+        </optgroup>
+      </select>
+      {% endif %}
+      <noscript><button class="knopf knopf-klein" type="submit">Anzeigen</button></noscript>
+    </form>
+  </div>
+  <a class="knopf knopf-haupt" href="{{ url_for('rk.bewirtung') }}">Neuer Bewirtungsbeleg</a>
+</div>
+<p class="hilfe breit">Für Restaurantrechnungen ohne Vordruck für Bewirtungen, zum Beispiel im Ausland: Trag Anlass und Teilnehmer ein und
+  schreib den Beleg fest. Du bekommst ein PDF, das du zusammen mit der Rechnung in DATEV Unternehmen online hochlädst. Angaben ohne Gewähr.</p>
+
+{% if summe.anzahl %}
+<dl class="kennzahlen">
+  <div><dt>Bewirtungen gesamt</dt><dd>{{ summe.eur|euro }}</dd></div>
+  <div><dt>Belege</dt><dd>{{ summe.anzahl }}</dd></div>
+  <div><dt>Noch nicht fertig</dt><dd>{{ summe.offen }}</dd></div>
+</dl>
+{% endif %}
+
+{% for gr in gruppen %}
+<section class="monat" id="m-{{ gr.monat }}">
+  <header class="monat-kopf">
+    <h2>{{ gr.name }}</h2>
+    <span class="monat-summe">{{ gr.summe|euro }}</span>
+  </header>
+  <ol class="reiseliste">
+    {% for z in gr.belege %}
+    <li id="b-{{ z.nr }}" class="reise {% if z.status == 'storniert' %}ist-storniert{% endif %}">
+      <a href="{{ url_for('rk.bewirtung', bw_id=z.id) }}" class="reise-link">
+        <span class="reise-zeit">{{ z.tag|datum(true) }}</span>
+        <span class="reise-ziel"><strong>{{ z.lokal }}</strong>{% if z.land != 'Deutschland' %} <em class="land">{{ z.land }}</em>{% endif %}
+          <small>{% if wer in ('mitarbeiter', 'alle') %}<span class="person">{{ namen.get(z.nutzer_id, '') }}</span> · {% endif %}{{ z.anlass }}</small></span>
+        <span class="reise-personen">{{ z.personen }} {{ "Person" if z.personen == 1 else "Personen" }}</span>
+        <span class="reise-betrag">{{ z.gesamt_text }}
+          {% if z.waehrung != 'EUR' %}<small>{{ z.gesamt_eur|euro }}</small>{% endif %}</span>
+        <span class="reise-nr">{{ z.nr }}
+          {{ ampel(z.status, z.erstattet_am, infos=bw_status_info) }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% else %}
+<section class="leer">
+  <div>
+    <h2>Noch keine Bewirtungsbelege in {{ jahr }}{% if wer_titel %} ({{ wer_titel }}){% endif %}</h2>
+    <p>Hast du Kunden oder Geschäftspartner zum Essen eingeladen und die Rechnung hat keinen Vordruck für Bewirtungen?
+      Dann erstellst du hier den Bewirtungsbeleg dazu.</p>
+    <a class="knopf knopf-haupt" href="{{ url_for('rk.bewirtung') }}">Ersten Bewirtungsbeleg erstellen</a>
+  </div>
+  <img class="leer-pilot" src="{{ url_for('static', filename='pp/pilot.webp') }}" alt="" width="130" height="160">
+</section>
+{% endfor %}
+
+{% if gruppen %}
+<p class="legende">
+  <span>{{ ampel('entwurf', infos=bw_status_info) }}</span><span>{{ ampel('festgeschrieben', infos=bw_status_info) }} wartet auf Freigabe</span>
+  <span>{{ ampel('freigegeben', infos=bw_status_info) }} PDF fertig</span><span>{{ ampel('storniert', infos=bw_status_info) }}</span>
+</p>
+{% endif %}
+{% endblock %}

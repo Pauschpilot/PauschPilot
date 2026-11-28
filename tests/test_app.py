@@ -737,3 +737,11 @@ def test_instanz_kennung_fuer_cookie():
     assert instanz_kennung("Test") == "test"
     assert instanz_kennung(" Schulung 2/Neu! ") == "schulung-2-neu"
     assert instanz_kennung("!!!") == "instanz"
+
+
+def test_reise_laenderauswahl_mit_bmf_zuordnungen(app):
+    admin = admin_einrichten(app)
+    seite = admin.get("/reise/neu").get_data(as_text=True)
+    assert '<option value="Grenada"' in seite and '<option value="Mikronesien"' in seite
+    hilfe = admin.get("/hilfe").get_data(as_text=True)
+    assert "Satz der Philippinen" in hilfe
