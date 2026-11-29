@@ -1,6 +1,8 @@
 """PDF-Abrechnung (Eigenbeleg) mit ReportLab."""
+import logging
 from datetime import datetime, timedelta
 from io import BytesIO
+from pathlib import Path
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -15,6 +17,10 @@ from reportlab.platypus import (Image, KeepTogether, Paragraph, SimpleDocTemplat
 from .berechnung import ART_TEXT, mahlzeiten_wert
 from . import farben
 from .formate import datum, euro, mahlzeiten, stunden, zahl_de, zeitraum
+from .marke import MAX_PIXEL as LOGO_MAX_PIXEL
+
+# Was im PDF nur weggelassen wird (Logo, Unterschriftsbild), steht als Warnung im Protokoll des Containers
+log = logging.getLogger(__name__)
 
 TINTE = colors.HexColor("#0B2146")
 PETROL = colors.HexColor("#174C8C")
@@ -43,6 +49,22 @@ S = {
 
 def _p(text, stil="zelle"):
     return Paragraph(escape(str(text)).replace("\n", "<br/>"), S[stil])
+
+
+def _kurz(text, laenge: int = 200) -> str:
+    """Text für eine Tabellenzelle begrenzen. Eine Zelle kann nicht über zwei Seiten laufen – ein sehr langer Text
+    (z. B. aus einer älteren Version ohne Längengrenze) würde die ganze Abrechnung verhindern."""
+    text = str(text or "")
+    return text if len(text) <= laenge else text[:laenge - 1].rstrip() + "…"
+
+
+def _kuerzung_zelle(t: dict):
+    """Spalte „Kürzung“: Betrag, oder bei welcher Reise die Mahlzeit dieses Tages abgezogen wird."""
+    if t["kuerzung"]:
+        return euro(-t["kuerzung"])
+    if t.get("kuerzung_bei"):
+        return _p(f"bei {t['kuerzung_bei']}", "zelle_r")
+    return "–"
 
 
 def hotel_verpflegung(reisen) -> list[dict]:
@@ -117,7 +139,11 @@ def _logo(pfad, max_hoehe=13 * mm, max_breite=62 * mm):
         return None
     try:
         b, h = ImageReader(str(pfad)).getSize()
-    except Exception:  # noqa: BLE001 – defektes Logo soll die Abrechnung nicht verhindern
+    except Exception as fehler:  # noqa: BLE001 – defektes Logo soll die Abrechnung nicht verhindern
+        log.warning("Logo %s nicht lesbar, PDF ohne Logo: %s", Path(pfad).name, fehler)
+        return None
+    if b * h > LOGO_MAX_PIXEL:  # älteres Logo von vor der Pixelgrenze: lieber ohne als den Server lahmlegen
+        log.warning("Logo %s hat %d × %d Pixel (mehr als erlaubt), PDF ohne Logo", Path(pfad).name, b, h)
         return None
     faktor = min(max_hoehe / h, max_breite / b)
     bild = Image(_logo_verkleinert(pfad, b * faktor, h * faktor), width=b * faktor, height=h * faktor)
@@ -146,7 +172,8 @@ def _logo_verkleinert(pfad, breite, hoehe):
             kleiner.save(puffer, "PNG", optimize=True)
         puffer.seek(0)
         return puffer
-    except Exception:  # noqa: BLE001 – im Zweifel das Logo unverändert nehmen
+    except Exception as fehler:  # noqa: BLE001 – im Zweifel das Logo unverändert nehmen
+        log.warning("Logo %s nicht verkleinert, nehme es unverändert: %s", Path(pfad).name, fehler)
         return str(pfad)
 
 
@@ -163,7 +190,8 @@ def _unterschrift_bild(daten: bytes | None, max_breite, max_hoehe=15 * mm):
         return None
     try:
         b, h = ImageReader(BytesIO(daten)).getSize()
-    except Exception:  # noqa: BLE001 – eine defekte Unterschrift soll die Abrechnung nicht verhindern
+    except Exception as fehler:  # noqa: BLE001 – eine defekte Unterschrift soll die Abrechnung nicht verhindern
+        log.warning("Unterschrift nicht lesbar, PDF ohne Unterschriftsbild: %s", fehler)
         return None
     faktor = min(max_hoehe / h, max_breite / b)
     bild = Image(BytesIO(daten), width=b * faktor, height=h * faktor)
@@ -259,7 +287,8 @@ def erzeuge(*, reisen, posten, e, nr, zeitraum_text, vorschau=False, logo=None, 
             summen[k] += s.get(k, 0)
         daten.append([
             _p(d["nr"]), _p(zeitraum(d["beginn"], d["ende"])),
-            _p(f"{d['ziel']} ({d['land']})\n{d['anlass']}" + (f" – {d['kunde']}" if d.get("kunde") else "")),
+            _p(f"{_kurz(d['ziel'])} ({d['land']})\n{_kurz(d['anlass'])}"
+               + (f" – {_kurz(d['kunde'])}" if d.get("kunde") else "")),
             _p(euro(s["vma"]), "zelle_r"), _p(euro(s["fahrt"] + s["uebernachtung"]), "zelle_r"),
             _p(euro(s["gesamt"]), "zelle_r"),
         ])
@@ -296,14 +325,16 @@ def erzeuge(*, reisen, posten, e, nr, zeitraum_text, vorschau=False, logo=None, 
     teile.append(Paragraph("Buchungsvorschlag (DATEV)", stil_h2))
     daten = [["Belegdatum", "Beleg", "Buchungstext", "Konto", "Gegenkonto", "Betrag"]]
     for p in posten:
-        daten.append([datum(p["datum"]), p["beleg"], _p(p["text"]), p["konto"], p["gegenkonto"], euro(p["betrag"])])
+        daten.append([datum(p["datum"]), p["beleg"], _p(_kurz(p["text"])), p["konto"], p["gegenkonto"],
+                      euro(p["betrag"])])
     teile.append(_tabelle(daten, [20 * mm, 22 * mm, breite - 108 * mm, 16 * mm, 22 * mm, 28 * mm], 3))
 
     # Einzelnachweis – die Überschrift gehört in den Block der ersten Reise, damit sie nie allein am Seitenende steht
     ueberschrift = [Paragraph("Einzelnachweis je Reise", stil_h2)]
     for x in reisen:
         d, erg = x["daten"], x["ergebnis"]
-        block = ueberschrift + [Paragraph(f"{escape(d['nr'])}  {escape(d['ziel'])} – {escape(d['anlass'])}", S["h3"])]
+        titel = f"{escape(d['nr'])}  {escape(_kurz(d['ziel']))} – {escape(_kurz(d['anlass']))}"
+        block = ueberschrift + [Paragraph(titel, S["h3"])]
         ueberschrift = []
         info = (f"{zeitraum(d['beginn'], d['ende'])}, Abwesenheit {stunden(erg['dauer_h'])}, "
                 f"Land: {d['land']}")
@@ -319,7 +350,7 @@ def erzeuge(*, reisen, posten, e, nr, zeitraum_text, vorschau=False, logo=None, 
         hinweise = []
         for t in erg["tage"]:
             daten.append([datum(t["datum"], True), ART_TEXT[t["art"]], stunden(t["stunden"]), _p(t["land"]),
-                          euro(t["brutto"]), mahlzeiten(t) or "–", euro(-t["kuerzung"]) if t["kuerzung"] else "–",
+                          euro(t["brutto"]), mahlzeiten(t) or "–", _kuerzung_zelle(t),
                           euro(t["betrag"])])
             for h in t["hinweise"]:
                 if h not in hinweise:
@@ -479,8 +510,8 @@ def _anlage_stempeln(seite, text: str) -> None:
 
     try:
         seite.transfer_rotation_to_content()  # gedrehte Seiten: Vermerk trotzdem waagerecht oben
-    except Exception:  # noqa: BLE001 – im Zweifel ohne Ausrichtung stempeln
-        pass
+    except Exception as fehler:  # noqa: BLE001 – im Zweifel ohne Ausrichtung stempeln
+        log.warning("Drehung einer PDF-Anlage nicht übernommen, Vermerk ggf. schräg: %s", fehler)
     links, unten = float(seite.mediabox.left), float(seite.mediabox.bottom)
     rechts, oben = float(seite.mediabox.right), float(seite.mediabox.top)
     puffer = BytesIO()

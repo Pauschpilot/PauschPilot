@@ -42,7 +42,12 @@ if [ "$BISHER" != "$KENNUNG" ] || ! "$VENV/bin/python" -m pip --version >/dev/nu
     echo "Python-Umgebung ist beschaedigt: wird neu aufgebaut ..."
   fi
   mkdir -p "$VENV"
-  # Nur den Inhalt leeren – /venv selbst ist das Volume und bleibt stehen.
+  # Nur den Inhalt leeren – /venv selbst ist das Volume und bleibt stehen. Geleert wird nur eine eigene
+  # Python-Umgebung (oder ein leerer Ordner), nie ein Ordner mit fremden Dateien – etwa wenn venv versehentlich
+  # auf einen Ordner des Servers zeigt.
+  if [ -n "$(ls -A "$VENV" 2>/dev/null)" ] && [ ! -f "$VENV/pyvenv.cfg" ] && [ ! -f "$KENNUNG_DATEI" ]; then
+    fehler "Im Ordner fuer die Python-Pakete ($VENV) liegen fremde Dateien. Bitte dafuer ein leeres Volume oder einen leeren Ordner verwenden."
+  fi
   find "$VENV" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
   python -m venv "$VENV" \
     || fehler "Die Python-Umgebung liess sich nicht anlegen. Ist das Volume venv beschreibbar?"

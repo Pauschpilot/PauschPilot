@@ -29,7 +29,7 @@
 
 <section class="abschnitt">
   <h2>Änderungsprotokoll</h2>
-  <p class="hilfe">Jede Änderung an Reisen, Abrechnungen, Benutzern und Einstellungen wird hier mit Zeitstempel und Benutzer festgehalten.</p>
+  <p class="hilfe">Jede Änderung an Reisen, Abrechnungen, Benutzern und Einstellungen wird hier mit Zeitstempel und Benutzer festgehalten. Anmeldungen stehen unten in einer eigenen Liste.</p>
   {% if protokoll %}
   <div class="tabellenrahmen">
   <table class="liste protokoll">
@@ -37,6 +37,27 @@
     <tbody>
     {% for p in protokoll %}
       <tr><td>{{ p.zeit|datum }} {{ p.zeit[11:16] }}</td><td>{{ p.nutzer or '' }}</td><td>{{ p.aktion }}</td><td>{{ p.objekt or '' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="leer-text">Noch keine Einträge.</p>{% endif %}
+</section>
+
+<section class="abschnitt" id="anmeldungen">
+  <h2>Anmeldungen</h2>
+  <p class="hilfe">Die letzten 100 Anmeldungen, erfolgreich oder fehlgeschlagen, mit der Adresse, von der sie kamen.
+    Häufen sich Fehlversuche bei einem Benutzer, den du nicht kennst, oder von einer fremden Adresse, sprich die Person an
+    und lass sie ihr Passwort ändern. Anmeldungen werden nach 12 Monaten gelöscht, Sperren bleiben im Protokoll.</p>
+  {% if anmeldungen %}
+  <div class="tabellenrahmen">
+  <table class="liste protokoll">
+    <thead><tr><th>Zeit</th><th>Benutzer</th><th>Ergebnis</th><th>Weg</th><th>Adresse</th></tr></thead>
+    <tbody>
+    {% for a in anmeldungen %}
+      <tr><td>{{ a.zeit|datum }} {{ a.zeit[11:16] }}</td><td>{{ a.wer }}</td>
+        <td>{% if a.fehler %}<strong>{{ a.ergebnis }}</strong>{% else %}{{ a.ergebnis }}{% endif %}</td>
+        <td>{{ a.weg }}</td><td>{{ a.adresse }}</td></tr>
     {% endfor %}
     </tbody>
   </table>

@@ -156,10 +156,17 @@
   <p class="hilfe">Konten und Gegenkonto stellst du unter <a href="{{ url_for('rk.einstellungen_seite') }}">Systemeinstellungen</a> ein
     {%- if mitarbeiter_person %} (Abschnitt „Konten für Reisen der Mitarbeiter“){% endif %}. Stimm sie einmal mit deinem Steuerberater ab.</p>
 
-  {% if probleme %}
+  {% if sperren %}
+  <div class="meldung meldung-fehler">
+    <p><strong>So lässt sich keine Abrechnung erstellen:</strong></p>
+    <ul>{% for p in sperren %}<li>{{ p }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+  {% set uebrige = probleme|reject('in', sperren)|list %}
+  {% if uebrige %}
   <div class="meldung meldung-warn">
     <p><strong>Bevor der Steuerberater die Datei einlesen kann:</strong></p>
-    <ul>{% for p in probleme %}<li>{{ p }}</li>{% endfor %}</ul>
+    <ul>{% for p in uebrige %}<li>{{ p }}</li>{% endfor %}</ul>
   </div>
   {% endif %}
 
@@ -197,7 +204,7 @@
     <div class="knoepfe">
       <button class="knopf" type="submit" formaction="{{ url_for('rk.abrechnung_vorschau') }}" formmethod="get" formtarget="_blank"
               formnovalidate data-ohne-frage>PDF-Vorschau ansehen</button>
-      <button class="knopf knopf-haupt" type="submit" {% if ohne_name %}disabled{% endif %}>Abrechnung erstellen</button>
+      <button class="knopf knopf-haupt" type="submit" {% if ohne_name or sperren %}disabled{% endif %}>Abrechnung erstellen</button>
     </div>
   </form>
   <p class="hilfe">Dabei entstehen das PDF (Beleg) und die DATEV-Datei. Mit Ort, Datum und Unterschrift ist das PDF gleich fertig unterschrieben;

@@ -35,19 +35,22 @@ TEXTE: dict[str, str | dict[str, str]] = {
                       "Tätigkeitsort im Ausland.",
     "reise.fruehstueck": {
         "an": "Haken, wenn der Arbeitgeber das Frühstück gestellt oder veranlasst hat, z. B. im Hotel auf Firmenrechnung. "
-              "Kürzt die Pauschale um 20 % des Satzes für einen vollen Tag.",
+              "Kürzt die Pauschale um 20 % des Satzes für einen vollen Tag. Hast du selbst etwas dafür bezahlt, trag den "
+              "Betrag im Feld darunter ein: Er mindert die Kürzung dieser Mahlzeit.",
         "un": "Haken, wenn das Frühstück in einer Hotelrechnung steckt. Die Pauschale bleibt ungekürzt; der Betrag erscheint "
               "im roten Hinweis für den Steuerberater auf der Abrechnung.",
     },
     "reise.mittag": {
         "an": "Haken, wenn der Arbeitgeber das Mittagessen gestellt oder veranlasst hat. Kürzt um 40 % des Satzes für einen "
-              "vollen Tag. Eine Einladung durch einen Kunden zählt nicht.",
+              "vollen Tag. Eine Einladung durch einen Kunden zählt nicht. Hast du selbst etwas dafür bezahlt, trag den "
+              "Betrag im Feld darunter ein: Er mindert die Kürzung dieser Mahlzeit.",
         "un": "Haken, wenn das Mittagessen in einer Hotelrechnung steckt (z. B. Halbpension). Die Pauschale bleibt ungekürzt; "
               "der Betrag erscheint im roten Hinweis für den Steuerberater.",
     },
     "reise.abend": {
         "an": "Haken, wenn der Arbeitgeber das Abendessen gestellt oder veranlasst hat. Kürzt um 40 % des Satzes für einen "
-              "vollen Tag. Eine Einladung durch einen Kunden zählt nicht.",
+              "vollen Tag. Eine Einladung durch einen Kunden zählt nicht. Hast du selbst etwas dafür bezahlt, trag den "
+              "Betrag im Feld darunter ein: Er mindert die Kürzung dieser Mahlzeit.",
         "un": "Haken, wenn das Abendessen in einer Hotelrechnung steckt (z. B. Halbpension). Die Pauschale bleibt ungekürzt; "
               "der Betrag erscheint im roten Hinweis für den Steuerberater.",
     },
@@ -65,7 +68,7 @@ TEXTE: dict[str, str | dict[str, str]] = {
                             "abgerechnet werden können.",
     "abrechnung.monat": "Abgerechnet wird je Person und Monat. Über „Eigenen Zeitraum wählen“ geht auch ein anderer Zeitraum.",
     "abrechnung.von": "Erster Tag des Zeitraums. Eine Reise zählt in dem Zeitraum, in dem sie endet. Der Zeitraum darf nicht "
-                      "über zwei Wirtschaftsjahre gehen.",
+                      "über zwei Wirtschaftsjahre gehen – sonst lässt sich keine Abrechnung erstellen.",
     "abrechnung.bis": "Letzter Tag des Zeitraums.",
     "abrechnung.ort": "Ort für die Unterschriftszeile, z. B. der Firmensitz. Leer lassen, wenn die Abrechnung ausgedruckt und "
                       "von Hand unterschrieben wird.",
@@ -103,7 +106,7 @@ TEXTE: dict[str, str | dict[str, str]] = {
     "einst.land": "Leer lassen, wenn die Firma in Deutschland sitzt.",
     "einst.logo_kopf": "Logo oben in der Kopfzeile der App. Nimm eine helle oder weiße Fassung, weil der Hintergrund dunkel ist.",
     "einst.logo_pdf": "Logo oben rechts auf der PDF-Abrechnung. Nimm die normale Fassung für weißes Papier; eine kleine Datei "
-                      "hält die PDFs klein.",
+                      "hält die PDFs klein. Höchstens 2 MB und 16 Megapixel (z. B. 4.000 × 4.000 Pixel).",
     "einst.farbe_kopf": "Hintergrund der oberen Leiste. Muss dunkel genug für weiße Schrift sein – PauschPilot prüft das beim "
                         "Speichern.",
     "einst.farbe_akzent": "Farbe der Hauptknöpfe und Markierungen. Die Schrift darauf wird automatisch hell oder dunkel.",
@@ -127,7 +130,7 @@ TEXTE: dict[str, str | dict[str, str]] = {
     "einst.datev_berater": "Beraternummer deines Steuerberaters bei DATEV. Ohne sie lässt sich der Buchungsstapel nicht einlesen.",
     "einst.datev_mandant": "Deine Mandantennummer beim Steuerberater. Ohne sie lässt sich der Buchungsstapel nicht einlesen.",
     "einst.wj_beginn": "Monat, in dem dein Geschäftsjahr beginnt, meist Januar. Eine Abrechnung darf nicht über zwei "
-                       "Wirtschaftsjahre gehen.",
+                       "Wirtschaftsjahre gehen. Die Statistik zählt ebenfalls nach diesem Wirtschaftsjahr.",
     "einst.sachkontenlaenge": "Wie viele Stellen deine Sachkonten haben, meist 4. Muss zur Buchhaltung beim Steuerberater passen.",
     "einst.diktatkuerzel": "Zwei Buchstaben, mit denen DATEV den Buchungsstapel kennzeichnet, z. B. deine Initialen. "
                            "Voreingestellt ist „RK“.",
@@ -199,7 +202,8 @@ TEXTE: dict[str, str | dict[str, str]] = {
     # ------------------------------------------------------------ Pauschalen und Sicherung
     "pauschalen.neues_jahr": "Legt die Tabelle für ein neues Jahr als Kopie des angezeigten Jahres an. Einfacher: die "
                              "Import-Datei von pauschpilot.de einlesen.",
-    "pauschalen.import_jahr": "Für welches Jahr die Datei gilt. Alle Werte dieses Jahres werden ersetzt.",
+    "pauschalen.import_jahr": "Für welches Jahr die Datei gilt. Alle Werte dieses Jahres werden ersetzt – aber nur, wenn "
+                              "die ganze Datei in Ordnung ist. Sonst bleibt alles, wie es war.",
     "pauschalen.import_datei": "CSV-Datei mit Semikolon: Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis. Die Datei für das "
                                "neue Jahr gibt es auf pauschpilot.de.",
     "pauschalen.land": "Land wie im BMF-Schreiben. So erscheint es in der Länderauswahl der Reisen.",

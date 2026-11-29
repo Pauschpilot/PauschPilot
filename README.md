@@ -53,7 +53,7 @@ Optional:
     (`/health`) dann über die HTTPS-Adresse laufen lassen.
   - Am Proxy selbst die Weiterleitung von HTTP auf HTTPS einschalten. Ohne Proxy alle drei Zeilen lassen, wie sie sind.
 - **Überwachung** (z. B. Uptime Kuma): HTTP-Monitor auf `http://<Adresse des Servers>:8091/health`
-  (antwortet mit `ok`).
+  (antwortet mit `ok`; antwortet die Datenbank nicht, kommt Status 503).
 - **Dashboard** (z. B. Dashy): Link auf die Adresse oben eintragen.
 - Port belegt? In der `docker-compose.yml` die linke Zahl bei `8091:8000` ändern.
 - **Testsystem daneben:** Für ein zweites PauschPilot zum Ausprobieren einen weiteren Ordner anlegen (z. B.
@@ -105,7 +105,7 @@ und 5). Dann unter **Systemeinstellungen**:
 
 1. Unter **Firma** Firmenname und Anschrift eintragen und das Firmenlogo hochladen – einmal für die
    Kopfzeile (helle Fassung für den dunkelblauen Hintergrund) und einmal für die PDF-Abrechnung (normale
-   Fassung).
+   Fassung). Ein Logo darf höchstens 2 MB groß sein und höchstens 16 Megapixel haben (z. B. 4.000 × 4.000 Pixel).
 2. **Abrechnungsart** wählen:
    - *Unternehmer bzw. Gesellschafter* (Einzelunternehmen, Kommanditist einer GmbH & Co. KG …) → Betriebsausgaben,
      Standardkonten SKR 03 **4674** / SKR 04 **6674**.
@@ -115,7 +115,10 @@ und 5). Dann unter **Systemeinstellungen**:
    Reisen der Unternehmer und einmal für die Reisen der Mitarbeiter (SKR 03 4664 / 4668 / 4666 gegen 1200,
    SKR 04 6664 / 6668 / 6660 gegen 1800).
 4. **DATEV:** Berater- und Mandantennummer eintragen – beides bekommst du von deinem Steuerberater.
-   Ohne diese Nummern lässt sich die CSV in DATEV nicht einlesen.
+   Ohne diese Nummern lässt sich die CSV in DATEV nicht einlesen; PauschPilot setzt dann keine Ersatznummer ein,
+   sondern lässt die Felder leer und weist unter „Abrechnung“ darauf hin. Eine Abrechnung über zwei
+   Wirtschaftsjahre lässt sich nicht erstellen (der Buchungsstapel wäre ungültig). Zeichen, die DATEV nicht kennt,
+   werden umgeschrieben (z. B. „Łódź“ → „Lódz“).
 5. **Farben** (optional): eine Vorlage wählen oder Kopfzeile, Akzent- und Zweitfarbe selbst festlegen, z. B. in
    den Firmenfarben. Die Wirkung siehst du sofort; PauschPilot lehnt Farben ab, mit denen Schrift schlecht lesbar
    wäre, und schlägt eine passende Variante vor. Die Zweitfarbe färbt auch die Überschriften neuer PDFs.
@@ -143,8 +146,9 @@ Person ein eigenes Passwort festlegen.
 
 **Assistenz:** Mit dieser Rolle gibst du das Freigeben an eine vertraute Person ab, z. B. die Büroleitung. Sie ist
 selbst Mitarbeiterin (steuerfreie Erstattung, Mitarbeiterkonten) und arbeitet unter **Freigabe** die festgeschriebenen
-Reisen der anderen ab. Ihre eigenen Reisen gibt ein Unternehmer frei (Vier-Augen-Prinzip). Im Verlauf jeder Reise
-steht, wer sie freigegeben hat, z. B. „von Anna Assistent (Assistenz)“. Du kannst weiterhin selbst freigeben.
+Reisen der anderen ab. Ihre eigenen Reisen gibt sie nie selbst frei (Vier-Augen-Prinzip): Das macht ein Unternehmer
+oder eine andere Assistenz, falls es mehrere gibt. Im Verlauf jeder Reise steht, wer sie freigegeben hat, z. B.
+„von Anna Assistent (Assistenz)“. Du kannst weiterhin selbst freigeben.
 
 - Reisen von Mitarbeitern (Rollen Nutzer und Assistenz) werden als **steuerfreie Erstattung** (§ 3 Nr. 16 EStG) abgerechnet, auf die
   Mitarbeiterkonten gebucht, und Übernachtungspauschalen sind möglich. Im Buchungstext steht der Name
@@ -153,13 +157,19 @@ steht, wer sie freigegeben hat, z. B. „von Anna Assistent (Assistenz)“. Du k
 - Jede Abrechnung gilt für **eine Person**. Als Unternehmer wählst du unter „Abrechnung“ oben, für wen.
 - Überschneidungen und die Dreimonatsfrist prüft PauschPilot je Person.
 - Wer gegangen ist, wird **deaktiviert** (Haken „Zugang aktiv“ entfernen). Die Reisen bleiben erhalten.
-  Löschen geht nur bei Benutzern ohne Reisen.
+  Löschen geht nur bei Benutzern, die noch keine Reisen, Abrechnungen oder Belege haben und nichts freigegeben oder
+  storniert haben. Der Benutzername eines gelöschten Benutzers wird nicht neu vergeben – so bleibt im Protokoll und
+  im Verlauf immer eindeutig, wer etwas getan hat.
 - Es bleibt immer mindestens ein aktiver Unternehmer; die eigene Rolle kann man nicht ändern.
 - Wer die Zwei-Faktor-Anmeldung eingeschaltet hat, ist in der Benutzerliste mit **2FA** markiert. Hat jemand sein
   Handy und alle Wiederherstellungscodes verloren, setzt du sie unter **Benutzer** → Bearbeiten zurück.
 - Ob jemand eine Unterschrift hinterlegt hat, steht beim Bearbeiten des Benutzers. Hochladen und löschen kann
   sie nur die Person selbst; sehen kann sie niemand sonst – sie erscheint nur auf den Abrechnungen.
-- Im Protokoll unter „Sicherung und Protokoll“ steht bei jeder Änderung, wer sie gemacht hat.
+- Im Protokoll unter „Sicherung und Protokoll“ steht bei jeder Änderung, wer sie gemacht hat. Darunter steht eine
+  eigene Liste der Anmeldungen: erfolgreich und fehlgeschlagen (falsches Passwort, falscher Zwei-Faktor-Code,
+  unbekannter Benutzername, nicht freigeschaltetes Microsoft-Konto), jeweils mit Weg und Adresse. Einen unbekannten
+  Benutzernamen speichert PauschPilot nicht, weil dort oft versehentlich das Passwort steht. Anmeldungen werden nach
+  12 Monaten gelöscht; Sperren nach zu vielen Fehlversuchen und alle Änderungen bleiben.
 
 ## 4. Ablauf einer Reise (Ampel)
 
@@ -191,8 +201,10 @@ Jede Reise hat einen Status, den eine kleine Ampel anzeigt – in der Reiseliste
 „Neue Reise erfassen“ → Beginn und Ende (ab Verlassen der Wohnung bzw. des Büros), Ort, Land, Anlass.
 Die App zeigt sofort jeden Tag mit Pauschale. Mahlzeiten hakst du je Tag an: Bei Mitarbeitern (und beim angestellten
 Geschäftsführer) kürzt eine vom Arbeitgeber gestellte oder veranlasste Mahlzeit die Pauschale automatisch, zum Beispiel
-das Hotelfrühstück auf Firmenrechnung. Bei Unternehmern kürzt keine Mahlzeit; PauschPilot nennt dann den Betrag, der
-aus einer Hotelrechnung als Verpflegung herauszurechnen ist. Kilometer mit dem eigenen Pkw sind optional.
+das Hotelfrühstück auf Firmenrechnung. Hat der Mitarbeiter für eine gestellte Mahlzeit selbst etwas bezahlt
+(Zuzahlung), trägt er den Betrag im Feld unter dem Haken ein: Er mindert die Kürzung dieser Mahlzeit. Bei Unternehmern
+kürzt keine Mahlzeit; PauschPilot nennt dann den Betrag, der aus einer Hotelrechnung als Verpflegung herauszurechnen
+ist. Kilometer mit dem eigenen Pkw sind optional.
 
 **Hinweise (i):** Hinter jedem Eingabefeld steht ein (i). Antippen oder mit der Maus darauf zeigen erklärt kurz, was in
 das Feld gehört – wo es auf die Rolle ankommt, passend für Mitarbeiter oder Unternehmer. Jede Person kann die Hinweise
@@ -223,10 +235,17 @@ wieder weg; bereits erstellte Abrechnungen behalten sie. Für eine neue Untersch
 „storniert“ im Verlauf; ihr PDF bekommt ein STORNIERT-Wasserzeichen (das Original bleibt unverändert gespeichert),
 und es entsteht eine **DATEV-Storno-Datei**, die die ursprünglichen Buchungen wieder aufhebt, falls der
 Steuerberater sie schon gebucht hatte. Reisen von Mitarbeitern bleiben danach freigegeben (fehlerhafte einzeln
-stornieren), deine eigenen Reisen werden wieder Entwürfe.
+stornieren), deine eigenen Reisen werden wieder Entwürfe; ein Erstattungsvermerk daran wird zurückgenommen.
+Maßgebend ist, wie die Abrechnung damals erstellt wurde – nicht die heutige Rolle der Person.
 
-**Löschen:** Nur Entwürfe, die noch nie festgeschrieben waren. Alles andere bleibt dauerhaft erhalten
-(GoBD: der ursprüngliche Inhalt muss nachvollziehbar bleiben) und wird bei Bedarf storniert.
+**Löschen:** Nur Entwürfe, die noch nie festgeschrieben waren und nicht als erstattet vermerkt sind. Alles andere
+bleibt dauerhaft erhalten (GoBD: der ursprüngliche Inhalt muss nachvollziehbar bleiben) und wird bei Bedarf storniert.
+Die Nummer eines gelöschten Entwurfs wird nicht wieder vergeben.
+
+**Storno und verrechnete Reisen:** War die stornierte oder gelöschte Reise am selben Tag mit einer schon
+festgeschriebenen Reise verrechnet (Wechseltag, zusammengerechnete Stunden, Mahlzeiten), stimmt deren Ergebnis
+nicht mehr. PauschPilot warnt sofort und zeigt an der festgeschriebenen Reise einen Hinweis – bis eine korrigierte
+Kopie die stornierte Reise ersetzt oder die festgeschriebene Reise storniert und als Kopie neu erfasst ist.
 
 **Erstattung vom Firmenkonto:** unter „Abrechnung“ (je Reise und je Abrechnung) und auf der Seite einer
 freigegebenen Reise („Als erstattet vermerken“). Oben unter „Abrechnung“ steht, wie viel für die gewählte Person
@@ -239,7 +258,8 @@ PauschPilot merkt sich die Auswahl: Nach „Zurück“, nach dem Speichern und b
 Abrechnung bleibt die gewählte Person eingestellt. (Buchhalterisch ist die Überweisung an dich bei der
 Unternehmer-Variante eine Privatentnahme – im Zweifel mit dem Steuerberater abstimmen.)
 
-**Statistik:** Unter „Statistik“ siehst du je Jahr die Pauschalen pro Monat, Reisetage nach Art,
+**Statistik:** Unter „Statistik“ siehst du je Jahr – bzw. je Wirtschaftsjahr, wenn es laut Einstellungen nicht im
+Januar beginnt (z. B. „2026/27“ für Juli 2026 bis Juni 2027) – die Pauschalen pro Monat, Reisetage nach Art,
 deine häufigsten Reiseziele und Länder – und als Unternehmer, wie viel Steuern du dir durch die Pauschalen
 sparst („nicht dem Finanzamt geschenkt“). Dafür im Profil deinen Steuersatz eintragen (Grenzsteuersatz,
 Standard 40 %); das Ergebnis ist eine Schätzung. Darunter stehen die Bewirtungen: Bewirtungskosten mit
@@ -294,6 +314,9 @@ unter **Bewirtung** den Eigenbeleg nach § 4 Abs. 5 Satz 1 Nr. 2 EStG:
 - Kürzung für Mahlzeiten, die der Arbeitgeber stellt oder veranlasst: Frühstück 20 %, Mittag- und Abendessen je 40 %
   des 24-Stunden-Satzes (im Ausland des jeweiligen Landes). Nie unter 0 €. Lädt ein Kunde ein, ohne dass der
   Arbeitgeber das veranlasst hat, wird nicht gekürzt.
+- Zuzahlung (§ 9 Abs. 4a Satz 10 EStG): Was der Arbeitnehmer für eine gestellte Mahlzeit selbst zahlt, mindert die
+  Kürzung genau dieser Mahlzeit, höchstens bis 0 €. Ein Rest mindert keine andere Mahlzeit (z. B. Mittagessen
+  gestellt, 3,00 € selbst bezahlt: Kürzung 11,20 € − 3,00 € = 8,20 €). Der Betrag steht als Hinweis auf der Abrechnung.
 - Unternehmer (Betriebsausgaben): Mahlzeiten kürzen die Pauschale nicht, auch keine Einladung durch Kunden
   (BMF-Schreiben vom 23.12.2014). Ist eine Mahlzeit in einer Hotelrechnung enthalten, wird sie dort mit denselben
   Prozentsätzen als Verpflegung herausgerechnet – PauschPilot zeigt den Betrag je Tag an. Auf der PDF-Abrechnung
@@ -302,9 +325,24 @@ unter **Bewirtung** den Eigenbeleg nach § 4 Abs. 5 Satz 1 Nr. 2 EStG:
   Kalendertagen kürzen die eine Pauschale.
 - Rückkehr genau um 0:00 Uhr: Der Tag davor zählt als voller Tag, der neue Kalendertag nicht mehr (Grenzfall,
   siehe Abschnitt 5).
-- Mehr als zwei Kalendertage ohne Übernachtung (z. B. Nachtfahrt): voller Satz nur für Tage mit 24 Stunden
-  Abwesenheit, die übrigen Tage nur bei mehr als 8 Stunden (Grenzfall, siehe Abschnitt 5).
-- Mehrere Reisen derselben Person am selben Tag: Zeiten werden zusammengerechnet bzw. es zählt nur der höhere Pauschbetrag.
+- Mehr als zwei Kalendertage ohne Übernachtung (z. B. Nachtfahrt): voller Satz nur für Tage, an denen du von 0 bis
+  24 Uhr unterwegs warst, die übrigen Tage nur bei mehr als 8 Stunden (Grenzfall, siehe Abschnitt 5).
+- Mehrere Reisen derselben Person am selben Tag: Je Kalendertag gibt es nur eine Pauschale.
+  - Eintägige Reisen: Die Zeiten werden zusammengerechnet, Überschneidungen zählen nur einmal. Erst mehr als
+    8 Stunden ergeben die Pauschale.
+  - Endet eine Reise an dem Tag, an dem die nächste beginnt, zählt nur der höhere Pauschbetrag.
+  - Die Mahlzeiten aller Reisen dieses Tages kürzen die eine Pauschale, und zwar vom 24-Stunden-Satz des Landes, das
+    für den Tag maßgebend ist – egal, bei welcher Reise die Mahlzeit angehakt ist (BMF-Schreiben vom 05.12.2025).
+  - Überschneiden sich zwei Reisen zeitlich, zeigt PauschPilot einen Hinweis (oft ist eine Reise doppelt erfasst).
+  - Festgeschriebene Reisen bleiben unverändert. Wäre dort zu viel angesetzt, nennt die neue Reise den Betrag; dann
+    die festgeschriebene Reise stornieren und als Kopie neu erfassen.
+- Zeitumstellung: Am letzten Sonntag im März und im Oktober zählt die echte Zeit (eine Stunde weniger bzw. mehr
+  als auf der Uhr). PauschPilot rechnet dabei mit den Tagen der Zeitumstellung in Deutschland (gilt in der ganzen EU).
+- Eingaben: Datum und Uhrzeit sind Pflicht (eine leere Uhrzeit wird nicht mehr still zu 0:00 Uhr). Ziel und Kunde
+  höchstens 120 Zeichen, Anlass 300, Notiz 1.000.
+- Hinweise auf typische Eingabefehler (rechnen nichts um): „Deutschland“ am Rückreisetag einer Auslandsreise (dort
+  gilt der Satz des letzten Tätigkeitsorts im Ausland), eine Reise über Mitternacht mit Übernachtung, die höchstens
+  8 Stunden dauert, und „Frühstück im Hotelpreis“ zusammen mit einer Übernachtungspauschale.
 - Übernachtungspauschalen (Übernachtung ohne Hotelrechnung) nur bei Erstattung an Arbeitnehmer (Mitarbeiter,
   angestellter Geschäftsführer). Jede Nacht wird in der Tagestabelle in der Spalte „Nacht“ angehakt und bekommt den
   Satz des Landes, in dem übernachtet wurde (Inland 20 €, Ausland laut BMF-Tabelle). Nicht, wenn die Unterkunft – auch über einen
@@ -316,8 +354,11 @@ unter **Bewirtung** den Eigenbeleg nach § 4 Abs. 5 Satz 1 Nr. 2 EStG:
   Auf einem Schiff gilt der Satz für Luxemburg, an den Tagen der Ein- und Ausschiffung der des Hafenorts; für das
   Personal deutscher Staatsschiffe und von Handelsschiffen unter deutscher Flagge auf hoher See an Bord der Inlandssatz.
 - Kilometerpauschale eigener Pkw: 0,30 €/km (einstellbar; mehr ist nur mit Nachweis der Gesamtkosten steuerfrei).
-- **Dreimonatsfrist:** Die App gibt einen Hinweis, wenn du seit über drei Monaten regelmäßig am selben Ort bist.
-  Sie kürzt dann aber nicht selbst – das bitte mit dem Steuerberater klären.
+- **Dreimonatsfrist:** Nach drei Monaten regelmäßiger Tätigkeit am selben Ort (mindestens drei Tage pro Woche) gibt
+  es keine Pauschale mehr, bis die Tätigkeit dort mindestens vier Wochen unterbrochen war. PauschPilot prüft das je
+  Tag – auch bei einer einzelnen langen Reise und bei Reisen über das Fristende hinweg –, markiert die betroffenen
+  Tage und nennt im Hinweis zur Reise Anzahl und Betrag. Festgeschriebene Reisen zählen mit. Es kürzt aber nicht
+  selbst – das bitte mit dem Steuerberater klären. „Derselbe Ort“ ist dasselbe Reiseziel (Groß-/Kleinschreibung egal).
 
 - **Bewirtungsbelege:** Pflichtangaben nach § 4 Abs. 5 Satz 1 Nr. 2 EStG (Ort, Tag, Teilnehmer, Anlass, Höhe) und
   digitaler Eigenbeleg nach dem BMF-Schreiben vom 19.11.2025: elektronische Unterschrift mit Zeitpunkt, keine
@@ -331,7 +372,15 @@ Nicht enthalten: Hotel-, Bahn- und Flugrechnungen. Die buchst du wie bisher mit 
 
 Das BMF veröffentlicht die neuen Auslandssätze meist im Dezember. Dann im Konto-Menü unter **Pauschalen**:
 „Neues Jahr anlegen“ (Kopie des Vorjahres) und die geänderten Werte anpassen – oder eine CSV importieren.
-Solange für ein Jahr keine Werte hinterlegt sind, rechnet die App mit dem Vorjahr und zeigt einen Hinweis.
+Solange für ein Jahr keine Tabelle angelegt ist, rechnet die App mit dem Vorjahr und zeigt bei jeder Reise einen
+Hinweis, auch im Inland.
+
+- **Import:** CSV mit Semikolon und den Spalten `Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis` (Kopfzeile
+  optional). Die Import-Datei fürs neue Jahr gibt es auf pauschpilot.de. PauschPilot prüft die ganze Datei, bevor es
+  etwas ersetzt: Spaltenzahl, Kopfzeile, doppelte Länder und alle Beträge (nicht leer, 0 bis 1.000 €, An-/Abreisetag
+  nicht höher als der 24-Stunden-Satz). Bei einem Fehler bleibt alles, wie es war, und die Meldung nennt die Zeile.
+- **Export:** „Als CSV herunterladen“ liefert dasselbe Format für Excel (UTF-8 mit BOM); Felder mit Semikolon stehen in
+  Anführungszeichen. Die Datei lässt sich unverändert wieder importieren.
 
 ## 8. Sicherung
 
@@ -362,6 +411,23 @@ PauschPilot die neueste Version. Deine Daten im Ordner `data` bleiben erhalten.
 
 Welche Version läuft, steht in der App unter **Über PauschPilot** und im Protokoll des Containers
 `pauschpilot-code` (Zeile „PauschPilot-Stand“).
+
+**Auf eine Version festlegen (optional):** Mit `GIT_BRANCH: "main"` holt sich PauschPilot bei jedem Neustart die
+neueste veröffentlichte Version. Wer selbst bestimmen will, wann aktualisiert wird, trägt stattdessen eine
+Versionsmarke ein, z. B. `GIT_BRANCH: "v1.20.0"` (alle Marken stehen auf GitHub unter „Releases“). Dann bleibt es
+bei genau dieser Version, bis du die Zeile änderst – auch ein Neustart holt nichts Neues. Vorteil: Eine neue
+Version kommt nur, wenn du sie bewusst einträgst, etwa nach dem Lesen der Release-Notizen. Nachteil:
+Sicherheitsupdates kommen erst an, wenn du die Nummer änderst. Zurück zum automatischen Weg: wieder `main`.
+
+**Ohne Internet:** Ist GitHub beim Start nicht erreichbar oder antwortet nicht innerhalb von 30 Sekunden, startet
+PauschPilot mit der zuletzt geladenen Version (Hinweis im Protokoll von `pauschpilot-code`). Nur der allererste
+Start braucht Internet.
+
+**Neue `docker-compose.yml`?** Deine eigene Compose-Datei läuft mit jeder neuen Version weiter, du musst sie
+nicht ersetzen. Seit Version 1.20.0 kann die Vorlage aber mehr: Versionsmarken bei `GIT_BRANCH`, Start ohne
+Internet, Zugangstoken für private Git-Server, die nicht mehr in der Adresse stehen, und zusätzliche
+Schutzeinstellungen (`no-new-privileges`, abgeschaltete Container-Rechte). Wer das möchte, übernimmt die neue
+Vorlage und trägt seine eigenen Werte (vor allem `RK_PASSWORT` und ggf. Port, `RK_PROXY`, `RK_HTTPS`) wieder ein.
 
 **Unter Windows (ohne Server):** Sicherung herunterladen, PauschPilot beenden, das neue ZIP entpacken und von dort
 starten. Den alten Programmordner danach löschen – die Daten in `%LOCALAPPDATA%\PauschPilot` bleiben erhalten.
@@ -518,4 +584,5 @@ fehlt es oder kommt die Anfrage laut Browser von einer anderen Seite (auch von e
 Server), lehnt PauschPilot sie ab. Abmelden geht nur über den Knopf. Alle Seiten haben eine Content-Security-Policy
 (nur eigene Skripte, nicht in fremde Seiten einbettbar); die Vorlagen enthalten deshalb keine Skripte und keine
 `onclick`-Attribute – Skripte liegen in `rk/static/`.
-Wer das Image lieber selbst baut statt aus Git zu laden: Das `Dockerfile` liegt im Repo.
+Wer das Image lieber selbst baut statt aus Git zu laden: Das `Dockerfile` liegt im Repo; oben in der Datei steht,
+wie man es baut und startet (Startpasswort `RK_PASSWORT` nicht vergessen).

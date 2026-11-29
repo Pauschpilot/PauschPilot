@@ -99,9 +99,31 @@
     c.checked = !!tag[k];
     c.addEventListener("change", () => {
       angaben[tag.datum] = Object.assign(angaben[tag.datum] || {}, {[k]: c.checked});
+      if (!c.checked && ZUZAHLUNG[k]) delete angaben[tag.datum][ZUZAHLUNG[k]];
       speichereAngaben(); berechne();
     });
     return c;
+  }
+
+  // Zuzahlung zu einer gestellten Mahlzeit (nur Arbeitnehmer): mindert die Kürzung dieser Mahlzeit
+  const ZUZAHLUNG = {f: "zf", m: "zm", a: "za"};
+
+  function zuzahlungFeld(tag, k, name) {
+    const feld = ZUZAHLUNG[k];
+    const wert = (angaben[tag.datum] || {})[feld] || "";
+    const i = el("input", {type: "text", inputmode: "decimal", class: "zuzahlung", placeholder: "Zuz. €",
+                           autocomplete: "off", maxlength: "9",
+                           "aria-label": "Zuzahlung zum " + name + " am " + tag.datum_text + " in Euro",
+                           title: "Selbst bezahlt? Betrag eintragen – er mindert die Kürzung für diese Mahlzeit"});
+    i.value = wert;
+    i.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); i.blur(); } });
+    i.addEventListener("change", () => {
+      const text = i.value.trim();
+      angaben[tag.datum] = angaben[tag.datum] || {};
+      if (text) angaben[tag.datum][feld] = text; else delete angaben[tag.datum][feld];
+      speichereAngaben(); berechne();
+    });
+    return i;
   }
 
   function zeigeTage(tage) {
@@ -119,7 +141,14 @@
       tr.appendChild(tdLand);
       for (const [k, n] of [["f", "Frühstück"], ["m", "Mittagessen"], ["a", "Abendessen"]]) {
         const td = el("td", {class: "m"});
-        td.appendChild(haken(t, k, n));
+        if (t[k] && mitNacht()) {
+          const box = el("span", {class: "mahl-zelle"});
+          box.appendChild(haken(t, k, n));
+          box.appendChild(zuzahlungFeld(t, k, n));
+          td.appendChild(box);
+        } else {
+          td.appendChild(haken(t, k, n));
+        }
         tr.appendChild(td);
       }
       if (window.RK.nachtSpalte) {
@@ -222,7 +251,7 @@
   });
   if (reisender) {
     reisender.addEventListener("change", () => {
-      if (!mitNacht()) for (const d in angaben) delete angaben[d].u;
+      if (!mitNacht()) for (const d in angaben) { delete angaben[d].u; delete angaben[d].zf; delete angaben[d].zm; delete angaben[d].za; }
       aktualisiereSichtbarkeit();
       // „Zurück zur Übersicht“ führt zu den Reisen der gewählten Person
       const zurueck = document.getElementById("zurueck");

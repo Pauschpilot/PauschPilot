@@ -2,9 +2,25 @@
 // ein Klick daneben oder Escape schließt ihn. Mit der Maus reicht auch das Darüberfahren.
 // Ob die Hinweise erscheinen, stellt jede Person im Profil ein.
 // Der Text wird am Fenster ausgerichtet (position: fixed), damit ihn keine Tabelle und kein Rand abschneidet.
+// Er steht über dem (i), damit das Feld darunter frei bleibt – man soll den Hinweis lesen und dabei ausfüllen
+// können. Nur wenn oben kein Platz ist, kommt er unter das Feld (nicht dazwischen).
 (function () {
   "use strict";
   const RAND = 8;
+  const ABSTAND = 7;
+
+  // Das Feld, das der Hinweis erklärt: Eingabe zur Beschriftung, bei einer Tabellenüberschrift die Tabelle
+  function feldZu(tipp) {
+    const label = tipp.closest("label");
+    if (label) {
+      const ziel = label.htmlFor ? document.getElementById(label.htmlFor) : label.querySelector("input, select, textarea");
+      if (ziel) return ziel;
+    }
+    const th = tipp.closest("th");
+    if (th) return th.closest("table");
+    const box = tipp.closest(".feld, fieldset");
+    return box ? box.querySelector("input:not([type=hidden]), select, textarea") : null;
+  }
 
   function platziere(tipp) {
     const knopf = tipp.querySelector(".tipp-knopf");
@@ -18,12 +34,19 @@
     const hoehe = text.offsetHeight;
     if (versteckt) text.style.display = "";
     const links = Math.max(RAND, Math.min(k.left - 10, window.innerWidth - breite - RAND));
-    let oben = k.bottom + 7;
-    const nachOben = oben + hoehe > window.innerHeight - RAND && k.top - hoehe - 7 > RAND;
-    if (nachOben) oben = k.top - hoehe - 7;
+    let oben = k.top - hoehe - ABSTAND;
+    let nachOben = true;
+    if (oben < RAND) {
+      // Oben ist kein Platz: unter das Feld, damit es sichtbar bleibt – passt das nicht ins Fenster, direkt unters (i)
+      nachOben = false;
+      const feld = feldZu(tipp);
+      const unterFeld = feld ? Math.max(k.bottom, feld.getBoundingClientRect().bottom) + ABSTAND : k.bottom + ABSTAND;
+      oben = unterFeld + hoehe <= window.innerHeight - RAND ? unterFeld : k.bottom + ABSTAND;
+    }
     text.style.left = links + "px";
     text.style.top = oben + "px";
     text.classList.toggle("nach-oben", nachOben);
+    text.classList.toggle("abgesetzt", !nachOben && oben > k.bottom + ABSTAND + 1);  // Pfeil zeigt dann ins Leere
     text.style.setProperty("--pfeil", Math.max(6, k.left + k.width / 2 - links - 6) + "px");
   }
 

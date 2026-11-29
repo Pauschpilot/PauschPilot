@@ -1,3 +1,4 @@
+import math
 from datetime import datetime
 
 WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
@@ -45,6 +46,8 @@ def stunden(h) -> str:
 
 def zahl_de(x) -> str:
     x = float(x or 0)
+    if not math.isfinite(x):  # alter, kaputter Wert in der Datenbank – Seite trotzdem anzeigen
+        return "?"
     if x == int(x):
         return f"{int(x):,}".replace(",", ".")
     return f"{x:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")

@@ -93,3 +93,14 @@ def test_bestehende_konten_haben_hinweise_an(app):
     admin_einrichten(app)
     con = db(app)
     assert con.execute("SELECT COUNT(*) FROM nutzer WHERE tipps != 1").fetchone()[0] == 0
+
+
+def test_hinweis_ueberdeckt_das_feld_nicht():
+    """Der Text steht über dem (i), nur ohne Platz oben unter dem Feld – und Klicks gehen durch ihn hindurch.
+    (Im Browser geprüft: Reiseformular am PC und Handy, Tagestabelle, (i) am oberen Fensterrand.)"""
+    wurzel = Path(__file__).resolve().parents[1] / "rk" / "static"
+    js = (wurzel / "tipps.js").read_text(encoding="utf-8")
+    css = (wurzel / "style.css").read_text(encoding="utf-8")
+    assert "let oben = k.top - hoehe - ABSTAND;" in js and "function feldZu(tipp)" in js
+    regel = css[css.index(".tipp-text {"):]
+    assert "pointer-events: none;" in regel[:regel.index("}")]

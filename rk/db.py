@@ -1,9 +1,11 @@
 import csv
+import io
 import json
+import math
 import os
 import re
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from flask import current_app, g
@@ -245,13 +247,24 @@ def bewirtungsdatei(name) -> Path | None:
 
 def verbindung() -> sqlite3.Connection:
     if "db" not in g:
-        con = sqlite3.connect(db_pfad())
+        con = sqlite3.connect(db_pfad(), timeout=15)  # schreibt gerade jemand anderes: bis zu 15 Sekunden warten
         con.row_factory = sqlite3.Row
         con.execute("PRAGMA foreign_keys = ON")
         con.execute("PRAGMA trusted_schema = OFF")  # Funktionen im Schema nur, wenn sie harmlos sind
         con.execute("PRAGMA journal_mode = WAL")
         g.db = con
     return g.db
+
+
+def schreibsperre(con=None) -> sqlite3.Connection:
+    """Beginnt eine Schreib-Transaktion (BEGIN IMMEDIATE): Bis zum commit() oder rollback() warten alle anderen,
+    die schreiben wollen. Nötig, wo erst gelesen und abhängig davon geschrieben wird – etwa bei der nächsten freien
+    Nummer: Ohne Sperre bekämen zwei gleichzeitige Anfragen dieselbe. Hat die Verbindung in dieser Transaktion schon
+    geschrieben, hält sie die Sperre bereits. Endet die Anfrage ohne commit(), wird beim Schließen zurückgerollt."""
+    con = con or verbindung()
+    if not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
+    return con
 
 
 def schliessen(_exc=None):
@@ -264,10 +277,24 @@ def jetzt() -> str:
     return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 
 
+# Anmeldungen im Protokoll (Aktion), erfolgreiche und fehlgeschlagene werden nach 12 Monaten gelöscht: Für die
+# Sicherheit genügt das, und Anmeldezeiten und Adressen der Mitarbeiter sollen nicht unbegrenzt liegen bleiben.
+# Sperren, Wiederherstellungscodes und alle Änderungen bleiben.
+ANMELDUNG, FEHLVERSUCH = "Anmeldung", "Anmeldung fehlgeschlagen"
+ANMELDUNGEN_AUFBEWAHREN_TAGE = 365
+
+
+def alte_anmeldungen_loeschen(con) -> int:
+    grenze = (datetime.now() - timedelta(days=ANMELDUNGEN_AUFBEWAHREN_TAGE)).strftime("%Y-%m-%dT%H:%M:%S")
+    return con.execute("DELETE FROM protokoll WHERE aktion IN (?, ?) AND zeit < ?",
+                       (ANMELDUNG, FEHLVERSUCH, grenze)).rowcount
+
+
 def initialisieren(app):
     with app.app_context():
         con = verbindung()
         aktualisieren(con)
+        alte_anmeldungen_loeschen(con)
         anzahl = con.execute("SELECT COUNT(*) FROM pauschalen").fetchone()[0]
         if anzahl == 0:
             pauschalen_aus_csv(con, 2026, DATEN_CSV.read_text(encoding="utf-8"))
@@ -383,28 +410,145 @@ def _admin_anlegen(con):
                 "('passwort_hash', 'passwort_version', 'name', 'steuersatz')")
 
 
+def naechste_laufnummer(kreis: str, hoechste_vorhanden: int) -> int:
+    """Nächste laufende Nummer eines Nummernkreises (z. B. „R-2026“). Gelöschte Entwürfe geben ihre Nummer nicht
+    wieder frei: Der höchste je vergebene Wert steht zusätzlich in der Tabelle `einstellungen` (Schlüssel
+    „nummernkreis:R-2026“). Gespeichert wird mit dem Commit des Aufrufers. Der Aufrufer ruft vorher schreibsperre()
+    auf, damit auch sein Wert für `hoechste_vorhanden` nicht veraltet ist."""
+    con = schreibsperre()
+    schluessel = f"nummernkreis:{kreis}"
+    z = con.execute("SELECT wert FROM einstellungen WHERE schluessel = ?", (schluessel,)).fetchone()
+    try:
+        bisher = int(z["wert"]) if z else 0
+    except (TypeError, ValueError):
+        bisher = 0
+    neu = max(hoechste_vorhanden, bisher) + 1
+    con.execute("INSERT INTO einstellungen (schluessel, wert) VALUES (?, ?) "
+                "ON CONFLICT(schluessel) DO UPDATE SET wert = excluded.wert", (schluessel, str(neu)))
+    return neu
+
+
 def zahl(text) -> float:
     t = str(text or "").strip().replace("€", "").replace(" ", "")
     if not t:
         return 0.0
     if "," in t:
         t = t.replace(".", "").replace(",", ".")
-    return float(t)
+    wert = float(t)
+    if not math.isfinite(wert):  # „inf“, „nan“ oder zu groß (1e400) – würde später überall Fehler auslösen
+        raise ValueError(f"„{str(text).strip()[:20]}“ ist keine gültige Zahl.")
+    return wert
+
+
+_DATUM_FORM = re.compile(r"\d{4}-\d{2}-\d{2}")
+_ZEIT_FORM = re.compile(r"\d{2}:\d{2}")
+_MONAT_FORM = re.compile(r"\d{4}-\d{2}")
+
+
+def datum_streng(text) -> date:
+    """Datum genau in der Form JJJJ-MM-TT (so sendet es jedes Datumsfeld), Jahr 2000 bis 2100.
+    `date.fromisoformat` allein nähme auch „2026-W11-2“ oder „20260310“ an – das bringt später Seiten zum Absturz."""
+    t = str(text or "").strip()
+    if not _DATUM_FORM.fullmatch(t):
+        raise ValueError(f"„{t[:20]}“ ist kein gültiges Datum.")
+    d = date.fromisoformat(t)
+    if not 2000 <= d.year <= 2100:
+        raise ValueError(f"„{t}“ liegt außerhalb der Jahre 2000 bis 2100.")
+    return d
+
+
+def uhrzeit_streng(text) -> time:
+    """Uhrzeit genau in der Form HH:MM (ohne Sekunden und ohne Zeitzone)."""
+    t = str(text or "").strip()
+    if not _ZEIT_FORM.fullmatch(t):
+        raise ValueError(f"„{t[:20]}“ ist keine gültige Uhrzeit.")
+    return time.fromisoformat(t)
+
+
+def monat_streng(text) -> tuple[int, int]:
+    """Monat in der Form JJJJ-MM → (Jahr, Monat)."""
+    t = str(text or "").strip()
+    if not _MONAT_FORM.fullmatch(t):
+        raise ValueError(f"„{t[:20]}“ ist kein gültiger Monat.")
+    jahr, monat = int(t[:4]), int(t[5:])
+    if not (2000 <= jahr <= 2100 and 1 <= monat <= 12):
+        raise ValueError(f"„{t}“ ist kein gültiger Monat.")
+    return jahr, monat
+
+
+PAUSCHALE_HOECHSTENS = 1000  # Euro je Tag bzw. Nacht – die höchsten BMF-Sätze liegen weit darunter
+CSV_SPALTEN = ("Land", "Ort", "24h", "An-/Abreisetag", "Übernachtung", "Hinweis")
+
+
+def pauschalen_betraege(voll, teil, nacht) -> tuple[float, float, float]:
+    """Beträge einer Pauschalenzeile prüfen (in Euro). Ein leeres Feld ist ein Fehler und wird nicht still zu 0 €.
+    Wirft ValueError mit einer kurzen Beschreibung."""
+    werte = []
+    for text, name in ((voll, CSV_SPALTEN[2]), (teil, CSV_SPALTEN[3]), (nacht, CSV_SPALTEN[4])):
+        if not str(text or "").strip():
+            raise ValueError(f"Betrag „{name}“ fehlt.")
+        try:
+            wert = zahl(text)
+        except ValueError:
+            raise ValueError(f"Betrag „{name}“ ist keine gültige Zahl ({str(text).strip()[:20]}).") from None
+        if not 0 <= wert <= PAUSCHALE_HOECHSTENS:
+            raise ValueError(f"Betrag „{name}“ muss zwischen 0 und {PAUSCHALE_HOECHSTENS} € liegen.")
+        werte.append(wert)
+    voll_w, teil_w, nacht_w = werte
+    if voll_w <= 0:
+        raise ValueError(f"Betrag „{CSV_SPALTEN[2]}“ muss größer als 0 € sein.")
+    if teil_w > voll_w:
+        raise ValueError(f"Betrag „{CSV_SPALTEN[3]}“ ist höher als der Satz für 24 Stunden.")
+    return voll_w, teil_w, nacht_w
 
 
 def pauschalen_aus_csv(con, jahr: int, text: str) -> int:
     """CSV (Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis) für ein Jahr einlesen.
-    Bestehende Werte des Jahres werden ersetzt."""
-    zeilen = []
-    leser = csv.reader(text.splitlines(), delimiter=";")
-    for i, z in enumerate(leser):
-        if not z or not z[0].strip():
+
+    Bestehende Werte des Jahres werden nur ersetzt, wenn die ganze Datei in Ordnung ist. Sonst ValueError mit
+    den ersten Fehlern (Zeilennummern wie in Excel) – dann bleibt alles, wie es war."""
+    erste = next((z for z in text.splitlines() if z.strip()), "")
+    if erste and ";" not in erste and ("," in erste or "\t" in erste):
+        raise ValueError("Die Datei ist nicht mit Semikolon getrennt. Speichere sie in Excel als „CSV (Trennzeichen-"
+                         "getrennt)“ oder nimm die Import-Datei von der PauschPilot-Website.")
+    zeilen, fehler, gesehen = [], [], set()
+    leser = csv.reader(io.StringIO(text, newline=""), delimiter=";")
+    erste_zeile = True
+    for z in leser:
+        nr = leser.line_num
+        if not any(s.strip() for s in z):
             continue
-        if z[0].strip().lower() == "land":
+        if erste_zeile and z[0].strip().lower() == CSV_SPALTEN[0].lower():
+            erste_zeile = False
+            if [s.strip().lower() for s in z[:5]] != [s.lower() for s in CSV_SPALTEN[:5]]:
+                fehler.append(f"Zeile {nr}: Die Kopfzeile muss „{';'.join(CSV_SPALTEN)}“ lauten.")
             continue
-        z = (z + [""] * 6)[:6]
-        land, ort, voll, teil, nacht, hinweis = [s.strip() for s in z]
-        zeilen.append((jahr, land, ort, zahl(voll), zahl(teil), zahl(nacht), hinweis, i))
+        erste_zeile = False
+        if len(z) < 5:
+            fehler.append(f"Zeile {nr}: Es sind nur {len(z)} Spalten, nötig sind mindestens 5.")
+            continue
+        if any(s.strip() for s in z[6:]):
+            fehler.append(f"Zeile {nr}: Zu viele Spalten. Steht im Hinweis ein Semikolon? Dann den Hinweis in "
+                          "Anführungszeichen setzen.")
+            continue
+        land, ort, voll, teil, nacht, hinweis = [s.strip() for s in (z + [""])[:6]]
+        if not land:
+            fehler.append(f"Zeile {nr}: Das Land fehlt.")
+            continue
+        schluessel = (land.lower(), ort.lower())
+        if schluessel in gesehen:
+            fehler.append(f"Zeile {nr}: „{land}{' – ' + ort if ort else ''}“ steht doppelt in der Datei.")
+            continue
+        gesehen.add(schluessel)
+        try:
+            v, t, n = pauschalen_betraege(voll, teil, nacht)
+        except ValueError as err:
+            fehler.append(f"Zeile {nr} ({land}): {err}")
+            continue
+        zeilen.append((jahr, land, ort, v, t, n, hinweis, nr))
+    if fehler:
+        rest = len(fehler) - 3
+        raise ValueError(" ".join(fehler[:3]) + (f" … und {rest} weitere." if rest > 0 else ""))
     if not zeilen:
         raise ValueError("In der Datei wurden keine Zeilen gefunden.")
     if not any(z[1] == "Deutschland" for z in zeilen):

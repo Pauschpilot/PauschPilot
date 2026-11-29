@@ -140,7 +140,7 @@
       <h2>Wohin und warum?</h2>
       <div class="zeile zwei">
         <label class="feld">Reiseziel (Ort) {{ tipp("reise.ziel") }}
-          <input type="text" name="ziel" value="{{ r.ziel }}" list="liste-ziel" required placeholder="z. B. Hamburg">
+          <input type="text" name="ziel" value="{{ r.ziel }}" list="liste-ziel" maxlength="120" required placeholder="z. B. Hamburg">
         </label>
         <label class="feld">Land {{ tipp("reise.land") }}
           <select name="land" id="land">
@@ -151,10 +151,10 @@
       </div>
       <div class="zeile zwei">
         <label class="feld">Anlass {{ tipp("reise.anlass") }}
-          <input type="text" name="anlass" value="{{ r.anlass }}" list="liste-anlass" required placeholder="z. B. Abnahme Messmaschine">
+          <input type="text" name="anlass" value="{{ r.anlass }}" list="liste-anlass" maxlength="300" required placeholder="z. B. Abnahme Messmaschine">
         </label>
         <label class="feld">Kunde / Projekt {{ tipp("reise.kunde") }} <span class="optional">optional</span>
-          <input type="text" name="kunde" value="{{ r.kunde }}" list="liste-kunde">
+          <input type="text" name="kunde" value="{{ r.kunde }}" list="liste-kunde" maxlength="120">
         </label>
       </div>
     </section>
@@ -196,9 +196,9 @@
             {% for t in fest_erg.tage %}
             <tr class="art-{{ t.art }}"><td title="{{ t.datum|datum(true) }}">{{ (t.datum|datum(true))[:-4] }}</td><td class="sp-art">{{ art_text[t.art] }}</td><td class="r">{{ t.stunden|stunden }}</td>
               <td class="sp-land" title="{{ t.land }}">{{ t.land }}</td>
-              <td class="m">{{ 'ja' if t.f else '' }}</td><td class="m">{{ 'ja' if t.m else '' }}</td><td class="m">{{ 'ja' if t.a else '' }}</td>
+              {% for k in ('f', 'm', 'a') %}<td class="m">{{ 'ja' if t[k] else '' }}{% if t[k] and t.zuzahlung and t.zuzahlung[k] %}<br><small class="leise">Zuz. {{ t.zuzahlung[k]|euro }}</small>{% endif %}</td>{% endfor %}
               {% if mit_nacht %}<td class="m">{% if t.u is defined and t.u %}<span class="nacht-zelle"><span>ja</span><span class="nacht-betrag aktiv">{{ t.nacht|euro }}</span></span>{% endif %}</td>{% endif %}
-              <td class="r">{{ t.brutto|euro }}</td><td class="r">{{ (-t.kuerzung)|euro if t.kuerzung else '–' }}</td><td class="r"><strong>{{ t.betrag|euro }}</strong></td></tr>
+              <td class="r">{{ t.brutto|euro }}</td><td class="r">{{ (-t.kuerzung)|euro if t.kuerzung else ('bei ' ~ t.kuerzung_bei if t.kuerzung_bei else '–') }}</td><td class="r"><strong>{{ t.betrag|euro }}</strong></td></tr>
             {% endfor %}
           {% else %}
             <tr><td colspan="11" class="leise">Wird berechnet …</td></tr>
@@ -221,7 +221,7 @@
         </p>
       </div>
       <label class="feld">Notiz {{ tipp("reise.notiz") }} <span class="optional">optional, erscheint auf der Abrechnung</span>
-        <textarea name="notiz" rows="2">{{ r.notiz }}</textarea>
+        <textarea name="notiz" rows="2" maxlength="1000">{{ r.notiz }}</textarea>
       </label>
     </section>
   </fieldset>

@@ -16,7 +16,8 @@ from datetime import date, timedelta
 
 from . import belegbild
 from .berechnung import INLAND, ZUORDNUNG, _sortname, cent
-from .db import bewirtungsdatei, jetzt, protokolliere, verbindung, zahl
+from .db import (bewirtungsdatei, datum_streng, jetzt, naechste_laufnummer, protokolliere, schreibsperre,
+                 verbindung, zahl)
 from .formate import euro
 
 # Ab so vielen Tagen nach der Bewirtung weist PauschPilot beim Festschreiben auf „zeitnah“ hin (keine feste Frist)
@@ -72,13 +73,14 @@ def laender() -> list[str]:
 
 
 def naechste_nr(jahr: int) -> str:
+    """Nächste Belegnummer BWB-JJJJ-NNN; sperrt die Datenbank bis zum Commit des Aufrufers (siehe schreibsperre)."""
     hoechste = 0
-    for (nr,) in verbindung().execute("SELECT nr FROM bewirtungen WHERE nr LIKE ?", (f"BWB-{jahr}-%",)):
+    for (nr,) in schreibsperre().execute("SELECT nr FROM bewirtungen WHERE nr LIKE ?", (f"BWB-{jahr}-%",)):
         try:
             hoechste = max(hoechste, int(nr.rsplit("-", 1)[1]))
         except (ValueError, IndexError):
             pass
-    return f"BWB-{jahr}-{hoechste + 1:03d}"
+    return f"BWB-{jahr}-{naechste_laufnummer(f'BWB-{jahr}', hoechste):03d}"
 
 
 def teilnehmer_aus_text(text) -> list[dict]:
@@ -162,7 +164,7 @@ def formular_daten(form) -> tuple[dict, list[str], list[str]]:
         "mahlzeit": form.get("mahlzeit") if form.get("mahlzeit") in MAHLZEITEN else "",
     }
     try:
-        tag = date.fromisoformat(d["tag"])
+        tag = datum_streng(d["tag"])
         if tag > date.today() + timedelta(days=1):
             fehler.append("Der Tag der Bewirtung liegt in der Zukunft.")
         elif tag.year < 2000:

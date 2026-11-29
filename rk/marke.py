@@ -8,6 +8,10 @@ ARTEN = ("kopf", "pdf")
 ERLAUBT = {"kopf": (".svg", ".png", ".jpg", ".jpeg"), "pdf": (".png", ".jpg", ".jpeg")}
 MIME = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 MAX_GROESSE = 2 * 1024 * 1024
+# Höchstens 16 Megapixel (z. B. 4.000 × 4.000): Mehr braucht kein Logo. Schützt vor „Bildbomben“ – kleinen Dateien,
+# die beim Öffnen riesig werden und den Server lahmlegen.
+MAX_PIXEL = 16_000_000
+ZU_GROSS = "Das Logo hat zu viele Pixel. Bitte auf höchstens 16 Megapixel verkleinern (z. B. 4.000 × 4.000 Pixel)."
 
 
 def _ordner() -> Path:
@@ -46,11 +50,17 @@ def speichere(art: str, datei) -> str | None:
         if b"<svg" not in daten[:20000].lower():
             return "Die Datei ist keine gültige SVG-Grafik."
     else:
+        from PIL import Image
         try:
-            from PIL import Image
-            Image.open(BytesIO(daten)).verify()
+            with Image.open(BytesIO(daten)) as bild:
+                breite, hoehe = bild.size  # steht im Kopf der Datei, ohne das Bild auszupacken
+                bild.verify()
+        except Image.DecompressionBombError:
+            return ZU_GROSS
         except Exception:  # noqa: BLE001 – jede Art von kaputtem Bild abfangen
             return "Die Datei ist kein gültiges Bild."
+        if breite * hoehe > MAX_PIXEL:
+            return ZU_GROSS
     for alt in _ordner().glob(f"{art}.*"):
         alt.unlink()
     (_ordner() / f"{art}{endung}").write_bytes(daten)

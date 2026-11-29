@@ -1,9 +1,11 @@
 """Fachlogik zwischen Datenbank und Oberfläche."""
+import calendar
 import json
 from datetime import date, datetime, timedelta
 
 from .berechnung import Pauschalen, berechne_reise, cent, verrechne_ueberschneidungen
-from .db import MITARBEITER_ROLLEN, einstellungen, verbindung, zahl
+from .db import MITARBEITER_ROLLEN, einstellungen, naechste_laufnummer, schreibsperre, verbindung, zahl
+from .formate import euro
 
 MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
           "September", "Oktober", "November", "Dezember"]
@@ -14,11 +16,18 @@ def lade_pauschalen() -> Pauschalen:
     return Pauschalen(dict(z) for z in con.execute("SELECT * FROM pauschalen"))
 
 
+KM_SATZ_HOECHSTENS = 5  # Euro je Kilometer – gesetzlich sind es 0,30 €; mehr ist ein Tippfehler
+KM_HOECHSTENS = 100_000  # Kilometer je Reise
+
+
 def km_satz_cent(e: dict) -> int:
     try:
-        return cent(zahl(e.get("km_satz") or "0,30"))
+        satz = zahl(e.get("km_satz") or "0,30")
     except ValueError:
         return 30
+    if not 0 <= satz <= KM_SATZ_HOECHSTENS:
+        return 30
+    return cent(satz)
 
 
 def alle_nutzer() -> dict[int, dict]:
@@ -146,62 +155,165 @@ def alle_reisen(zusatz: dict | None = None, ohne_id: int | None = None, nutzer=N
         je_person.setdefault(eintrag["nutzer_id"], []).append(eintrag)
     for gruppe in je_person.values():
         verrechne_ueberschneidungen(gruppe)
-        for eintrag in gruppe:
-            if eintrag["ergebnis"] is not None and not eintrag["fest"]:
-                pruefe_dreimonatsfrist(eintrag, gruppe)
+        pruefe_dreimonatsfrist(gruppe)
+    _partner_weg_melden(eintraege, {z["id"]: z for z in zeilen})
     return eintraege
+
+
+def _partner_weg_melden(eintraege: list[dict], zeilen: dict[int, dict]) -> None:
+    """Festgeschriebene Reisen, die mit einer inzwischen stornierten oder gelöschten Reise verrechnet sind
+    (Review B5): Ihr Ergebnis stimmt nicht mehr – z. B. fehlt die Pauschale eines Wechseltags, oder eine allein zu
+    kurze Reise behält die zusammengerechnete Pauschale. Ändern lässt sich das nur über Storno und Kopie (die Kopie
+    wird neu berechnet), deshalb bekommen sie einen Hinweis.
+
+    Gibt es für die stornierte Reise eine gültige Kopie, wird diese mit der festgeschriebenen Reise neu verrechnet;
+    stimmt dann etwas nicht, meldet das schon `verrechne_ueberschneidungen` an der Kopie."""
+    kopien: dict[int, list[dict]] = {}
+    for z in zeilen.values():
+        if z.get("kopie_von"):
+            kopien.setdefault(z["kopie_von"], []).append(z)
+
+    def ersetzt(reise_id: int) -> bool:
+        offen, gesehen = [reise_id], set()
+        while offen:
+            i = offen.pop()
+            for k in kopien.get(i, []):
+                if k["status"] != "storniert":
+                    return True
+                if k["id"] not in gesehen:
+                    gesehen.add(k["id"])
+                    offen.append(k["id"])
+        return False
+
+    for x in eintraege:
+        if not x["fest"] or x["status"] == "storniert" or x["ergebnis"] is None:
+            continue
+        for t in x["ergebnis"]["tage"]:
+            weg = []
+            for m in (t.get("verrechnet") or {}).get("mit", []):
+                partner = zeilen.get(m.get("id"))
+                if partner is None:
+                    weg.append(f"{m.get('nr')} (gelöscht)")
+                elif partner.get("status") == "storniert" and not ersetzt(partner["id"]):
+                    weg.append(f"{m.get('nr')} (storniert)")
+            if weg:
+                text = (f"Am {date.fromisoformat(t['datum']):%d.%m.} mit {', '.join(weg)} verrechnet – das "
+                        "festgeschriebene Ergebnis stimmt deshalb nicht mehr. Bitte diese Reise stornieren und als "
+                        "Kopie neu erfassen; die Kopie wird neu berechnet.")
+                if text not in x["ergebnis"]["warnungen"]:
+                    x["ergebnis"]["warnungen"].append(text)
+
+
+UNTERBRECHUNG_TAGE = 28   # mindestens vier Wochen dazwischen → die Dreimonatsfrist beginnt neu
+MINDESTTAGE_JE_WOCHE = 3  # erst ab drei Tagen pro Woche am selben Ort läuft die Dreimonatsfrist
 
 
 def _ziel_norm(t: str) -> str:
     return " ".join((t or "").lower().replace(",", " ").split())
 
 
-def pruefe_dreimonatsfrist(eintrag: dict, alle: list[dict]) -> None:
-    """Hinweis, wenn an derselben Tätigkeitsstätte seit mehr als drei Monaten an
-    durchschnittlich mindestens drei Tagen pro Woche gearbeitet wird."""
-    ziel = _ziel_norm(eintrag["daten"]["ziel"])
-    if not ziel:
-        return
-    gleiche = sorted(
-        (x for x in alle if _ziel_norm(x["daten"]["ziel"]) == ziel and x["beginn"] <= eintrag["beginn"]),
-        key=lambda x: x["beginn"],
-    )
-    if len(gleiche) < 2:
-        return
-    serie_start = None
-    letzter_tag = None
-    tage = 0
-    for x in gleiche:
-        b = datetime.fromisoformat(x["daten"]["beginn"]).date()
-        en = datetime.fromisoformat(x["daten"]["ende"]).date()
-        if letzter_tag is None or (b - letzter_tag).days > 28:
-            serie_start, tage = b, 0
-        tage += (en - b).days + 1
-        letzter_tag = max(letzter_tag or en, en)
-    start = datetime.fromisoformat(eintrag["daten"]["beginn"]).date()
-    grenze = _plus_monate(serie_start, 3)
-    wochen = max(1.0, (start - serie_start).days / 7)
-    if start >= grenze and tage / wochen >= 3:
+def erster_tag_nach_dreimonatsfrist(beginn: date) -> date:
+    """Erster Tag nach den drei Monaten (§ 9 Abs. 4a Satz 6 EStG, Fristberechnung nach § 188 BGB): der Tag mit
+    derselben Zahl im dritten Folgemonat – gibt es ihn nicht, der Erste des Monats danach.
+    01.01. → 01.04., 15.01. → 15.04., 31.01. → 01.05."""
+    m = beginn.month - 1 + 3
+    jahr, monat = beginn.year + m // 12, m % 12 + 1
+    letzter = calendar.monthrange(jahr, monat)[1]
+    if beginn.day <= letzter:
+        return date(jahr, monat, beginn.day)
+    return date(jahr, monat, letzter) + timedelta(days=1)
+
+
+def _serien(tage: list[date]) -> list[list[date]]:
+    """Tage an einem Ort in Serien teilen: Eine Unterbrechung von mindestens vier Wochen beginnt eine neue Serie."""
+    serien: list[list[date]] = []
+    for d in tage:
+        if serien and (d - serien[-1][-1]).days <= UNTERBRECHUNG_TAGE:
+            serien[-1].append(d)
+        else:
+            serien.append([d])
+    return serien
+
+
+def _fristbeginn(serie: list[date]) -> date | None:
+    """Erster Tag, ab dem die Person innerhalb von sieben Tagen an mindestens drei Tagen dort ist. Solange sie nur an
+    ein oder zwei Tagen pro Woche dort ist, beginnt die Frist nicht."""
+    tage = set(serie)
+    for d in serie:
+        if sum(d + timedelta(days=i) in tage for i in range(7)) >= MINDESTTAGE_JE_WOCHE:
+            return d
+    return None
+
+
+def _regelmaessig(serie: list[date], beginn: date, grenze: date) -> bool:
+    """Während der drei Monate regelmäßig an mindestens drei Tagen pro Woche dort? Gezählt werden nur Kalenderwochen,
+    in denen die Person überhaupt dort war (Urlaub oder eine kürzere Pause unterbricht die Frist nicht); in mehr als
+    der Hälfte davon müssen es mindestens drei Tage sein."""
+    je_woche: dict[tuple[int, int], int] = {}
+    for d in serie:
+        if beginn <= d < grenze:
+            woche = tuple(d.isocalendar())[:2]
+            je_woche[woche] = je_woche.get(woche, 0) + 1
+    volle = sum(1 for n in je_woche.values() if n >= MINDESTTAGE_JE_WOCHE)
+    return bool(je_woche) and volle * 2 > len(je_woche)
+
+
+def pruefe_dreimonatsfrist(gruppe: list[dict]) -> None:
+    """Dreimonatsfrist für alle Reisen einer Person, je Tag geprüft (auch bei einer einzelnen langen Reise und bei
+    Reisen, die vor dem Fristende beginnen und danach enden).
+
+    Gleicher Ort = gleiches Reiseziel (Groß-/Kleinschreibung und Kommas egal). Gezählt werden alle Kalendertage der
+    Reisen, auch festgeschriebener. Eine Pause von mindestens vier Wochen beginnt die Frist neu. Ein Tag liegt nach
+    der Frist, wenn er nach den drei Monaten liegt und die Person in dieser Zeit regelmäßig an mindestens drei Tagen
+    pro Woche dort war. PauschPilot kürzt nicht selbst: Offene Reisen bekommen einen Hinweis mit den betroffenen Tagen
+    und dem Betrag, die Tage selbst einen Vermerk."""
+    tage_je_ort: dict[str, set[date]] = {}
+    for x in gruppe:
+        ziel = _ziel_norm(x["daten"]["ziel"])
+        if x["ergebnis"] is None or not ziel:
+            continue
+        tage_je_ort.setdefault(ziel, set()).update(date.fromisoformat(t["datum"]) for t in x["ergebnis"]["tage"])
+    nach_frist: dict[str, dict[date, tuple[date, date]]] = {}  # Ort → Tag → (Fristbeginn, erster Tag danach)
+    for ziel, tage in tage_je_ort.items():
+        for serie in _serien(sorted(tage)):
+            beginn = _fristbeginn(serie)
+            if beginn is None:
+                continue
+            grenze = erster_tag_nach_dreimonatsfrist(beginn)
+            if serie[-1] < grenze or not _regelmaessig(serie, beginn, grenze):
+                continue
+            for d in serie:
+                if d >= grenze:
+                    nach_frist.setdefault(ziel, {})[d] = (beginn, grenze)
+    for x in gruppe:
+        if x["fest"] or x["ergebnis"] is None:
+            continue
+        betroffen = nach_frist.get(_ziel_norm(x["daten"]["ziel"]), {})
+        tage = [t for t in x["ergebnis"]["tage"] if date.fromisoformat(t["datum"]) in betroffen and t["betrag"]]
+        if not tage:
+            continue
+        beginn, grenze = betroffen[date.fromisoformat(tage[0]["datum"])]
+        for t in tage:
+            t["dreimonatsfrist"] = True
+            t["hinweise"].append("Liegt nach Ablauf der Dreimonatsfrist – hier entfällt die Pauschale in der Regel "
+                                 "(siehe Hinweis zur Reise).")
+        summe = sum(t["betrag"] for t in tage)
+        anzahl = f"{len(tage)} Tag{'e' if len(tage) > 1 else ''}"
         hinweis = (
-            f"Dreimonatsfrist prüfen: Seit {serie_start:%d.%m.%Y} regelmäßig in „{eintrag['daten']['ziel']}“ "
-            "(mind. 3 Tage pro Woche). Nach drei Monaten an derselben Tätigkeitsstätte entfällt die "
+            f"Dreimonatsfrist prüfen: Seit {beginn:%d.%m.%Y} regelmäßig in „{x['daten']['ziel']}“ (mind. 3 Tage pro "
+            f"Woche). Die drei Monate endeten am {grenze - timedelta(days=1):%d.%m.%Y}; {anzahl} dieser Reise mit "
+            f"zusammen {euro(summe)} liegen danach. Nach drei Monaten an derselben Tätigkeitsstätte entfällt die "
             "Verpflegungspauschale, bis die Tätigkeit dort mindestens vier Wochen unterbrochen war."
         )
-        if hinweis not in eintrag["ergebnis"]["warnungen"]:
-            eintrag["ergebnis"]["warnungen"].append(hinweis)
-
-
-def _plus_monate(d: date, monate: int) -> date:
-    m = d.month - 1 + monate
-    jahr, monat = d.year + m // 12, m % 12 + 1
-    tag = min(d.day, [31, 29 if jahr % 4 == 0 and (jahr % 100 or jahr % 400 == 0) else 28, 31, 30, 31,
-                      30, 31, 31, 30, 31, 30, 31][monat - 1])
-    return date(jahr, monat, tag)
+        if hinweis not in x["ergebnis"]["warnungen"]:
+            x["ergebnis"]["warnungen"].append(hinweis)
 
 
 def naechste_nr(beginn: str) -> str:
+    """Nächste Reisenummer R-JJJJ-NNN. Sperrt die Datenbank bis zum Commit des Aufrufers (gleichzeitig angelegte
+    Reisen bekommen so nie dieselbe Nummer)."""
     jahr = beginn[:4]
-    con = verbindung()
+    con = schreibsperre()
     zeilen = con.execute("SELECT nr FROM reisen WHERE nr LIKE ?", (f"R-{jahr}-%",)).fetchall()
     hoechste = 0
     for z in zeilen:
@@ -209,11 +321,13 @@ def naechste_nr(beginn: str) -> str:
             hoechste = max(hoechste, int(z["nr"].rsplit("-", 1)[1]))
         except (ValueError, IndexError):
             pass
-    return f"R-{jahr}-{hoechste + 1:03d}"
+    return f"R-{jahr}-{naechste_laufnummer(f'R-{jahr}', hoechste):03d}"
 
 
 def naechste_abrechnungsnr(jahr: int) -> str:
-    con = verbindung()
+    """Nächste Abrechnungsnummer RKA-JJJJ-NNN (Abrechnungen werden nie gelöscht, nur storniert). Sperrt die
+    Datenbank bis zum Commit des Aufrufers."""
+    con = schreibsperre()
     zeilen = con.execute("SELECT nr FROM abrechnungen WHERE nr LIKE ?", (f"RKA-{jahr}-%",)).fetchall()
     hoechste = 0
     for z in zeilen:
@@ -224,8 +338,17 @@ def naechste_abrechnungsnr(jahr: int) -> str:
     return f"RKA-{jahr}-{hoechste + 1:03d}"
 
 
+def wj_beginn_monat(e: dict) -> int:
+    """Monat, in dem das Wirtschaftsjahr beginnt (1 = Kalenderjahr); ungültige Werte gelten als Januar."""
+    try:
+        monat = int(e.get("wj_beginn_monat") or 1)
+    except (TypeError, ValueError):
+        return 1
+    return monat if 1 <= monat <= 12 else 1
+
+
 def wj_beginn(d: date, e: dict) -> date:
-    monat = int(e.get("wj_beginn_monat") or 1)
+    monat = wj_beginn_monat(e)
     jahr = d.year if d.month >= monat else d.year - 1
     return date(jahr, monat, 1)
 

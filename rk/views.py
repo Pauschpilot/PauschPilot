@@ -1,8 +1,10 @@
+import csv
 import hashlib
 import hmac
 import io
 import re
 import json
+import os
 import tempfile
 import time
 import zipfile
@@ -20,14 +22,17 @@ from . import (datev, entra, farben, lizenzen, lokal, marke, pdf, sicherung, sit
                unterschrift, zweifaktor)
 from . import belegbild
 from . import bewirtung as bw
-from .berechnung import ART_KURZ, ART_TEXT, INLAND
-from .db import (ADMIN, OTP_AUS, ROLLEN, STARTPASSWORT_MIN, abrechnungsdatei, bewirtungsdatei, datenordner,
+from .berechnung import ART_KURZ, ART_TEXT, INLAND, MAHLZEIT_TEXT, ZUZAHLUNG_FELD, ZUZAHLUNG_HOECHSTENS
+from .db import (ADMIN, ANMELDUNG, FEHLVERSUCH, OTP_AUS, ROLLEN, STARTPASSWORT_MIN, abrechnungsdatei, bewirtungsdatei,
+                 datenordner,
                  einstellungen, jetzt,
-                 pauschalen_aus_csv, protokolliere, speichere_einstellungen, startpasswort_unsicher, verbindung, zahl)
+                 CSV_SPALTEN, datum_streng, monat_streng, pauschalen_aus_csv, pauschalen_betraege, protokolliere,
+                 schreibsperre, speichere_einstellungen, startpasswort_unsicher, uhrzeit_streng, verbindung, zahl)
 from .dienste import (STATUS, abrechenbar, abrechnungsart, alle_nutzer, alle_reisen, als_arbeitnehmer, anzeigename,
-                      buchungen, ist_mitarbeiter, km_satz_cent, konten_fuer, lade_pauschalen, monatsname,
+                      KM_HOECHSTENS, KM_SATZ_HOECHSTENS, buchungen, ist_mitarbeiter, km_satz_cent, konten_fuer,
+                      lade_pauschalen, monatsname,
                       naechste_abrechnungsnr,
-                      naechste_nr, reisen_im_zeitraum, standardkonten, zeitraum_text)
+                      naechste_nr, reisen_im_zeitraum, standardkonten, wj_beginn_monat, zeitraum_text)
 from .formate import datum, euro, stunden
 
 bp = Blueprint("rk", __name__)
@@ -166,7 +171,14 @@ def anmeldung_pruefen():
     return None
 
 
-def _anmelden_abschliessen(n, weiter: str):
+# Anmeldungen stehen im Protokoll, auf der Seite „Sicherung und Protokoll“ aber in einer eigenen Liste (sonst
+# verdrängen sie die Änderungen). Erfolgreiche und fehlgeschlagene Anmeldungen bleiben 12 Monate gespeichert
+# (siehe ANMELDUNGEN_AUFBEWAHREN_TAGE in rk/db.py).
+ANMELDE_AKTIONEN = (ANMELDUNG, FEHLVERSUCH, "Anmeldung gesperrt (zu viele Fehlversuche)",
+                    "Zwei-Faktor-Code gesperrt (zu viele falsche Codes)", "Wiederherstellungscode benutzt")
+
+
+def _anmelden_abschliessen(n, weiter: str, weg: str):
     session.clear()
     session.permanent = True
     session["uid"] = n["id"]
@@ -174,8 +186,16 @@ def _anmelden_abschliessen(n, weiter: str):
     session["sid"] = sitzung.anlegen(n["id"])
     con = verbindung()
     con.execute("UPDATE nutzer SET letzte_anmeldung = ? WHERE id = ?", (jetzt(), n["id"]))
+    _protokoll_fuer(n, ANMELDUNG, {"weg": weg, "adresse": _log_text(request.remote_addr or "?")})
     con.commit()
     return redirect(sicheres_ziel(weiter, "/"))
+
+
+def _fehlversuch_protokollieren(n, grund: str, weg: str, **mehr) -> None:
+    """Fehlgeschlagene Anmeldung ins Protokoll (Wer: „system“, Objekt: das Konto). Einen unbekannten Benutzernamen
+    speichert PauschPilot nicht – oft steht dort versehentlich das Passwort."""
+    details = {"grund": grund, "weg": weg, "adresse": _log_text(request.remote_addr or "?"), **mehr}
+    protokolliere(FEHLVERSUCH, n["benutzername"] if n is not None else "", details)
 
 
 def sicheres_ziel(ziel: str | None, standard: str) -> str:
@@ -272,9 +292,12 @@ def anmelden():
                 session["zf_zeit"] = int(time.time())
                 session["zf_weiter"] = weiter
                 return redirect(url_for("rk.anmelden_code"))
-            return _anmelden_abschliessen(n, weiter)
+            return _anmelden_abschliessen(n, weiter, "Passwort" if n["passwort_hash"] else "Startpasswort")
         current_app.logger.warning("Anmeldung fehlgeschlagen: Benutzername %r, Adresse %s",
                                    _log_text(benutzername), _log_text(adresse))
+        _fehlversuch_protokollieren(n, "Benutzername unbekannt" if n is None else
+                                    "Zugang deaktiviert" if not n["aktiv"] else "Passwort falsch", "Passwort")
+        con.commit()
         gesperrt = bremse.fehlversuch(benutzername, adresse)
         if gesperrt:
             bis = datetime.fromtimestamp(gesperrt).strftime("%Y-%m-%dT%H:%M:%S")
@@ -324,7 +347,7 @@ def lokal_start(schluessel):
         n = con.execute("SELECT * FROM nutzer WHERE id = ?", (n["id"],)).fetchone()
         _protokoll_fuer(dict(n), "Passwort festgelegt (Start auf diesem PC)")
         con.commit()
-        antwort = _anmelden_abschliessen(n, url_for("rk.einstellungen_seite"))
+        antwort = _anmelden_abschliessen(n, url_for("rk.einstellungen_seite"), "Start auf diesem PC")
         flash("Willkommen bei PauschPilot! Trag jetzt deine Firmendaten ein.", "ok")  # nach dem Leeren der Sitzung
         return antwort
     return render_template("lokal_start.html", name=n["name"] or "")
@@ -407,10 +430,13 @@ def anmelden_code():
             flash(_sperr_text(gesperrt), "fehler")
             return render_template("anmelden_code.html")
         art = _otp_pruefen(n, request.form.get("code", ""))
+        if not art:
+            _fehlversuch_protokollieren(n, "Zwei-Faktor-Code falsch", "Passwort und Zwei-Faktor-Code")
         con.commit()
         if art:
             weiter = session.get("zf_weiter") or "/"
-            antwort = _anmelden_abschliessen(n, weiter)
+            antwort = _anmelden_abschliessen(n, weiter, "Passwort und Zwei-Faktor-Code" if art == "app"
+                                             else "Passwort und Wiederherstellungscode")
             if art == "notfall":
                 rest = len(_otp_codes(n))
                 flash(f"Du hast dich mit einem Wiederherstellungscode angemeldet. Er gilt jetzt nicht mehr, "
@@ -444,7 +470,7 @@ def microsoft_zurueck():
     n = _microsoft_konto(angaben)
     if n is None:
         return redirect(url_for("rk.anmelden"))
-    antwort = _anmelden_abschliessen(n, angaben["weiter"])
+    antwort = _anmelden_abschliessen(n, angaben["weiter"], "Microsoft")
     session["ms"] = True  # ohne PauschPilot-Zwei-Faktor-Code und ohne Pflicht zum Passwortwechsel
     return antwort
 
@@ -462,6 +488,9 @@ def _microsoft_konto(angaben: dict):
         if len(treffer) == 1 and treffer[0]["ms_oid"] and treffer[0]["ms_oid"] != angaben["oid"]:
             current_app.logger.warning("Microsoft-Anmeldung: %s gehört zu einem anderen Microsoft-Konto als verknüpft",
                                        _log_text(angaben["anzeige"]))
+            _fehlversuch_protokollieren(treffer[0], "Microsoft-Konto gehört nicht zu dieser Person", "Microsoft",
+                                        microsoft=_log_text(angaben["anzeige"]))
+            con.commit()
             flash(f"Die Adresse {angaben['anzeige']} ist in PauschPilot mit einem anderen Microsoft-Konto verknüpft. "
                   "Wende dich bitte an deinen Arbeitgeber.", "fehler")
             return None
@@ -472,10 +501,15 @@ def _microsoft_konto(angaben: dict):
             con.commit()
     if n is None:
         current_app.logger.warning("Microsoft-Anmeldung: %s ist nicht freigeschaltet", _log_text(angaben["anzeige"]))
+        _fehlversuch_protokollieren(None, "Microsoft-Konto nicht freigeschaltet", "Microsoft",
+                                    microsoft=_log_text(angaben["anzeige"]))
+        con.commit()
         flash(f"Das Microsoft-Konto {angaben['anzeige']} ist in PauschPilot nicht freigeschaltet. Wende dich bitte an "
               "deinen Arbeitgeber.", "fehler")
         return None
     if not n["aktiv"]:
+        _fehlversuch_protokollieren(n, "Zugang deaktiviert", "Microsoft")
+        con.commit()
         flash("Dein Zugang zu PauschPilot ist deaktiviert. Wende dich bitte an deinen Arbeitgeber.", "fehler")
         return None
     return n
@@ -540,6 +574,12 @@ def passwort_aendern():
 
 @bp.route("/health")
 def health():
+    """Statusabfrage für Docker und Überwachung: „ok“ nur, wenn auch die Datenbank antwortet, sonst 503."""
+    try:
+        verbindung().execute("SELECT 1").fetchone()
+    except Exception as fehler:  # noqa: BLE001 – jede Störung der Datenbank zählt als „nicht gesund“
+        current_app.logger.warning("Statusabfrage: Datenbank antwortet nicht: %s", fehler)
+        return Response("Datenbank nicht erreichbar", status=503, mimetype="text/plain")
     return "ok"
 
 
@@ -676,6 +716,10 @@ def benutzer():
                           "Unterstrich, ohne Leerzeichen.")
         elif con.execute("SELECT 1 FROM nutzer WHERE benutzername = ?", (werte["benutzername"],)).fetchone():
             fehler.append(f"Den Benutzernamen „{werte['benutzername']}“ gibt es schon.")
+        elif _frueher_vergeben(werte["benutzername"]):
+            fehler.append(f"Den Benutzernamen „{werte['benutzername']}“ hatte schon ein früherer Benutzer (oder er steht "
+                          "so im Protokoll). Damit Protokoll und Freigaben eindeutig bleiben, wird er nicht neu vergeben – "
+                          "bitte wähle einen anderen.")
         if not werte["name"]:
             fehler.append("Bitte den Namen angeben – er steht als Reisende/r auf der Abrechnung.")
         if ms_fehler:
@@ -784,11 +828,34 @@ def benutzer_bearbeiten(uid):
               + (" Die Zwei-Faktor-Anmeldung ist ausgeschaltet; die Person kann sie im Profil neu einrichten."
                  if otp_weg else ""), "ok")
         return redirect(url_for("rk.benutzer"))
-    anzahl = con.execute("SELECT (SELECT COUNT(*) FROM reisen WHERE nutzer_id = ?) + "
-                         "(SELECT COUNT(*) FROM abrechnungen WHERE nutzer_id = ?)", (uid, uid)).fetchone()[0]
+    anzahl = _benutzer_belegt(uid, n["benutzername"])
     return render_template("benutzer_bearbeiten.html", n=n, selbst=selbst, rollen=ROLLEN, admin=ADMIN,
                            loeschbar=not selbst and anzahl == 0, anzahl=anzahl, otp=otp_aktiv(n),
                            hat_unterschrift=unterschrift.hochgeladen_am(uid) is not None)
+
+
+def _benutzer_belegt(uid: int, benutzername: str) -> int:
+    """Wie oft ein Benutzer in Reisen, Abrechnungen und Bewirtungsbelegen vorkommt – als reisende oder bewirtende
+    Person oder als die Person, die freigegeben oder storniert hat (das steht mit dem Benutzernamen im Verlauf und auf
+    dem PDF). Solche Benutzer werden nicht gelöscht, nur deaktiviert."""
+    return verbindung().execute(
+        "SELECT (SELECT COUNT(*) FROM reisen WHERE nutzer_id = :id OR freigegeben_von = :n COLLATE NOCASE"
+        "        OR storniert_von = :n COLLATE NOCASE)"
+        " + (SELECT COUNT(*) FROM abrechnungen WHERE nutzer_id = :id)"
+        " + (SELECT COUNT(*) FROM bewirtungen WHERE nutzer_id = :id OR freigegeben_von = :n COLLATE NOCASE"
+        "        OR storniert_von = :n COLLATE NOCASE)", {"id": uid, "n": benutzername}).fetchone()[0]
+
+
+def _frueher_vergeben(benutzername: str) -> bool:
+    """Gab es den Benutzernamen schon einmal (ein gelöschter Benutzer)? Dann wird er nicht neu vergeben: Protokoll,
+    Anmeldungen, Freigaben und Stornos nennen Personen mit dem Benutzernamen – ein neuer Benutzer gleichen Namens
+    stünde sonst plötzlich für das, was der frühere getan hat."""
+    return verbindung().execute(
+        "SELECT 1 FROM protokoll WHERE (aktion = 'Benutzer gelöscht' AND objekt = :n COLLATE NOCASE)"
+        "   OR nutzer = :n COLLATE NOCASE"
+        " UNION SELECT 1 FROM reisen WHERE freigegeben_von = :n COLLATE NOCASE OR storniert_von = :n COLLATE NOCASE"
+        " UNION SELECT 1 FROM bewirtungen WHERE freigegeben_von = :n COLLATE NOCASE OR storniert_von = :n COLLATE NOCASE"
+        " LIMIT 1", {"n": benutzername}).fetchone() is not None
 
 
 @bp.route("/benutzer/<int:uid>/loeschen", methods=["POST"])
@@ -798,12 +865,11 @@ def benutzer_loeschen(uid):
     n = _nutzer(uid)
     if n is None:
         abort(404)
-    belegt = con.execute("SELECT (SELECT COUNT(*) FROM reisen WHERE nutzer_id = ?) + "
-                         "(SELECT COUNT(*) FROM abrechnungen WHERE nutzer_id = ?) + "
-                         "(SELECT COUNT(*) FROM bewirtungen WHERE nutzer_id = ?)", (uid, uid, uid)).fetchone()[0]
+    belegt = _benutzer_belegt(uid, n["benutzername"])
     if uid == ich()["id"] or belegt:
-        flash("Dieser Benutzer hat Reisen, Abrechnungen oder Bewirtungsbelege und bleibt deshalb erhalten. "
-              "Du kannst ihn stattdessen deaktivieren." if belegt else "Du kannst dich nicht selbst löschen.", "fehler")
+        flash("Dieser Benutzer kommt in Reisen, Abrechnungen oder Bewirtungsbelegen vor (auch als Person, die "
+              "freigegeben oder storniert hat) und bleibt deshalb erhalten. Du kannst ihn stattdessen deaktivieren."
+              if belegt else "Du kannst dich nicht selbst löschen.", "fehler")
         return redirect(url_for("rk.benutzer_bearbeiten", uid=uid))
     if n["rolle"] == "unternehmer" and n["aktiv"] and _aktive_unternehmer(uid) == 0:
         flash("Es muss mindestens ein aktiver Unternehmer bleiben.", "fehler")
@@ -914,24 +980,70 @@ def _einzeilig(text: str) -> str:
     return " ".join("".join(c if c.isprintable() else " " for c in (text or "")).split())
 
 
+# Höchstlängen der Textfelder einer Reise (wie maxlength im Formular) – längere Texte sprengen sonst die PDF-Tabelle
+ZIEL_MAX, ANLASS_MAX, KUNDE_MAX, NOTIZ_MAX = 120, 300, 120, 1000
+
+
+def _zuzahlungen_pruefen(tage: dict) -> list[str]:
+    """Zuzahlungen zu Mahlzeiten (in der Tagestabelle je Mahlzeit) prüfen und einheitlich als „2,50“ speichern.
+    Leere Angaben fallen weg; eine Zuzahlung ohne angehakte Mahlzeit bleibt ohne Wirkung."""
+    fehler = []
+    for tag, angabe in tage.items():
+        for k, feld in ZUZAHLUNG_FELD.items():
+            if feld not in angabe:
+                continue
+            text = str(angabe.get(feld) or "").strip()
+            if not text:
+                del angabe[feld]
+                continue
+            try:
+                am = f"am {datum(tag)}"
+            except (TypeError, ValueError):
+                am = "an einem Tag"
+            try:
+                wert = zahl(text)
+            except ValueError:
+                fehler.append(f"Die Zuzahlung zum {MAHLZEIT_TEXT[k]} {am} ist keine gültige Zahl.")
+                del angabe[feld]
+                continue
+            if not 0 <= wert <= ZUZAHLUNG_HOECHSTENS / 100:
+                fehler.append(f"Die Zuzahlung zum {MAHLZEIT_TEXT[k]} {am} muss zwischen 0 und 1.000 € liegen.")
+                del angabe[feld]
+                continue
+            if wert:
+                angabe[feld] = f"{wert:.2f}".replace(".", ",")
+            else:
+                del angabe[feld]
+    return fehler
+
+
 def _formular_daten(form) -> tuple[dict, list[str]]:
     fehler = []
-    bd, bz = form.get("beginn_datum", ""), form.get("beginn_zeit", "") or "00:00"
-    ed, ez = form.get("ende_datum", ""), form.get("ende_zeit", "") or "00:00"
+    bd, bz = form.get("beginn_datum", "").strip(), form.get("beginn_zeit", "").strip()
+    ed, ez = form.get("ende_datum", "").strip(), form.get("ende_zeit", "").strip()
     daten = {
         "beginn": f"{bd}T{bz}", "ende": f"{ed}T{ez}",
-        "ziel": _einzeilig(form.get("ziel", "")), "land": _einzeilig(form.get("land", INLAND)) or INLAND,
-        "anlass": _einzeilig(form.get("anlass", "")), "kunde": _einzeilig(form.get("kunde", "")),
+        "ziel": _einzeilig(form.get("ziel", ""))[:ZIEL_MAX],
+        "land": _einzeilig(form.get("land", INLAND))[:ZIEL_MAX] or INLAND,
+        "anlass": _einzeilig(form.get("anlass", ""))[:ANLASS_MAX],
+        "kunde": _einzeilig(form.get("kunde", ""))[:KUNDE_MAX],
         "ohne_uebernachtung": 1 if form.get("ohne_uebernachtung") else 0,
         "fruehstueck_inkl": 1 if form.get("fruehstueck_inkl") else 0,
         "laender_tageweise": 1 if form.get("laender_tageweise") else 0,
-        "notiz": form.get("notiz", "").strip(),
+        "notiz": form.get("notiz", "").strip()[:NOTIZ_MAX],
     }
     try:
-        daten["km"] = max(0.0, zahl(form.get("km")))
+        daten["km"] = zahl(form.get("km"))
     except ValueError:
         daten["km"] = 0.0
         fehler.append("Die Kilometer sind keine gültige Zahl.")
+    if daten["km"] < 0:
+        daten["km"] = 0.0
+        fehler.append("Die Kilometer dürfen nicht negativ sein.")
+    elif daten["km"] > KM_HOECHSTENS:
+        daten["km"] = 0.0
+        fehler.append(f"Mehr als {KM_HOECHSTENS:,} km je Reise sind nicht möglich – bitte die Kilometer prüfen."
+                      .replace(",", "."))
     try:
         tage = json.loads(form.get("tage_json") or "{}")
         if not isinstance(tage, dict):
@@ -939,18 +1051,25 @@ def _formular_daten(form) -> tuple[dict, list[str]]:
     except json.JSONDecodeError:
         tage = {}
     tage = {k: v for k, v in tage.items() if isinstance(v, dict)}
+    fehler += _zuzahlungen_pruefen(tage)
     daten["tage_json"] = json.dumps(tage, ensure_ascii=False)
     # Übernachtungen ohne Hotelrechnung werden je Nacht in der Tagestabelle angehakt (Schlüssel „u“)
     daten["naechte_pauschal"] = sum(1 for v in tage.values() if v.get("u"))
-    try:
-        b = datetime.fromisoformat(daten["beginn"])
-        e = datetime.fromisoformat(daten["ende"])
-        if e <= b:
-            fehler.append("Das Ende der Reise muss nach dem Beginn liegen.")
-        elif (e - b).days > 92:
-            fehler.append("Eine Reise kann höchstens drei Monate dauern.")
-    except ValueError:
-        fehler.append("Bitte Beginn und Ende mit Datum und Uhrzeit angeben.")
+    # Datum und Uhrzeit nur in der Form, die Datums- und Zeitfelder senden (JJJJ-MM-TT, HH:MM). Eine leere Uhrzeit
+    # wird nicht still zu 0:00 Uhr – das ergäbe z. B. aus 8 Stunden eine Abwesenheit ab Mitternacht.
+    if bd and ed and not (bz and ez):
+        fehler.append("Bitte die Uhrzeit für Beginn und Ende angeben.")
+    else:
+        try:
+            b = datetime.combine(datum_streng(bd), uhrzeit_streng(bz))
+            e = datetime.combine(datum_streng(ed), uhrzeit_streng(ez))
+            daten["beginn"], daten["ende"] = f"{b:%Y-%m-%dT%H:%M}", f"{e:%Y-%m-%dT%H:%M}"
+            if e <= b:
+                fehler.append("Das Ende der Reise muss nach dem Beginn liegen.")
+            elif (e - b).days > 92:
+                fehler.append("Eine Reise kann höchstens drei Monate dauern.")
+        except ValueError:
+            fehler.append("Bitte Beginn und Ende mit Datum und Uhrzeit angeben.")
     if not daten["ziel"]:
         fehler.append("Bitte das Reiseziel angeben.")
     if not daten["anlass"]:
@@ -1044,6 +1163,10 @@ def reise(reise_id=None):
             flash("Diese Reise ist festgeschrieben und kann nicht mehr geändert werden. "
                   "Du kannst sie stornieren und eine Kopie zum Korrigieren erstellen.", "fehler")
             return redirect(url_for("rk.reise", reise_id=reise_id))
+        if zeile and zeile["erstattet_am"]:
+            flash("Diese Reise ist als erstattet vermerkt. Nimm zuerst den Vermerk zurück, dann kannst du sie ändern.",
+                  "fehler")
+            return redirect(url_for("rk.reise", reise_id=reise_id))
         daten, fehler = _formular_daten(request.form)
         daten["nutzer_id"] = reisender["id"]
         if not fehler:
@@ -1120,10 +1243,12 @@ def reise(reise_id=None):
                         link=url_for("rk.bewirtung", bw_id=z["id"]) if darf_bewirtung(z) else None)
                    for z in bw.belege_zur_reise(zeile)] if zeile else []
     bw_offen = _bw_offen([zeile]).get(zeile["id"], []) if zeile else []
-    kopien = [dict(z) for z in con.execute("SELECT id, nr, status FROM reisen WHERE kopie_von = ?", (reise_id,))] \
-        if reise_id else []
-    quelle = con.execute("SELECT id, nr FROM reisen WHERE id = ?", (zeile["kopie_von"],)).fetchone() \
+    # Kopie und Original nur nennen, wenn man sie sehen darf (die Assistenz sieht z. B. keine fremden Entwürfe)
+    kopien = [dict(z) for z in con.execute("SELECT * FROM reisen WHERE kopie_von = ?", (reise_id,))
+              if darf_reise(dict(z))] if reise_id else []
+    quelle = con.execute("SELECT * FROM reisen WHERE id = ?", (zeile["kopie_von"],)).fetchone() \
         if zeile and zeile["kopie_von"] else None
+    quelle = quelle if quelle is not None and darf_reise(dict(quelle)) else None
     return formular(werte, fest=fest, abrechnung=abrechnung, fest_erg=fest_erg, verlauf=verlauf, bewirtungen=bewirtungen,
                     bw_offen=bw_offen,
                     loeschbar=bool(zeile) and _aktionen(zeile, verlauf)["loeschen"], kopien=kopien, quelle=quelle)
@@ -1141,14 +1266,16 @@ def _aktionen(z: dict, verlauf: list) -> dict:
     # Prüfen dürfen Unternehmer und die Assistenz – diese nie ihre eigenen Reisen (Vier-Augen-Prinzip)
     pruefer = u or prueft_fuer(z)
     return {
-        "bearbeiten": eigene and st == "entwurf" and not in_abrechnung,
+        # Ein als erstattet vermerkter Entwurf ist nicht mehr änderbar – zuerst den Vermerk zurücknehmen
+        "bearbeiten": eigene and st == "entwurf" and not in_abrechnung and not z["erstattet_am"],
         # Mitarbeiter-Reisen werden festgeschrieben und dann geprüft; Unternehmer geben ihre eigenen direkt frei
         "festschreiben": eigene and st == "entwurf" and not in_abrechnung and mitarbeiter_reise,
         "freigeben": pruefer and not in_abrechnung and (st == "festgeschrieben" or (u and st == "entwurf")),
         "stornieren": not in_abrechnung and not z["erstattet_am"] and (
             (st == "festgeschrieben" and (eigene or pruefer)) or (pruefer and st == "freigegeben")),
         "erstatten": u and st != "storniert" and (st == "freigegeben" or in_abrechnung or not mitarbeiter_reise),
-        "loeschen": eigene and st == "entwurf" and not in_abrechnung and not z["festgeschrieben_am"] and not verlauf,
+        "loeschen": eigene and st == "entwurf" and not in_abrechnung and not z["festgeschrieben_am"] and not verlauf
+        and not z["erstattet_am"],
         "kopieren": eigene,
         "pruefer": pruefer and not eigene,
         "in_abrechnung": in_abrechnung,
@@ -1237,6 +1364,7 @@ def reise_stornieren(reise_id):
     verbindung().commit()
     flash(f"Reise {z['nr']} storniert. Sie bleibt im Verlauf; für eine korrigierte Fassung „Kopie erstellen“ nutzen.",
           "ok")
+    _warnung_verrechnete_reisen(z, "Storno")
     return redirect(ziel)
 
 
@@ -1287,8 +1415,12 @@ def reise_loeschen(reise_id):
     con = verbindung()
     z = _reise_laden(reise_id)
     if not _aktionen(z, _verlauf(reise_id))["loeschen"]:
-        flash("Diese Reise war schon festgeschrieben und bleibt deshalb erhalten. "
-              "Du kannst sie stornieren und eine Kopie zum Korrigieren erstellen.", "fehler")
+        if z["erstattet_am"] and z["status"] == "entwurf":
+            flash("Diese Reise ist als erstattet vermerkt. Nimm zuerst den Vermerk zurück, dann kannst du sie löschen.",
+                  "fehler")
+        else:
+            flash("Diese Reise war schon festgeschrieben und bleibt deshalb erhalten. "
+                  "Du kannst sie stornieren und eine Kopie zum Korrigieren erstellen.", "fehler")
         return redirect(url_for("rk.reise", reise_id=reise_id))
     con.execute("DELETE FROM reisen WHERE id = ?", (reise_id,))
     # Entwürfe von Bewirtungsbelegen lösen sich von der Reise; festgeschriebene behalten den Verweis
@@ -1296,7 +1428,42 @@ def reise_loeschen(reise_id):
     protokolliere("Reise gelöscht", z["nr"], dict(z))
     con.commit()
     flash(f"Reise {z['nr']} gelöscht.", "ok")
+    _warnung_verrechnete_reisen(z, "gelöscht")
     return redirect(url_for("rk.uebersicht", jahr=z["ende"][:4], wer=_ansicht_fuer(z["nutzer_id"])))
+
+
+def _mit_dieser_verrechnet(z: dict) -> list[dict]:
+    """Festgeschriebene Reisen derselben Person, deren gespeichertes Ergebnis mit dieser Reise verrechnet ist."""
+    treffer = []
+    for r in verbindung().execute("SELECT * FROM reisen WHERE nutzer_id = ? AND id != ? AND status != 'storniert' "
+                                  "AND ergebnis_json IS NOT NULL ORDER BY beginn", (z["nutzer_id"], z["id"])):
+        try:
+            tage = json.loads(r["ergebnis_json"]).get("tage", [])
+        except (ValueError, AttributeError):
+            continue
+        if any(m.get("id") == z["id"] for t in tage for m in (t.get("verrechnet") or {}).get("mit", [])):
+            treffer.append(dict(r))
+    return treffer
+
+
+def _warnung_verrechnete_reisen(z: dict, was: str) -> None:
+    """Review B5: Wird eine Reise storniert oder gelöscht, stimmt das Ergebnis festgeschriebener Reisen nicht mehr,
+    die mit ihr verrechnet sind (Wechseltag, zusammengerechnete Stunden, Mahlzeiten) – sofort darauf hinweisen."""
+    abhaengig = _mit_dieser_verrechnet(z)
+    if not abhaengig:
+        return
+    nrs = ", ".join(r["nr"] for r in abhaengig)
+    mehrere = len(abhaengig) > 1
+    text = (f"Achtung: {nrs} {'sind' if mehrere else 'ist'} am selben Tag mit {z['nr']} verrechnet und schon "
+            f"festgeschrieben. Ohne {z['nr']} stimmt das Ergebnis dort nicht mehr. Erfasst du {z['nr']} nicht "
+            f"korrigiert neu (Kopie), storniere {nrs} und erfasse sie als Kopie neu.")
+    abgerechnet = [r["nr"] for r in abhaengig if r["abrechnung_id"]]
+    if abgerechnet:
+        text += (f" {', '.join(abgerechnet)} {'sind' if len(abgerechnet) > 1 else 'ist'} schon abgerechnet – "
+                 "dafür zuerst die Abrechnung stornieren.")
+    flash(text, "warn")
+    protokolliere(f"Hinweis: verrechnete Reisen nach {was}", z["nr"], {"betroffen": [r["nr"] for r in abhaengig]})
+    verbindung().commit()
 
 
 _VERRECHNET_TEXT = {
@@ -1304,6 +1471,7 @@ _VERRECHNET_TEXT = {
     "zusammen": ("Mit ", " zusammengerechnet ({stunden}) – die Pauschale wird hier angesetzt."),
     "wechsel": ("An diesem Tag endet bzw. beginnt auch ", " – dort ist der höhere Pauschbetrag schon angesetzt."),
     "differenz": ("An diesem Tag endet bzw. beginnt auch ", " – hier wird nur die Differenz zum Pauschbetrag dort angesetzt."),
+    "mahlzeiten": ("Mahlzeiten aus ", " sind hier mitgekürzt – je Tag gibt es nur eine Pauschale."),
 }
 
 
@@ -1328,15 +1496,23 @@ def _verrechnet_liste(erg: dict | None) -> list[dict]:
     return liste
 
 
+def _kuerzung_text(t: dict) -> str:
+    """Spalte „Kürzung“: Betrag, oder bei welcher Reise die Mahlzeit dieses Tages abgezogen wird."""
+    if t["kuerzung"]:
+        return euro(-t["kuerzung"])
+    return f"bei {t['kuerzung_bei']}" if t.get("kuerzung_bei") else "–"
+
+
 def _tag_json(t: dict) -> dict:
     return {
         "datum": t["datum"], "datum_text": datum(t["datum"], True), "datum_kurz": datum(t["datum"], True)[:-4],
         "art": t["art"], "art_text": ART_TEXT[t["art"]],
         "stunden": stunden(t["stunden"]), "land": t["land"], "land_gewaehlt": t.get("land_gewaehlt", t["land"]),
-        "brutto": euro(t["brutto"]), "kuerzung": euro(-t["kuerzung"]) if t["kuerzung"] else "–",
+        "brutto": euro(t["brutto"]), "kuerzung": _kuerzung_text(t),
         "betrag": euro(t["betrag"]), "betrag_cent": t["betrag"], "voll": euro(t["voll"]), "f": t["f"], "m": t["m"],
         "a": t["a"], "hinweise": t["hinweise"], "u": t.get("u", False), "nacht_moeglich": t.get("nacht_moeglich", False),
         "nacht_satz": euro(t.get("nacht_satz", 0)),
+        "zuzahlung": {k: euro(v) for k, v in (t.get("zuzahlung") or {}).items()},
     }
 
 
@@ -1401,13 +1577,26 @@ def _reisender_aus_anfrage(quelle) -> dict:
     return personen[me["id"]]
 
 
+def _zeitraum_oder_zurueck(quelle, nutzer_id: int) -> tuple[date, date]:
+    """Wie `_zeitraum_aus_anfrage`; ein ungültiger Zeitraum führt mit Meldung zurück zur Abrechnung statt zu einem
+    Serverfehler."""
+    try:
+        return _zeitraum_aus_anfrage(quelle, nutzer_id)
+    except ValueError:
+        flash("Der Zeitraum ist ungültig.", "fehler")
+        abort(redirect(url_for("rk.abrechnung")))
+
+
 def _zeitraum_aus_anfrage(quelle, nutzer_id: int) -> tuple[date, date]:
     monat = quelle.get("monat")
     von, bis = quelle.get("von"), quelle.get("bis")
-    if von and bis:
-        return date.fromisoformat(von), date.fromisoformat(bis)
+    if von or bis:  # ValueError bei ungültigen Angaben – die Aufrufer melden „Der Zeitraum ist ungültig.“
+        von, bis = datum_streng(von), datum_streng(bis)
+        if von > bis:
+            raise ValueError("Der Zeitraum endet vor seinem Beginn.")
+        return von, bis
     if monat:
-        j, m = (int(x) for x in monat.split("-"))
+        j, m = monat_streng(monat)
     else:  # Monat der ältesten Reise, die noch in keiner Abrechnung ist
         offene = [x for x in alle_reisen(nutzer=nutzer_id) if not x["daten"].get("abrechnung_id")]
         if offene:
@@ -1460,7 +1649,8 @@ def abrechnung():
     entwuerfe = [x for x in im_zeitraum if x["status"] == "entwurf" and _aktionen(x["daten"], [])["festschreiben"]]
     posten = buchungen(reisen, e, "RKA-Vorschau", bis, reisender)
     summe = sum(x["ergebnis"]["summen"]["gesamt"] for x in reisen)
-    probleme = datev.pruefe(e, von, bis, konten_fuer(reisender, e)) if ist_unternehmer() else []
+    probleme = datev.pruefe(e, von, bis, konten_fuer(reisender, e), posten) if ist_unternehmer() else []
+    sperren = datev.sperrgruende(e, von, bis)
     if ist_unternehmer():
         bisher = [dict(z) for z in con.execute("SELECT * FROM abrechnungen ORDER BY erstellt DESC")]
     else:
@@ -1486,7 +1676,7 @@ def abrechnung():
     fuer = reisender["id"] if ist_unternehmer() else None
     aktionen = {x["id"]: _aktionen(x["daten"], []) for x in im_zeitraum + zur_freigabe}
     return render_template("abrechnung.html", von=von, bis=bis, zeitraum=zeitraum_text(von, bis), reisen=reisen,
-                           posten=posten, summe=summe, probleme=probleme, bisher=bisher, e=e,
+                           posten=posten, summe=summe, probleme=probleme, sperren=sperren, bisher=bisher, e=e,
                            fehlerhaft=fehlerhaft, frei=frei, monat=f"{von:%Y-%m}", reisender=reisender,
                            reisender_name=anzeigename(reisender), fuer=fuer, personen=personen, namen=namen,
                            erstattung=erstattung, noch_offen=noch_offen, hier=request.full_path,
@@ -1505,7 +1695,7 @@ def abrechnung():
 def abrechnung_festschreiben():
     """Alle Entwürfe der Person im Zeitraum festschreiben (Mitarbeiter: „zur Freigabe einreichen“)."""
     reisender = _reisender_aus_anfrage(request.form)
-    von, bis = _zeitraum_aus_anfrage(request.form, reisender["id"])
+    von, bis = _zeitraum_oder_zurueck(request.form, reisender["id"])
     con = verbindung()
     erledigt, fehler = [], []
     for x in alle_reisen(nutzer=reisender["id"]):
@@ -1604,7 +1794,7 @@ def _ort_datum_aus_anfrage(quelle, reisen: list[dict], reisender: dict, art: str
     tag = None
     if text:
         try:
-            tag = date.fromisoformat(text)
+            tag = datum_streng(text)
         except ValueError:
             raise ValueError("Das Datum für die Unterschrift ist ungültig.") from None
         letzte = max((datetime.fromisoformat(x["daten"]["ende"]).date() for x in reisen), default=None)
@@ -1623,7 +1813,7 @@ def _ort_datum_aus_anfrage(quelle, reisen: list[dict], reisender: dict, art: str
 def abrechnung_vorschau():
     e = einstellungen()
     reisender = _reisender_aus_anfrage(request.args)
-    von, bis = _zeitraum_aus_anfrage(request.args, reisender["id"])
+    von, bis = _zeitraum_oder_zurueck(request.args, reisender["id"])
     reisen = [x for x in reisen_im_zeitraum(von, bis, reisender["id"]) if x["ergebnis"] is not None
               and (abrechenbar(x, reisender) or not ist_unternehmer())]
     if not reisen:
@@ -1655,12 +1845,35 @@ def _posten_aus_json(text: str) -> list[dict]:
     return [dict(p, datum=date.fromisoformat(p["datum"])) for p in json.loads(text)]
 
 
+def _neue_dateien(ordner: Path, dateien: dict) -> list:
+    """Schreibt die Dateien einer neuen Abrechnung, ohne je eine vorhandene zu überschreiben (eine erstellte
+    Abrechnung bleibt, wie sie ist). Liegt unter dem Namen schon eine Datei, gehört sie zu keiner Abrechnung – die
+    Nummer ist ja noch frei, es ist der Rest eines abgebrochenen Versuchs. Sie wird umbenannt, nicht gelöscht.
+    Klappt das Schreiben nicht, werden die schon geschriebenen Dateien dieses Versuchs wieder entfernt."""
+    geschrieben = []
+    try:
+        for name, daten in dateien.items():
+            ziel = ordner / name
+            if ziel.exists():
+                rest = ziel.with_name(f"{ziel.stem}_unbenutzt_{datetime.now():%Y%m%d-%H%M%S}{ziel.suffix}")
+                os.replace(ziel, rest)
+                current_app.logger.warning("Datei ohne Abrechnung gefunden und umbenannt: %s -> %s", name, rest.name)
+            with open(ziel, "xb") as f:
+                geschrieben.append(ziel)
+                f.write(daten)
+    except BaseException:
+        for datei in geschrieben:
+            datei.unlink(missing_ok=True)
+        raise
+    return geschrieben
+
+
 @bp.route("/abrechnung/erstellen", methods=["POST"])
 @nur_unternehmer
 def abrechnung_erstellen():
     e = einstellungen()
     reisender = _reisender_aus_anfrage(request.form)
-    von, bis = _zeitraum_aus_anfrage(request.form, reisender["id"])
+    von, bis = _zeitraum_oder_zurueck(request.form, reisender["id"])
     fuer = reisender["id"] if ist_unternehmer() else None
     zurueck = url_for("rk.abrechnung", von=von.isoformat(), bis=bis.isoformat(), fuer=fuer)
     name = (reisender.get("name") or "").strip()
@@ -1669,6 +1882,9 @@ def abrechnung_erstellen():
               + ("Trag ihn unter „Benutzer“ ein." if reisender["id"] != ich()["id"] else "Trag ihn in deinem Profil ein."),
               "fehler")
         return redirect(zurueck)
+    # Ab hier ist die Datenbank für andere Schreiber gesperrt (bis zum commit): Klickt jemand doppelt oder rechnen
+    # zwei gleichzeitig ab, sieht die zweite Anfrage die Reisen schon abgerechnet und bekommt eine eigene Nummer.
+    con = schreibsperre()
     reisen = [x for x in reisen_im_zeitraum(von, bis, reisender["id"]) if abrechenbar(x, reisender)]
     if not reisen:
         flash("Im gewählten Zeitraum gibt es keine Reisen, die abgerechnet werden können"
@@ -1681,7 +1897,12 @@ def abrechnung_erstellen():
     except ValueError as err:
         flash(f"{err} Die Abrechnung wurde nicht erstellt.", "fehler")
         return redirect(zurueck)
-    con = verbindung()
+    sperren = datev.sperrgruende(e, von, bis)
+    if sperren:  # der DATEV-Buchungsstapel wäre ungültig (z. B. zwei Wirtschaftsjahre)
+        for text in sperren:
+            flash(text, "fehler")
+        flash("Die Abrechnung wurde nicht erstellt.", "fehler")
+        return redirect(zurueck)
     nr = naechste_abrechnungsnr(bis.year)
     posten = buchungen(reisen, e, nr, bis, reisender)
     text = zeitraum_text(von, bis)
@@ -1690,11 +1911,8 @@ def abrechnung_erstellen():
                             ort_datum=zusatz["ort_datum"], unterschrift=zusatz["bild"],
                             unterschrift_ag=zusatz["bild_ag"])
     csv_daten = datev.erzeuge(posten, e, von, bis, f"Reisekosten {nr}")
-    ordner = datenordner() / "abrechnungen"
     pdf_name = f"{nr}_Reisekostenabrechnung.pdf"
     csv_name = f"EXTF_Buchungsstapel_{nr}.csv"
-    (ordner / pdf_name).write_bytes(pdf_daten)
-    (ordner / csv_name).write_bytes(csv_daten)
     summe = sum(x["ergebnis"]["summen"]["gesamt"] for x in reisen)
     cur = con.execute(
         "INSERT INTO abrechnungen (nr, von, bis, erstellt, summe, anzahl, pdf, csv, nutzer_id, posten_json, art,"
@@ -1715,7 +1933,14 @@ def abrechnung_erstellen():
     protokolliere("Abrechnung erstellt", nr, {"zeitraum": text, "reisende": reisender["benutzername"],
                                               "reisen": [x["nr"] for x in reisen], "summe": summe,
                                               "ort_datum": zusatz["ort_datum"], "unterschriften": zusatz["vermerk"]})
-    con.commit()
+    # Dateien erst jetzt schreiben, kurz vor dem commit: Scheitert etwas, gibt es weder Dateien noch Abrechnung
+    geschrieben = _neue_dateien(datenordner() / "abrechnungen", {pdf_name: pdf_daten, csv_name: csv_daten})
+    try:
+        con.commit()
+    except Exception:
+        for datei in geschrieben:
+            datei.unlink(missing_ok=True)
+        raise
     flash(f"Abrechnung {nr} erstellt: {len(reisen)} {'Reise' if len(reisen) == 1 else 'Reisen'}, {euro(summe)}. "
           "PDF und DATEV-Datei stehen unter „Bisherige Abrechnungen“.", "ok")
     return redirect(url_for("rk.abrechnung", monat=f"{von:%Y-%m}", fuer=fuer) + f"#a-{nr}")
@@ -1810,11 +2035,14 @@ def abrechnung_datei(abr_id, art):
 @bp.route("/abrechnung/<int:abr_id>/stornieren", methods=["POST"])
 @nur_unternehmer
 def abrechnung_stornieren(abr_id):
-    con = verbindung()
     e = einstellungen()
+    con = schreibsperre()  # doppelter Klick oder zwei gleichzeitig: der zweite Storno sieht den ersten
     a = con.execute("SELECT * FROM abrechnungen WHERE id = ?", (abr_id,)).fetchone()
-    if a is None or a["status"] != "aktiv":
+    if a is None:
         abort(404)
+    if a["status"] != "aktiv":
+        flash(f"Abrechnung {a['nr']} ist schon storniert.", "warn")
+        return redirect(url_for("rk.abrechnung", von=a["von"], bis=a["bis"], fuer=a["nutzer_id"]))
     zeilen = [dict(z) for z in con.execute("SELECT * FROM reisen WHERE abrechnung_id = ? ORDER BY beginn", (abr_id,))]
     # DATEV-Storno (Generalumkehr) aus dem festgeschriebenen Stand, falls der Steuerberater schon gebucht hat
     csv_storno = None
@@ -1833,16 +2061,25 @@ def abrechnung_stornieren(abr_id):
     jetzt_text = jetzt()
     con.execute("UPDATE abrechnungen SET status = 'storniert', storniert = ?, csv_storno = ? WHERE id = ?",
                 (jetzt_text, csv_storno, abr_id))
-    personen = alle_nutzer()
+    # Wie die Abrechnung damals erstellt wurde, entscheidet – nicht die heutige Rolle der Person (die kann sich
+    # geändert haben). Abrechnungen ohne gespeicherte Art (ältere Versionen) richten sich nach der Rolle.
+    if a["art"] in ("mitarbeiter", "unternehmer", "geschaeftsfuehrer"):
+        mitarbeiter_abrechnung = a["art"] == "mitarbeiter"
+    else:
+        mitarbeiter_abrechnung = ist_mitarbeiter(alle_nutzer().get(a["nutzer_id"]))
+    erstattung_zurueck = []
     for z in zeilen:
-        if ist_mitarbeiter(personen.get(z["nutzer_id"])):
+        if mitarbeiter_abrechnung:
             # Freigabe bleibt bestehen; die Führungskraft kann einzelne Reisen jetzt stornieren
             con.execute("UPDATE reisen SET abrechnung_id = NULL WHERE id = ?", (z["id"],))
-        else:  # eigene Reisen von Unternehmern: wieder bearbeitbar wie vor der Abrechnung
+        else:  # eigene Reisen von Unternehmern: wieder bearbeitbar wie vor der Abrechnung, ohne Erstattungsvermerk
+            if z["erstattet_am"]:
+                erstattung_zurueck.append(z["nr"])
             con.execute("UPDATE reisen SET abrechnung_id = NULL, ergebnis_json = NULL, status = 'entwurf', "
-                        "festgeschrieben_am = NULL, freigegeben_am = NULL, freigegeben_von = NULL WHERE id = ?",
-                        (z["id"],))
-    protokolliere("Abrechnung storniert", a["nr"], {"reisen": [z["nr"] for z in zeilen]})
+                        "festgeschrieben_am = NULL, freigegeben_am = NULL, freigegeben_von = NULL, erstattet_am = NULL "
+                        "WHERE id = ?", (z["id"],))
+    protokolliere("Abrechnung storniert", a["nr"], {"reisen": [z["nr"] for z in zeilen],
+                                                    "erstattung_zurueckgenommen": erstattung_zurueck})
     con.commit()
     try:
         _storno_pdf(con.execute("SELECT * FROM abrechnungen WHERE id = ?", (abr_id,)).fetchone())
@@ -1850,8 +2087,10 @@ def abrechnung_stornieren(abr_id):
         current_app.logger.warning("Storno-PDF für %s nicht erzeugt: %s", a["nr"], fehler)
     flash(f"Abrechnung {a['nr']} storniert. Sie bleibt mit dem Vermerk STORNIERT im Verlauf. "
           + ("Die Reisen bleiben freigegeben; fehlerhafte kannst du jetzt einzeln stornieren. "
-             if ist_mitarbeiter(personen.get(a["nutzer_id"])) else
+             if mitarbeiter_abrechnung else
              "Die Reisen sind wieder Entwürfe und können korrigiert werden. ")
+          + (f"Der Erstattungsvermerk bei {', '.join(erstattung_zurueck)} wurde zurückgenommen – vermerke ihn nach "
+             "der neuen Abrechnung wieder. " if erstattung_zurueck else "")
           + "Hatte der Steuerberater sie schon gebucht, gib ihm die DATEV-Storno-Datei.", "ok")
     return redirect(url_for("rk.abrechnung", von=a["von"], bis=a["bis"], fuer=a["nutzer_id"]))
 
@@ -1870,6 +2109,12 @@ def prueft_bewirtung_fuer(z: dict) -> bool:
 
 def darf_bewirtung(z: dict) -> bool:
     return darf(z["nutzer_id"]) or prueft_bewirtung_fuer(z)
+
+
+def _sichtbare_belege(bedingung: str, wert) -> list[dict]:
+    """Bewirtungsbelege zu einer Bedingung (Kopien, Original), aber nur die, die man sehen darf."""
+    return [dict(z) for z in verbindung().execute(f"SELECT * FROM bewirtungen WHERE {bedingung}", (wert,))
+            if darf_bewirtung(dict(z))]
 
 
 def _bewirtung_laden(bw_id: int) -> dict:
@@ -2106,10 +2351,9 @@ def bewirtung(bw_id=None):
                                anlage_arten=bw.ANLAGE_ARTEN, max_anlagen=bw.MAX_ANLAGEN,
                                reisen=bw.reisen_zur_auswahl(person["id"], werte.get("reise_id")),
                                mahlzeiten=bw.MAHLZEITEN, reise_info=_bw_reise_info(werte) if zeile else None,
-                               kopien=[dict(k) for k in con.execute(
-                                   "SELECT id, nr, status FROM bewirtungen WHERE kopie_von = ?", (bw_id,))] if bw_id else [],
-                               quelle=con.execute("SELECT id, nr FROM bewirtungen WHERE id = ?",
-                                                  (zeile["kopie_von"],)).fetchone() if zeile and zeile["kopie_von"] else None)
+                               kopien=_sichtbare_belege("kopie_von = ?", bw_id) if bw_id else [],
+                               quelle=next(iter(_sichtbare_belege("id = ?", zeile["kopie_von"])), None)
+                               if zeile and zeile["kopie_von"] else None)
 
     if request.method == "POST":
         if not aenderbar:
@@ -2446,10 +2690,13 @@ def einstellungen_seite():
         if werte["skr"] not in ("03", "04"):
             werte["skr"] = "03"
         try:
-            zahl(werte["km_satz"] or "0,30")
+            km_satz_ok = 0 <= zahl(werte["km_satz"] or "0,30") <= KM_SATZ_HOECHSTENS
         except ValueError:
-            flash("Der Kilometersatz ist keine gültige Zahl.", "fehler")
-            werte["km_satz"] = "0,30"
+            km_satz_ok = False
+        if not km_satz_ok:
+            flash(f"Der Kilometersatz muss eine Zahl zwischen 0 und {KM_SATZ_HOECHSTENS} € sein. "
+                  "Der bisherige Wert bleibt.", "fehler")
+            werte["km_satz"] = einstellungen().get("km_satz") or "0,30"
         for art, name in (("kopf", "Kopfzeile"), ("pdf", "Abrechnung")):
             if werte[f"logo_{art}"] not in ("eigen", "keins"):
                 werte[f"logo_{art}"] = "keins"
@@ -2511,15 +2758,19 @@ def statistik_seite():
         ids = [i for i, n in alle_nutzer().items() if ist_mitarbeiter(n)]
     else:
         ansicht, ids = "eigene", [me["id"]]
-    jahre = statistik.jahre_mit_daten(ids) or [date.today().year]
+    beginn = wj_beginn_monat(einstellungen())  # Wirtschaftsjahr wie in der Buchhaltung (Januar = Kalenderjahr)
+    jahre = statistik.jahre_mit_daten(ids, beginn) or [statistik.wj_jahr(date.today().isoformat(), beginn)]
     jahr = request.args.get("jahr", type=int) or jahre[0]
+    if not 2000 <= jahr <= 2100:
+        jahr = jahre[0]
     if jahr not in jahre:
         jahre = sorted(set(jahre) | {jahr}, reverse=True)
     try:
         satz = zahl(me.get("steuersatz") or "40")
     except ValueError:
         satz = 40.0
-    return render_template("statistik.html", s=statistik.auswerten(jahr, satz, ids), jahre=jahre, jahr=jahr,
+    return render_template("statistik.html", s=statistik.auswerten(jahr, satz, ids, beginn),
+                           jahre=[(j, statistik.zeitraum_name(j, beginn)) for j in jahre], jahr=jahr,
                            ansicht=ansicht, mitarbeiter_da=bool(ids) if ansicht == "mitarbeiter" else None,
                            zeige_ersparnis=ist_unternehmer() and ansicht == "eigene")
 
@@ -2737,10 +2988,13 @@ def pauschalen():
             if not land.strip() or str(i) in f.getlist("loeschen"):
                 continue
             try:
-                zeilen.append((jahr, land.strip(), f.getlist("ort")[i].strip(), zahl(f.getlist("voll")[i]),
-                               zahl(f.getlist("teil")[i]), zahl(f.getlist("nacht")[i]), f.getlist("hinweis")[i].strip(), i))
-            except (ValueError, IndexError):
-                fehler.append(f"Zeile „{land.strip()}“ enthält keinen gültigen Betrag.")
+                betraege = pauschalen_betraege(f.getlist("voll")[i], f.getlist("teil")[i], f.getlist("nacht")[i])
+                zeilen.append((jahr, land.strip(), f.getlist("ort")[i].strip(), *betraege,
+                               f.getlist("hinweis")[i].strip(), i))
+            except IndexError:
+                fehler.append(f"Zeile „{land.strip()}“ ist unvollständig.")
+            except ValueError as err:
+                fehler.append(f"Zeile „{land.strip()}“: {err}")
         if not any(z[1] == INLAND and not z[2] for z in zeilen):
             fehler.append(f"Die Zeile „{INLAND}“ (Inland) muss erhalten bleiben.")
         if fehler:  # nichts speichern – sonst ginge die fehlerhafte Zeile verloren
@@ -2799,10 +3053,13 @@ def pauschalen_import():
     if not jahr or not text:
         flash("Bitte Jahr und CSV-Datei angeben.", "fehler")
         return redirect(url_for("rk.pauschalen", jahr=jahr))
+    if not 2000 <= jahr <= 2100:
+        flash("Bitte ein gültiges Jahr angeben.", "fehler")
+        return redirect(url_for("rk.pauschalen"))
     try:
         n = pauschalen_aus_csv(con, jahr, text)
-    except (ValueError, IndexError) as err:
-        flash(f"Import fehlgeschlagen: {err}", "fehler")
+    except (ValueError, IndexError, csv.Error) as err:
+        flash(f"Import fehlgeschlagen, es wurde nichts geändert. {err}", "fehler")
         return redirect(url_for("rk.pauschalen", jahr=jahr))
     protokolliere("Pauschalen importiert", str(jahr), {"zeilen": n})
     con.commit()
@@ -2815,25 +3072,54 @@ def pauschalen_import():
 def pauschalen_export():
     con = verbindung()
     jahr = request.args.get("jahr", type=int)
-    zeilen = ["Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis"]
+
+    def f(x):
+        return f"{x:g}".replace(".", ",")
+
+    # Semikolon wie bei Excel in Deutschland; Felder mit „;“ oder Anführungszeichen werden in Anführungszeichen
+    # gesetzt, damit der Import sie wieder richtig liest. Das BOM am Anfang sorgt dafür, dass Excel die Umlaute erkennt.
+    puffer = io.StringIO()
+    schreiber = csv.writer(puffer, delimiter=";", lineterminator="\r\n")
+    schreiber.writerow(CSV_SPALTEN)
     for z in con.execute("SELECT * FROM pauschalen WHERE jahr = ? ORDER BY land != 'Deutschland', sortierung, land, ort",
                          (jahr,)):
-        def f(x):
-            return f"{x:g}".replace(".", ",")
-        zeilen.append(";".join([z["land"], z["ort"], f(z["voll"]), f(z["teil"]), f(z["nacht"]), z["hinweis"]]))
-    return Response("\r\n".join(zeilen) + "\r\n", mimetype="text/csv",
+        schreiber.writerow([z["land"], z["ort"], f(z["voll"]), f(z["teil"]), f(z["nacht"]), z["hinweis"] or ""])
+    return Response(puffer.getvalue().encode("utf-8-sig"), mimetype="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f"attachment; filename=Pauschalen_{jahr}.csv"})
 
 
 # ---------------------------------------------------------------- Sicherung
+def _anmeldung_zeile(p: dict) -> dict:
+    """Eine Zeile der Liste „Anmeldungen“: wer, was, auf welchem Weg und von welcher Adresse."""
+    try:
+        d = json.loads(p.get("details") or "{}")
+    except ValueError:
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    if p["aktion"] == ANMELDUNG:
+        ergebnis = "angemeldet"
+    elif p["aktion"] == FEHLVERSUCH:
+        ergebnis = f"fehlgeschlagen: {d.get('grund', '')}".rstrip(": ")
+    else:
+        ergebnis = p["aktion"]
+    wer = p["objekt"] or d.get("microsoft") or "(unbekannter Benutzername)"
+    return {"zeit": p["zeit"], "wer": wer, "ergebnis": ergebnis, "fehler": p["aktion"] != ANMELDUNG,
+            "weg": d.get("weg", ""), "adresse": d.get("adresse", "")}
+
+
 @bp.route("/sicherung", endpoint="sicherung")
 @nur_unternehmer
 def sicherung_seite():
     con = verbindung()
-    protokoll = [dict(z) for z in con.execute("SELECT * FROM protokoll ORDER BY id DESC LIMIT 200")]
+    platz = ", ".join("?" * len(ANMELDE_AKTIONEN))
+    protokoll = [dict(z) for z in con.execute(
+        f"SELECT * FROM protokoll WHERE aktion NOT IN ({platz}) ORDER BY id DESC LIMIT 200", ANMELDE_AKTIONEN)]
+    anmeldungen = [_anmeldung_zeile(dict(z)) for z in con.execute(
+        f"SELECT * FROM protokoll WHERE aktion IN ({platz}) ORDER BY id DESC LIMIT 100", ANMELDE_AKTIONEN)]
     anzahl = con.execute("SELECT COUNT(*) FROM reisen").fetchone()[0]
     groesse = sicherung.groesse()
-    return render_template("sicherung.html", protokoll=protokoll, anzahl=anzahl, ordner=str(datenordner()),
+    return render_template("sicherung.html", protokoll=protokoll, anmeldungen=anmeldungen, anzahl=anzahl,
+                           ordner=str(datenordner()),
                            groesse=("etwa " if groesse >= sicherung.MB else "") + sicherung.groesse_text(groesse),
                            grenze=sicherung.groesse_text(sicherung.MAX_UPLOAD),
                            knapp=groesse > sicherung.MAX_UPLOAD * 0.8)

@@ -15,6 +15,44 @@ BEWIRTUNG = FARBE_3   # Bewirtungen haben auf der ganzen Seite dieselbe Farbe
 MONATE_KURZ = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
 
 
+# ---------------------------------------------------------------- Zeitraum: Kalender- oder Wirtschaftsjahr
+# Die Statistik zählt nach dem Wirtschaftsjahr aus den Einstellungen (wie die Buchhaltung). Beginnt es im Januar, ist
+# das das Kalenderjahr. Sonst heißt es nach dem Jahr, in dem es beginnt: „2026/27“ = Juli 2026 bis Juni 2027.
+# Eine Reise zählt in dem Monat, in dem sie endet (Belegdatum), ein Bewirtungsbeleg am Tag der Bewirtung.
+
+def wj_jahr(tag: str, beginn: int = 1) -> int:
+    """Wirtschaftsjahr eines Datums (JJJJ-MM-TT), benannt nach dem Jahr, in dem es beginnt."""
+    jahr, monat = int(tag[:4]), int(tag[5:7])
+    return jahr if monat >= beginn else jahr - 1
+
+
+def zeitraum_name(jahr: int, beginn: int = 1) -> str:
+    return str(jahr) if beginn == 1 else f"{jahr}/{(jahr + 1) % 100:02d}"
+
+
+def zeitraum_text(jahr: int, beginn: int = 1) -> str | None:
+    """„Juli 2026 bis Juni 2027“ – nur bei einem Wirtschaftsjahr, das nicht im Januar beginnt."""
+    if beginn == 1:
+        return None
+    ende = (beginn - 2) % 12 + 1
+    return f"{MONATE[beginn - 1]} {jahr} bis {MONATE[ende - 1]} {jahr + 1}"
+
+
+def _monate(jahr: int, beginn: int, **felder) -> list[dict]:
+    """Die zwölf Monate des Zeitraums in ihrer Reihenfolge, jeder mit den Zählfeldern auf 0."""
+    monate = []
+    for i in range(12):
+        m = (beginn - 1 + i) % 12 + 1
+        j = jahr if m >= beginn else jahr + 1
+        monate.append({"nr": m, "name": MONATE[m - 1] + (f" {j}" if beginn != 1 else ""), "kurz": MONATE_KURZ[m - 1],
+                       "titel": f"{MONATE[m - 1]} {j}", **felder})
+    return monate
+
+
+def _monat(monate: list[dict], tag: str, beginn: int) -> dict:
+    return monate[(int(tag[5:7]) - beginn) % 12]
+
+
 def _schoene_obergrenze(wert: float) -> tuple[float, float]:
     """Runde Achsen-Obergrenze und Schrittweite (1-2-2,5-5er Raster), Werte in Euro."""
     if wert <= 0:
@@ -36,26 +74,25 @@ def _bewirtungen_laden(nutzer_ids) -> list[dict]:
         f"SELECT * FROM bewirtungen WHERE nutzer_id IN ({platz}) AND status != 'storniert' ORDER BY tag, id", ids)]
 
 
-def jahre_mit_daten(nutzer_ids) -> list[int]:
-    """Jahre mit Reisen oder Bewirtungsbelegen, das neueste zuerst."""
-    jahre = {int(x["daten"]["ende"][:4]) for x in alle_reisen(nutzer=nutzer_ids)}
-    jahre |= {int(z["tag"][:4]) for z in _bewirtungen_laden(nutzer_ids)}
+def jahre_mit_daten(nutzer_ids, beginn: int = 1) -> list[int]:
+    """Jahre (bzw. Wirtschaftsjahre) mit Reisen oder Bewirtungsbelegen, das neueste zuerst."""
+    jahre = {wj_jahr(x["daten"]["ende"], beginn) for x in alle_reisen(nutzer=nutzer_ids)}
+    jahre |= {wj_jahr(z["tag"], beginn) for z in _bewirtungen_laden(nutzer_ids)}
     return sorted(jahre, reverse=True)
 
 
-def bewirtungen(jahr: int, nutzer_ids, namen: dict | None = None) -> dict:
+def bewirtungen(jahr: int, nutzer_ids, namen: dict | None = None, beginn: int = 1) -> dict:
     """Bewirtungsbelege des Jahres: Beträge in Euro mit Trinkgeld (bei fremder Währung der Euro-Betrag)."""
     if namen is None:
         namen = {i: anzeigename(n) for i, n in alle_nutzer().items()}
-    belege = [z for z in _bewirtungen_laden(nutzer_ids) if int(z["tag"][:4]) == jahr]
-    monate = [{"nr": m, "name": MONATE[m - 1], "kurz": MONATE_KURZ[m - 1], "gesamt": 0, "anzahl": 0}
-              for m in range(1, 13)]
+    belege = [z for z in _bewirtungen_laden(nutzer_ids) if wj_jahr(z["tag"], beginn) == jahr]
+    monate = _monate(jahr, beginn, gesamt=0, anzahl=0)
     summe = {"betrag": 0, "personen": 0, "offen": 0, "nicht_erstattet": 0, "nicht_erstattet_anzahl": 0}
     lokale: dict[str, dict] = {}
     personen: dict[int, dict] = {}
     for z in belege:
         betrag = bw.gesamt_eur(z)
-        m = monate[int(z["tag"][5:7]) - 1]
+        m = _monat(monate, z["tag"], beginn)
         m["gesamt"] += betrag
         m["anzahl"] += 1
         summe["betrag"] += betrag
@@ -86,13 +123,14 @@ def bewirtungen(jahr: int, nutzer_ids, namen: dict | None = None) -> dict:
     }
 
 
-def auswerten(jahr: int, steuersatz: float, nutzer_ids) -> dict:
-    """Auswertung der Reisen der angegebenen Personen (eine eigene oder alle Mitarbeiter)."""
-    reisen = [x for x in alle_reisen(nutzer=nutzer_ids) if x["ergebnis"] and int(x["daten"]["ende"][:4]) == jahr]
+def auswerten(jahr: int, steuersatz: float, nutzer_ids, beginn: int = 1) -> dict:
+    """Auswertung der Reisen der angegebenen Personen (eine eigene oder alle Mitarbeiter) für ein Kalenderjahr
+    bzw. – wenn es nicht im Januar beginnt – für das Wirtschaftsjahr, das in `jahr` beginnt."""
+    reisen = [x for x in alle_reisen(nutzer=nutzer_ids)
+              if x["ergebnis"] and wj_jahr(x["daten"]["ende"], beginn) == jahr]
     namen = {i: anzeigename(n) for i, n in alle_nutzer().items()}
 
-    monate = [{"nr": m, "name": MONATE[m - 1], "kurz": MONATE_KURZ[m - 1], "vma": 0, "fahrt": 0, "gesamt": 0, "reisen": 0}
-              for m in range(1, 13)]
+    monate = _monate(jahr, beginn, vma=0, fahrt=0, gesamt=0, reisen=0)
     summe = {"vma": 0, "fahrt": 0, "gesamt": 0, "brutto": 0, "kuerzung": 0, "tage": 0, "stunden": 0.0,
              "uebernachtung": 0}
     tagesarten = {"teil": 0, "voll": 0, "eintaegig": 0, "ohne": 0}
@@ -105,7 +143,7 @@ def auswerten(jahr: int, steuersatz: float, nutzer_ids) -> dict:
         d, erg = x["daten"], x["ergebnis"]
         s = erg["summen"]
         fahrt = s["fahrt"] + s["uebernachtung"]
-        m = monate[int(d["ende"][5:7]) - 1]
+        m = _monat(monate, d["ende"], beginn)
         m["vma"] += s["vma"]
         m["fahrt"] += fahrt
         m["gesamt"] += s["gesamt"]
@@ -145,6 +183,8 @@ def auswerten(jahr: int, steuersatz: float, nutzer_ids) -> dict:
 
     return {
         "jahr": jahr,
+        "name": zeitraum_name(jahr, beginn),
+        "zeitraum": zeitraum_text(jahr, beginn),
         "anzahl": len(reisen),
         "summe": summe,
         "ersparnis": ersparnis,
@@ -159,7 +199,7 @@ def auswerten(jahr: int, steuersatz: float, nutzer_ids) -> dict:
         "anzahl_personen": len(personen),
         "fahrt_name": "Fahrt und Übernachtung" if summe["uebernachtung"] else "Fahrtkosten",
         "nicht_erstattet": nicht_erstattet,
-        "bewirtung": bewirtungen(jahr, nutzer_ids, namen),
+        "bewirtung": bewirtungen(jahr, nutzer_ids, namen, beginn),
     }
 
 

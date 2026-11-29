@@ -72,6 +72,8 @@
       {% endfor %}
     </div>
     <div class="farbfehler-box" aria-live="polite">
+      <p class="farbfehler" id="farben-stoerung" hidden>Die Vorschau der Farben ist gerade nicht erreichbar – lade die Seite neu.
+        Gespeichert wird beim Klick auf „Systemeinstellungen speichern“ trotzdem, und dort prüft PauschPilot die Farben auch.</p>
       {% for feld in ('farbe_kopf', 'farbe_akzent', 'farbe_zweit') %}
       <p class="farbfehler" id="fehler-{{ feld }}" hidden><span class="text"></span>
         <button type="button" class="knopf-link" data-vorschlag="">Vorschlag übernehmen</button></p>

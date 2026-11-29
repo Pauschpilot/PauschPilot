@@ -123,7 +123,9 @@ def test_zwei_kurze_reisen_am_selben_tag_zusammengerechnet():
 
 
 def test_uebernachtung_je_nacht_mit_landespauschale():
-    """Nacht nach einem Tag = Land dieses Tages (Mo DE, Di BE, Mi NL, Do Rückreise)."""
+    """Nacht nach einem Tag = Land dieses Tages (Mo DE, Di BE, Mi NL, Do Rückreise).
+    Do = Deutschland ist hier nur Testeingabe: Am Rückreisetag gilt der Satz des letzten Tätigkeitsorts im Ausland –
+    PauschPilot weist darauf hin."""
     tage = {"2026-11-09": {"land": "Deutschland", "u": True},
             "2026-11-10": {"land": "Belgien", "u": True},
             "2026-11-11": {"land": "Niederlande", "u": True},
@@ -133,6 +135,7 @@ def test_uebernachtung_je_nacht_mit_landespauschale():
     assert [t["nacht"] for t in e["tage"]] == [2000, 14100, 16700, 0]
     assert e["summen"]["uebernachtung"] == 2000 + 14100 + 16700 and e["naechte"] == 3
     assert [t["nacht_moeglich"] for t in e["tage"]] == [True, True, True, False]
+    assert any("Rückreisetag aus dem Ausland (12.11.)" in w for w in e["warnungen"])
 
 
 def test_uebernachtung_einzelne_naechte_und_ganze_reise_im_ausland():

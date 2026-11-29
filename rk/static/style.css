@@ -239,9 +239,11 @@ form + .hilfe { margin-top: 0.9rem; }
 .tipp-knopf:focus-visible { outline: 2px solid var(--gelb); outline-offset: 2px; }
 .tipp-text { display: none; position: absolute; z-index: 40; top: calc(100% + 0.4rem); left: -0.6rem; width: max-content; max-width: min(19rem, 86vw);
   padding: 0.55rem 0.7rem; border-radius: var(--radius-klein); background: var(--tinte); color: #fff; box-shadow: 0 6px 18px rgba(11, 33, 70, 0.28);
-  font: 400 0.82rem/1.4 var(--schrift); text-align: left; white-space: normal; cursor: auto; }
+  font: 400 0.82rem/1.4 var(--schrift); text-align: left; white-space: normal; cursor: auto;
+  pointer-events: none; }  /* ein Klick auf den Text geht durch aufs Feld darunter und schließt den Hinweis */
 .tipp-text::before { content: ""; position: absolute; top: -0.35rem; left: var(--pfeil, 0.85rem); border: 0.35rem solid transparent; border-top: 0; border-bottom-color: var(--tinte); }
 .tipp-text.nach-oben::before { top: auto; bottom: -0.35rem; border: 0.35rem solid transparent; border-bottom: 0; border-top-color: var(--tinte); }
+.tipp-text.abgesetzt::before { display: none; }
 .tipp.offen .tipp-text, .tipp-knopf:focus-visible + .tipp-text { display: block; }
 @media (hover: hover) { .tipp:hover .tipp-text { display: block; } }
 @media print { .tipp { display: none; } }
@@ -281,6 +283,9 @@ form + .hilfe { margin-top: 0.9rem; }
 .nacht-zelle input { margin: 0; }
 .nacht-betrag { font-size: 0.72rem; line-height: 1.1; color: #9AA6B4; white-space: nowrap; }
 .nacht-betrag.aktiv { color: var(--tinte); font-weight: 600; }
+.mahl-zelle { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; vertical-align: middle; }
+.mahl-zelle input[type=checkbox] { margin: 0; }
+.zuzahlung { width: 4.4rem; padding: 1px 4px; font-size: 0.72rem; line-height: 1.2; text-align: right; }
 .tagtabelle th:first-child, .tagtabelle td:first-child { padding-left: 0.65rem; }
 .tagtabelle td.sp-art { white-space: normal; line-height: 1.2; }
 .tagtabelle td.sp-land { overflow: hidden; text-overflow: ellipsis; }

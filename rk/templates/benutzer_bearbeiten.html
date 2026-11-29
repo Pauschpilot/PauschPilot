@@ -75,14 +75,16 @@
 <section class="abschnitt karte">
   <h2>Benutzer löschen</h2>
   {% if loeschbar %}
-  <p>{{ n.name or n.benutzername }} hat noch keine Reisen erfasst und kann gelöscht werden.</p>
+  <p>{{ n.name or n.benutzername }} hat noch keine Reisen, Abrechnungen oder Belege und hat nichts freigegeben oder
+    storniert, kann also gelöscht werden. Der Benutzername wird danach nicht neu vergeben.</p>
   <form method="post" action="{{ url_for('rk.benutzer_loeschen', uid=n.id) }}"
         data-frage="Benutzer {{ n.benutzername }} wirklich löschen?">{{ csrf_feld() }}
     <button class="knopf knopf-gefahr" type="submit">Benutzer löschen</button>
   </form>
   {% else %}
-  <p class="hilfe">{{ n.name or n.benutzername }} hat {{ anzahl }} Reisen bzw. Abrechnungen. Diese müssen aufbewahrt werden,
-    deshalb lässt sich der Benutzer nicht löschen. Nimm stattdessen den Haken bei „Zugang aktiv“ heraus.</p>
+  <p class="hilfe">{{ n.name or n.benutzername }} kommt in {{ anzahl }} {{ 'Reise, Abrechnung oder Beleg' if anzahl == 1 else 'Reisen, Abrechnungen oder Belegen' }} vor
+    (auch als Person, die freigegeben oder storniert hat). Diese müssen aufbewahrt werden, deshalb lässt sich der
+    Benutzer nicht löschen. Nimm stattdessen den Haken bei „Zugang aktiv“ heraus.</p>
   {% endif %}
 </section>
 {% endif %}

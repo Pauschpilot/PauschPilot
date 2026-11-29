@@ -157,7 +157,9 @@
         <li><strong>Als Vorlage für neue Reise nutzen</strong> (unten im Ergebnis-Kasten einer gespeicherten Reise) übernimmt Ziel, Land, Anlass,
           Kunde und Kilometer mit dem heutigen Datum – praktisch für Strecken, die du öfter fährst.</li>
       </ul>
-      <p>Gelbe Hinweise unter den Knöpfen weisen auf Auffälligkeiten hin, etwa die Dreimonatsfrist oder fehlende Pauschalen für ein Jahr.
+      <p>Gelbe Hinweise unter den Knöpfen weisen auf Auffälligkeiten hin, etwa die Dreimonatsfrist, fehlende Pauschalen für ein Jahr, Reisen, die sich
+        zeitlich überschneiden, „Deutschland“ am Rückreisetag einer Auslandsreise, eine sehr kurze Reise über Mitternacht mit Übernachtung oder
+        „Frühstück im Hotelpreis“ zusammen mit einer Übernachtungspauschale. Sie rechnen nichts um – prüf die Angaben und korrigiere sie, wenn nötig.
         Speichern kannst du trotzdem.</p>
       {% if ist_unternehmer %}
       <p><strong>Für andere erfassen:</strong> Als Unternehmer wählst du oben im Formular unter „Wer ist gereist?“ die Person.
@@ -226,7 +228,7 @@
       </ul>
       {% if ist_assistenz %}
       <p>Als Assistenz entscheidest du im Auftrag der Geschäftsführung; im Verlauf steht „freigegeben von {{ nutzer.name }} (Assistenz)“.
-        Deine eigenen Reisen gibt ein Unternehmer frei. Entwürfe anderer und die Reisen der Unternehmer siehst du nicht. Abrechnungen,
+        Deine eigenen Reisen gibst du nie selbst frei, sondern ein Unternehmer oder eine andere Assistenz. Entwürfe anderer und die Reisen der Unternehmer siehst du nicht. Abrechnungen,
         DATEV-Dateien und Erstattungen bleiben beim Unternehmer.</p>
       {% else %}
       <p>Dieselben Knöpfe findest du unter <strong>Abrechnung</strong> bei der gewählten Person im Abschnitt „Zur Freigabe“, und der Monatskopf
@@ -245,7 +247,8 @@
         <li>Unter <strong>Abrechnung</strong> oben die Person und den Monat wählen. Eine Reise gehört in den Monat, in dem die Rückkehr war;
           über „Eigenen Zeitraum wählen“ geht auch ein anderer Zeitraum.</li>
         <li>Wartet noch etwas auf Freigabe, steht es oben unter „Zur Freigabe“. In die Abrechnung kommen bei Mitarbeitern nur freigegebene Reisen.</li>
-        <li>Darunter siehst du die Reisen und die Buchungen für DATEV. Gelbe Hinweise nennen, was noch fehlt, z. B. die Berater- und Mandantennummer.</li>
+        <li>Darunter siehst du die Reisen und die Buchungen für DATEV. Gelbe Hinweise nennen, was noch fehlt, z. B. die Berater- und Mandantennummer.
+          Liegt der Zeitraum in zwei Wirtschaftsjahren, lässt sich keine Abrechnung erstellen (rote Meldung) – dann je Wirtschaftsjahr getrennt abrechnen.</li>
         <li>Unter <strong>Ort, Datum und Unterschrift</strong> den Ort prüfen (Vorschlag: zuletzt benutzter Ort, sonst der Ort der Firma) und das Datum
           (heute; nicht vor dem Ende der letzten Reise). Hat die Person im Profil eine Unterschrift hinterlegt, kommt sie mit ins PDF –
           bei Mitarbeitern auf Wunsch auch deine als Arbeitgeber. Felder leer lassen bzw. Haken entfernen, wenn von Hand unterschrieben wird.</li>
@@ -260,7 +263,7 @@
       <h3>Abrechnung stornieren</h3>
       <p>Ist eine Abrechnung falsch, storniere sie. Sie bleibt mit dem Vermerk „storniert“ erhalten, ihr PDF bekommt ein STORNIERT-Wasserzeichen,
         und es entsteht eine <strong>DATEV-Storno-Datei</strong>, die die Buchungen beim Steuerberater wieder aufhebt. Reisen von Mitarbeitern bleiben
-        freigegeben (fehlerhafte stornierst du einzeln), deine eigenen werden wieder Entwürfe.</p>
+        freigegeben (fehlerhafte stornierst du einzeln), deine eigenen werden wieder Entwürfe – ein Erstattungsvermerk daran wird zurückgenommen.</p>
       {% else %}
       <p>Unter <strong>Abrechnung</strong> siehst du deine Reisen eines Monats mit Ampel. Eine Reise gehört in den Monat, in dem du zurückgekommen bist;
         über „Eigenen Zeitraum wählen“ geht auch ein anderer Zeitraum.</p>
@@ -318,7 +321,8 @@
     {# ------------------------------------------------------------ Statistik #}
     <section class="hilfe-abschnitt" id="statistik">
       <h2>Statistik</h2>
-      <p>Je Jahr: Pauschalen je Monat, Reisetage nach Art, die häufigsten Reiseziele und Länder. Darunter die Bewirtungen:
+      <p>Je Jahr – bzw. je Wirtschaftsjahr, wenn es nicht im Januar beginnt (z. B. „2026/27“ für Juli 2026 bis Juni 2027):
+        Pauschalen je Monat, Reisetage nach Art, die häufigsten Reiseziele und Länder. Eine Reise zählt im Monat ihrer Rückkehr. Darunter die Bewirtungen:
         Bewirtungskosten mit Trinkgeld, Personen am Tisch, Durchschnitt je Person, Kosten je Monat und die häufigsten Lokale.
         Stornierte Belege zählen nicht mit.
         {% if ist_unternehmer %}Als Unternehmer siehst du zusätzlich, wie viel Steuern dir die Pauschalen sparen – eine Schätzung mit dem Steuersatz
@@ -382,7 +386,8 @@
         <li>Unter <strong>Benutzer</strong> legst du Zugänge an: Name, Benutzername, Rolle und ein Startpasswort („Passwort vorschlagen“ hilft).
           Das Startpasswort gibst du persönlich weiter; bei der ersten Anmeldung muss die Person ein eigenes festlegen. Selbst registrieren kann sich niemand.</li>
         <li>Wer das Unternehmen verlässt, wird <strong>deaktiviert</strong> (Haken „Zugang aktiv“ entfernen). Die Reisen bleiben erhalten.
-          Löschen geht nur bei Benutzern ohne Reisen.</li>
+          Löschen geht nur bei Benutzern ohne Reisen, Abrechnungen und Belege, die auch nichts freigegeben oder storniert haben.
+          Den Benutzernamen eines gelöschten Benutzers vergibt PauschPilot nicht neu.</li>
         <li>Es bleibt immer mindestens ein aktiver Unternehmer. Deine eigene Rolle kannst du nicht ändern.</li>
         <li>Wer die Zwei-Faktor-Anmeldung nutzt, ist in der Liste mit <span class="marke-2fa">2FA</span> markiert. Ist das Handy weg und sind keine
           Wiederherstellungscodes mehr da, setzt du sie unter „Benutzer“ → Bearbeiten zurück; die Person richtet sie danach neu ein.</li>
@@ -422,7 +427,10 @@
         Satz für An- und Abreisetag und Übernachtungspauschale.</p>
       <p>Das Bundesfinanzministerium veröffentlicht die neuen Auslandssätze meist im Dezember. Leg dann mit <strong>Neues Jahr als Kopie</strong> das
         neue Jahr an und pass die geänderten Werte an – oder importiere eine CSV-Datei (Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis).
-        Fehlt ein Jahr, rechnet PauschPilot mit dem Vorjahr und zeigt bei jeder Reise einen Hinweis.</p>
+        Fehlt ein Jahr, rechnet PauschPilot mit dem Vorjahr und zeigt bei jeder Reise einen Hinweis, auch im Inland.</p>
+      <p>Beim Import prüft PauschPilot erst die ganze Datei. Ist eine Zeile fehlerhaft (falsches Trennzeichen, fehlender oder unplausibler Betrag,
+        Land doppelt), bleibt alles, wie es war, und die Meldung nennt die Zeile. „Als CSV herunterladen“ liefert dieselbe Form für Excel;
+        die Datei lässt sich unverändert wieder importieren.</p>
     </section>
 
     {# ------------------------------------------------------------ Sicherung #}
@@ -434,6 +442,8 @@
           Vorher prüft PauschPilot die Datei vollständig; eine beschädigte oder veränderte Sicherung lehnt es ab, und es bleibt alles, wie es war.
           Danach sind alle abgemeldet und melden sich neu an. Prüf in der Meldung, ob du alle genannten Unternehmer-Konten kennst.</li>
         <li>Das <strong>Änderungsprotokoll</strong> zeigt jede Änderung mit Zeitpunkt und Benutzer – vom Anlegen einer Reise bis zur Freigabe.</li>
+        <li>Die Liste <strong>Anmeldungen</strong> darunter zeigt erfolgreiche und fehlgeschlagene Anmeldungen mit Weg und Adresse. Häufen sich
+          Fehlversuche, sprich die Person an und lass sie ihr Passwort ändern. Anmeldungen werden nach 12 Monaten gelöscht.</li>
         <li>Zusätzlich den Datenordner von PauschPilot {% if LOKAL %}(<code>{{ config.DATEN }}</code>) in die regelmäßige Datensicherung des PCs
           aufnehmen.{% else %}auf dem Server in die regelmäßige Datensicherung aufnehmen.{% endif %}</li>
       </ul>
@@ -453,6 +463,8 @@
           (Satz für Trinidad und Tobago). Diese Länder stehen mit in der Länderauswahl.</li>
         <li><strong>Mahlzeiten vom Arbeitgeber</strong> (selbst gestellt oder veranlasst) kürzen die Pauschale: Frühstück um 20 %, Mittag- und Abendessen um je 40 % des 24-Stunden-Satzes
           {%- if satz %} (Inland {{ kuerzung_f|euro }} bzw. {{ kuerzung_ma|euro }}){% endif %}. Unter 0 € geht es nie. Eine Einladung durch einen Kunden ohne Veranlassung des Arbeitgebers kürzt nicht.</li>
+        <li><strong>Zuzahlung:</strong> Hat der Arbeitnehmer für eine gestellte Mahlzeit selbst etwas bezahlt, trägt er den Betrag im kleinen Feld unter dem Haken ein.
+          Er mindert die Kürzung genau dieser Mahlzeit, höchstens bis 0 € (§ 9 Abs. 4a Satz 10 EStG). Der Betrag steht als Hinweis auf der Abrechnung.</li>
         <li><strong>Bewirtung auf Dienstreise:</strong> Isst ein Arbeitnehmer bei einer Bewirtung mit, die der Arbeitgeber bezahlt, gilt das als gestellte Mahlzeit
           und kürzt die Pauschale des Tages. Bewirtungskosten selbst sind zu 70 % als Betriebsausgabe abziehbar; das bucht der Steuerberater.</li>
         {% if ist_unternehmer %}<li><strong>Unternehmer:</strong> Bei den eigenen Reisen kürzen Mahlzeiten nicht (BMF-Schreiben vom 23.12.2014). Ein Frühstück im Hotelpreis wird stattdessen
@@ -464,12 +476,17 @@
           Staatsschiffe und von Handelsschiffen unter deutscher Flagge auf hoher See an Bord der Inlandssatz (R 9.6 Abs. 3 LStR).
           Stell das über „Mehrere Länder: Land je Tag wählen“ von Hand ein.</li>
         <li><strong>Rückkehr genau um 0:00 Uhr:</strong> Der Tag davor zählt als voller Tag, der neue Kalendertag nicht mehr (Grenzfall).</li>
-        <li><strong>Zwei Reisen am selben Tag:</strong> Die Zeiten werden zusammengerechnet, es gibt die Pauschale nur einmal – den höheren Betrag. Rechts im Ergebnis steht dann, mit welcher Reise der Tag verrechnet wurde.</li>
+        <li><strong>Zwei Reisen am selben Tag:</strong> Die Zeiten werden zusammengerechnet (Überschneidungen zählen nur einmal), es gibt die Pauschale nur einmal – den höheren Betrag.
+          Die Mahlzeiten beider Reisen kürzen diese eine Pauschale, egal, bei welcher Reise du sie anhakst. Rechts im Ergebnis steht dann, mit welcher Reise der Tag verrechnet wurde.
+          Überschneiden sich zwei Reisen zeitlich, erscheint ein Hinweis – oft ist eine Reise doppelt erfasst.</li>
+        <li><strong>Zeitumstellung:</strong> Am letzten Sonntag im März und im Oktober zählt die echte Zeit. Wer dort von 0 bis 8:30 Uhr unterwegs ist, war im März nur 7,5 Stunden weg, im Oktober 9,5 Stunden.</li>
         <li><strong>Übernachtungspauschale</strong> (Nacht ohne Hotelrechnung) nur bei Erstattung an Arbeitnehmer{% if satz %}, Inland {{ satz.nacht|euro }}{% endif %} – nicht, wenn die Unterkunft
           kostenlos gestellt wurde, auch über einen Kunden, und nicht für Nächte im Fahrzeug.</li>
         <li><strong>Eigener Pkw:</strong> {{ km|euro }} je gefahrenem Kilometer. Mehr als 0,30 € ist nur mit Nachweis der Gesamtkosten des Autos steuerfrei.</li>
-        <li><strong>Dreimonatsfrist:</strong> Bist du länger als drei Monate regelmäßig am selben Ort tätig, gibt es danach keine Pauschale mehr.
-          PauschPilot weist darauf hin, kürzt aber nicht selbst – das klärst du mit dem Steuerberater.</li>
+        <li><strong>Dreimonatsfrist:</strong> Bist du länger als drei Monate regelmäßig (an mindestens drei Tagen pro Woche) am selben Ort tätig, gibt es danach
+          keine Pauschale mehr – bis du dort mindestens vier Wochen nicht warst. PauschPilot prüft das je Tag, auch bei einer einzelnen langen Reise, markiert die
+          Tage nach Ablauf der drei Monate und nennt den Betrag. Es kürzt aber nicht selbst – das klärst du mit dem Steuerberater.
+          „Derselbe Ort“ ist für PauschPilot dasselbe Reiseziel; schreib es deshalb immer gleich.</li>
       </ul>
     </section>
 
@@ -478,9 +495,12 @@
       <h2>Häufige Fragen</h2>
       <div class="hilfe-fragen">
         <details class="frage"><summary>Ich habe mich in einer festgeschriebenen Reise vertan. Was nun?</summary>
-          <p>Reise stornieren (mit Grund) und „Kopie erstellen“. Die Kopie übernimmt alle Angaben; du korrigierst sie und schreibst sie neu fest.</p></details>
+          <p>Reise stornieren (mit Grund) und „Kopie erstellen“. Die Kopie übernimmt alle Angaben; du korrigierst sie und schreibst sie neu fest.
+            War die Reise am selben Tag mit einer anderen, schon festgeschriebenen Reise verrechnet, warnt PauschPilot beim Stornieren: Erstellst du keine
+            Kopie, storniere auch die andere Reise und erfasse sie neu, sonst stimmt ihr Betrag nicht mehr.</p></details>
         <details class="frage"><summary>Warum kann ich eine Reise nicht löschen?</summary>
-          <p>Gelöscht werden können nur Entwürfe, die noch nie festgeschrieben waren. Alles andere muss nachvollziehbar bleiben und wird storniert.</p></details>
+          <p>Gelöscht werden können nur Entwürfe, die noch nie festgeschrieben waren und nicht als erstattet vermerkt sind. Alles andere muss
+            nachvollziehbar bleiben und wird storniert. Die Nummer eines gelöschten Entwurfs wird nicht wieder vergeben.</p></details>
         <details class="frage"><summary>Warum gibt es am An- und Abreisetag weniger?</summary>
           <p>Das Gesetz sieht für diese Tage den kleineren Satz vor{% if satz %} ({{ satz.teil|euro }} im Inland){% endif %}, egal wie lange du unterwegs warst.
             Den vollen Satz gibt es nur für Tage, an denen du 24 Stunden abwesend warst.</p></details>

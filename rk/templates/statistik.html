@@ -1,22 +1,23 @@
 {% extends "base.html" %}
-{% block titel %}Statistik {{ jahr }}{% endblock %}
+{% block titel %}Statistik {{ s.name }}{% endblock %}
 {% block inhalt %}
 {% set mitarbeiter = ansicht == 'mitarbeiter' %}
 {% set b = s.bewirtung %}
 <div class="leiste">
   <div class="jahrwahl">
-    <h1>Statistik {{ jahr }}</h1>
+    <h1>Statistik {{ s.name }}</h1>
     {% if jahre|length > 1 %}
     <form method="get" class="inline">
       {% if mitarbeiter %}<input type="hidden" name="ansicht" value="mitarbeiter">{% endif %}
-      <label class="unsichtbar" for="jahr">Jahr wählen</label>
+      <label class="unsichtbar" for="jahr">{{ 'Wirtschaftsjahr' if s.zeitraum else 'Jahr' }} wählen</label>
       <select id="jahr" name="jahr" data-auto-absenden>
-        {% for j in jahre %}<option value="{{ j }}" {% if j == jahr %}selected{% endif %}>{{ j }}</option>{% endfor %}
+        {% for j, name in jahre %}<option value="{{ j }}" {% if j == jahr %}selected{% endif %}>{{ name }}</option>{% endfor %}
       </select>
     </form>
     {% endif %}
   </div>
 </div>
+{% if s.zeitraum %}<p class="hilfe">Wirtschaftsjahr {{ s.zeitraum }} (wie in den Einstellungen). Eine Reise zählt im Monat ihrer Rückkehr.</p>{% endif %}
 
 {% if ist_unternehmer %}
 <nav class="reiter" aria-label="Auswertung für">
@@ -39,7 +40,7 @@
 {% elif mitarbeiter and s.anzahl %}
 <section class="ersparnis ersparnis-team" aria-labelledby="team-titel">
   <div>
-    <p class="ersparnis-vor" id="team-titel">Deine Mitarbeiter haben {{ jahr }}</p>
+    <p class="ersparnis-vor" id="team-titel">Deine Mitarbeiter haben {{ s.name }}</p>
     <p class="ersparnis-wert">{{ s.summe.gesamt|euro_ganz }}</p>
     <p class="ersparnis-nach">an Reisepauschalen erhalten</p>
     <p class="ersparnis-rechnung">{{ s.anzahl_personen }} {{ "Person" if s.anzahl_personen == 1 else "Personen" }}, {{ s.anzahl }} {{ "Reise" if s.anzahl == 1 else "Reisen" }}.
@@ -58,10 +59,10 @@
   </div>
 </section>
 {% elif not s.anzahl and not b.anzahl %}
-<p class="leer-text">{% if mitarbeiter %}Deine Mitarbeiter haben für {{ jahr }} noch keine Reisen und keine Bewirtungen erfasst.{% else %}Für {{ jahr }} sind noch keine Reisen und keine Bewirtungen erfasst. Sobald du welche einträgst, erscheinen hier die Auswertungen.{% endif %}</p>
+<p class="leer-text">{% if mitarbeiter %}Deine Mitarbeiter haben für {{ s.name }} noch keine Reisen und keine Bewirtungen erfasst.{% else %}Für {{ s.name }} sind noch keine Reisen und keine Bewirtungen erfasst. Sobald du welche einträgst, erscheinen hier die Auswertungen.{% endif %}</p>
 {% else %}
 {% if not s.anzahl %}
-<p class="leer-text">{% if mitarbeiter %}Deine Mitarbeiter haben für {{ jahr }} noch keine Reisen erfasst.{% else %}Für {{ jahr }} sind noch keine Reisen erfasst.{% endif %}</p>
+<p class="leer-text">{% if mitarbeiter %}Deine Mitarbeiter haben für {{ s.name }} noch keine Reisen erfasst.{% else %}Für {{ s.name }} sind noch keine Reisen erfasst.{% endif %}</p>
 {% else %}
 
 <dl class="kacheln">
@@ -87,14 +88,14 @@
     </ul>
   </div>
   <div class="saeulen-rahmen">
-  <svg class="saeulen" viewBox="0 0 {{ g.breite }} {{ g.hoehe }}" role="img" aria-label="Pauschalen je Monat {{ jahr }}, gestapelt nach Verpflegung und {{ s.fahrt_name }}">
+  <svg class="saeulen" viewBox="0 0 {{ g.breite }} {{ g.hoehe }}" role="img" aria-label="Pauschalen je Monat {{ s.name }}, gestapelt nach Verpflegung und {{ s.fahrt_name }}">
     {% for l in g.linien %}
       <line x1="{{ g.links }}" x2="{{ g.rechts }}" y1="{{ l.y }}" y2="{{ l.y }}" class="{{ 'achse' if loop.first else 'gitter' }}"/>
       <text x="{{ g.links - 8 }}" y="{{ l.y + 4 }}" class="ticks" text-anchor="end">{{ l.text }}</text>
     {% endfor %}
     {% for sp in g.spalten %}
       <g class="spalte" tabindex="0"
-         data-titel="{{ sp.name }} {{ jahr }}"
+         data-titel="{{ sp.titel }}"
          data-zeilen='{{ [[sp.vma|euro, "Verpflegung", "#2a78d6"], [sp.fahrt|euro, s.fahrt_name, "#eb6834"], [sp.gesamt|euro, "Gesamt", ""], [sp.reisen|string, "Reisen", ""]]|tojson }}'>
         <rect class="treffer" x="{{ sp.treffer_x }}" y="{{ g.oben }}" width="{{ sp.treffer_b }}" height="{{ g.basis - g.oben }}"/>
         {% for seg in sp.segmente %}<path d="{{ seg.pfad }}" fill="{{ seg.farbe }}"/>{% endfor %}
@@ -197,14 +198,14 @@
   <section class="karte diagramm">
     <h3>Bewirtungskosten je Monat</h3>
     <div class="saeulen-rahmen">
-    <svg class="saeulen" viewBox="0 0 {{ g.breite }} {{ g.hoehe }}" role="img" aria-label="Bewirtungskosten je Monat {{ jahr }}">
+    <svg class="saeulen" viewBox="0 0 {{ g.breite }} {{ g.hoehe }}" role="img" aria-label="Bewirtungskosten je Monat {{ s.name }}">
       {% for l in g.linien %}
         <line x1="{{ g.links }}" x2="{{ g.rechts }}" y1="{{ l.y }}" y2="{{ l.y }}" class="{{ 'achse' if loop.first else 'gitter' }}"/>
         <text x="{{ g.links - 8 }}" y="{{ l.y + 4 }}" class="ticks" text-anchor="end">{{ l.text }}</text>
       {% endfor %}
       {% for sp in g.spalten %}
         <g class="spalte" tabindex="0"
-           data-titel="{{ sp.name }} {{ jahr }}"
+           data-titel="{{ sp.titel }}"
            data-zeilen='{{ [[sp.gesamt|euro, "Bewirtungskosten", "#1baf7a"], [sp.anzahl|string, "Bewirtung" if sp.anzahl == 1 else "Bewirtungen", ""]]|tojson }}'>
           <rect class="treffer" x="{{ sp.treffer_x }}" y="{{ g.oben }}" width="{{ sp.treffer_b }}" height="{{ g.basis - g.oben }}"/>
           {% for seg in sp.segmente %}<path d="{{ seg.pfad }}" fill="{{ seg.farbe }}"/>{% endfor %}

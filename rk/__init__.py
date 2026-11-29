@@ -12,7 +12,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import db, entra, formate, schutz, sicherung, sitzung, sperre
 
-VERSION = "1.19.1"
+VERSION = "1.20.0"
 URHEBER = {"name": "Stephan Wirth", "jahr": "2026"}
 
 # Website und Adresse für Fehlermeldungen, Wünsche und Anpassungen – nur hier ändern

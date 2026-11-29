@@ -1,4 +1,5 @@
 """DATEV-Buchungsstapel im EXTF-Format (Version 700, Formatversion 13)."""
+import unicodedata
 from datetime import date, datetime
 
 from .dienste import wj_beginn
@@ -39,30 +40,74 @@ def _q(text: str) -> str:
 
 
 def _betrag(cent: int) -> str:
-    return f"{cent // 100},{cent % 100:02d}"
+    """Betrag ohne Vorzeichen-Fehler: -2050 Cent → „-20,50“ (nicht „-21,50“ wie mit // und %)."""
+    vorzeichen = "-" if cent < 0 else ""
+    cent = abs(cent)
+    return f"{vorzeichen}{cent // 100},{cent % 100:02d}"
 
 
 def _belegfeld(text: str) -> str:
     return "".join(c for c in text if c in ERLAUBT_BELEGFELD)[:36]
 
 
+ZIFFERN = set("0123456789")
+
+
 def _nur_ziffern(text, standard: str) -> str:
-    z = "".join(c for c in str(text or "") if c.isdigit())
+    """Nur die Ziffern 0–9 (str.isdigit ließe auch „²“ oder arabische Ziffern durch)."""
+    z = "".join(c for c in str(text or "") if c in ZIFFERN)
     return z or standard
 
 
-def pruefe(e: dict, von: date, bis: date, konten: dict | None = None) -> list[str]:
-    """Hinweise, die den Import beim Steuerberater verhindern würden."""
-    probleme = []
+# Buchstaben, die cp1252 nicht kennt und die sich nicht in Grundbuchstabe + Akzent zerlegen lassen
+_ERSATZ = {"Ł": "L", "ł": "l", "Đ": "D", "đ": "d", "Ħ": "H", "ħ": "h", "ı": "i", "Ŧ": "T", "ŧ": "t", "ĸ": "k",
+           "Ŋ": "N", "ŋ": "n", "ſ": "s"}
+
+
+def cp1252_text(text: str) -> str:
+    """Text so umschreiben, dass er in cp1252 (DATEV) passt: „Łódź“ → „Lodz“ statt „?ód?“. Was cp1252 kennt
+    (ä, ö, ü, ß, é …), bleibt unverändert."""
+    aus = []
+    for c in str(text):
+        try:
+            c.encode("cp1252")
+            aus.append(c)
+            continue
+        except UnicodeEncodeError:
+            pass
+        if c in _ERSATZ:
+            aus.append(_ERSATZ[c])
+            continue
+        zerlegt = "".join(z for z in unicodedata.normalize("NFKD", c) if not unicodedata.combining(z))
+        try:
+            zerlegt.encode("cp1252")
+            aus.append(zerlegt)
+        except UnicodeEncodeError:
+            aus.append("?")
+    return "".join(aus)
+
+
+def sperrgruende(e: dict, von: date, bis: date) -> list[str]:
+    """Gründe, aus denen keine Abrechnung erstellt werden darf – der Buchungsstapel wäre ungültig."""
+    if von > bis:
+        return ["Der Zeitraum endet vor seinem Beginn."]
+    if wj_beginn(von, e) != wj_beginn(bis, e):
+        return ["Der Zeitraum liegt in zwei Wirtschaftsjahren. Bitte je Wirtschaftsjahr getrennt abrechnen."]
+    return []
+
+
+def pruefe(e: dict, von: date, bis: date, konten: dict | None = None, posten: list[dict] | None = None) -> list[str]:
+    """Hinweise, die den Import beim Steuerberater verhindern würden (einschließlich der Sperrgründe)."""
+    probleme = sperrgruende(e, von, bis)
     if not _nur_ziffern(e.get("datev_berater"), ""):
         probleme.append("Beraternummer fehlt (Systemeinstellungen → DATEV). Bitte beim Steuerberater erfragen.")
     if not _nur_ziffern(e.get("datev_mandant"), ""):
         probleme.append("Mandantennummer fehlt (Systemeinstellungen → DATEV). Bitte beim Steuerberater erfragen.")
-    if wj_beginn(von, e) != wj_beginn(bis, e):
-        probleme.append("Der Zeitraum liegt in zwei Wirtschaftsjahren. Bitte je Wirtschaftsjahr getrennt abrechnen.")
     laenge = int(e.get("sachkontenlaenge") or 4)
-    for feld, name in (("konto_vma", "Konto Verpflegung"), ("konto_fahrt", "Konto Fahrtkosten"),
-                       ("gegenkonto", "Gegenkonto")):
+    felder = [("konto_vma", "Konto Verpflegung"), ("konto_fahrt", "Konto Fahrtkosten"), ("gegenkonto", "Gegenkonto")]
+    if any(p.get("art") == "uebernachtung" for p in posten or []):
+        felder.append(("konto_uebernachtung", "Konto Übernachtung"))
+    for feld, name in felder:
         wert = (konten or e).get(feld)
         if len(_nur_ziffern(wert, "")) != laenge:
             probleme.append(f"{name} („{wert or '–'}“) hat nicht {laenge} Stellen.")
@@ -75,8 +120,10 @@ def erzeuge(posten: list[dict], e: dict, von: date, bis: date, bezeichnung: str,
     zeitstempel = jetzt.strftime("%Y%m%d%H%M%S") + f"{jetzt.microsecond // 1000:03d}"
     kopf = [
         _q("EXTF"), "700", "21", _q("Buchungsstapel"), "13", zeitstempel, "", _q("RE"), _q(""), _q(""),
-        _nur_ziffern(e.get("datev_berater"), "1001"),
-        _nur_ziffern(e.get("datev_mandant"), "1"),
+        # Fehlen Berater- oder Mandantennummer, bleibt das Feld leer – keine Ersatznummer, die beim Einlesen
+        # stillschweigend im falschen Mandanten landen könnte (die Abrechnungsseite weist darauf hin)
+        _nur_ziffern(e.get("datev_berater"), ""),
+        _nur_ziffern(e.get("datev_mandant"), ""),
         wj_beginn(von, e).strftime("%Y%m%d"),
         str(int(e.get("sachkontenlaenge") or 4)),
         von.strftime("%Y%m%d"),
@@ -88,8 +135,9 @@ def erzeuge(posten: list[dict], e: dict, von: date, bis: date, bezeichnung: str,
     zeilen = [";".join(kopf), ";".join(SPALTEN)]
     for p in posten:
         z = [""] * len(SPALTEN)
-        z[0] = _betrag(p["betrag"])
-        z[1] = _q("S")
+        # DATEV erwartet den Umsatz ohne Vorzeichen; ein negativer Betrag wird zur Haben-Buchung
+        z[0] = _betrag(abs(p["betrag"]))
+        z[1] = _q("H" if p["betrag"] < 0 else "S")
         z[2] = _q("EUR")
         z[6] = _nur_ziffern(p["konto"], "")
         z[7] = _nur_ziffern(p["gegenkonto"], "")
@@ -99,4 +147,4 @@ def erzeuge(posten: list[dict], e: dict, von: date, bis: date, bezeichnung: str,
         if storno:
             z[SPALTEN.index("Generalumkehr (GU)")] = "1"
         zeilen.append(";".join(z))
-    return ("\r\n".join(zeilen) + "\r\n").encode("cp1252", errors="replace")
+    return cp1252_text("\r\n".join(zeilen) + "\r\n").encode("cp1252", errors="replace")

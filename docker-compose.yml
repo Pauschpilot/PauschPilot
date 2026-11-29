@@ -14,6 +14,8 @@ services:
     restart: "no"
     environment:
       GIT_REPO: "https://github.com/pauschpilot/PauschPilot.git"
+      # "main" = bei jedem Neustart die neueste veröffentlichte Version (Standard).
+      # Eine Versionsmarke wie "v1.20.0" = genau diese Version, bis du hier etwas anderes einträgst (siehe README).
       GIT_BRANCH: "main"
       # Nur für eine eigene Kopie in einem privaten Git-Server (z. B. Forgejo, Gitea, GitLab):
       # Benutzername und Zugangstoken mit Leserecht eintragen. Für GitHub leer lassen.
@@ -21,27 +23,44 @@ services:
       GIT_TOKEN: ""
     volumes:
       - code:/code
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [NET_RAW, MKNOD, AUDIT_WRITE, SETFCAP, SYS_CHROOT, NET_BIND_SERVICE]
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         export GIT_TERMINAL_PROMPT=0
+        # Stockt eine Übertragung (weniger als 1 KB/s für 60 Sekunden), bricht git ab, statt endlos zu warten
+        export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
         fehler() { echo; echo "FEHLER: $$1"; echo; exit 1; }
-        URL="$$GIT_REPO"
+        # Zugangsdaten stehen nie in der Adresse (sonst wären sie in der Prozessliste und in /code/.git/config zu
+        # sehen): git fragt sie über ein kleines Hilfsskript ab, das sie erst beim Aufruf aus der Umgebung liest.
         if [ -n "$$GIT_TOKEN" ]; then
-          URL=$$(echo "$$GIT_REPO" | sed "s#://#://$$GIT_BENUTZER:$$GIT_TOKEN@#")
-          echo "Lade $$GIT_REPO (Zweig $$GIT_BRANCH) mit Zugangstoken ..."
+          cat > /tmp/askpass <<'ENDE'
+        #!/bin/sh
+        case "$$1" in
+          Username*) echo "$$GIT_BENUTZER" ;;
+          *) echo "$$GIT_TOKEN" ;;
+        esac
+        ENDE
+          chmod 700 /tmp/askpass
+          export GIT_ASKPASS=/tmp/askpass
+          trap 'rm -f /tmp/askpass' EXIT
+          echo "Lade $$GIT_REPO ($$GIT_BRANCH) mit Zugangstoken ..."
         else
-          echo "Lade $$GIT_REPO (Zweig $$GIT_BRANCH) ohne Zugangstoken ..."
+          echo "Lade $$GIT_REPO ($$GIT_BRANCH) ohne Zugangstoken ..."
         fi
-        PRUEFUNG=$$(git ls-remote --heads "$$URL" "$$GIT_BRANCH" 2>&1)
+        # GIT_BRANCH darf ein Zweig (main = immer die neueste Version) oder eine Versionsmarke sein (z. B. v1.20.0)
+        # Höchstens 30 Sekunden auf den Git-Server warten: Antwortet er gar nicht (ausgeschaltet, falsche Adresse,
+        # Firewall), gilt das wie „nicht erreichbar“ – sonst bliebe der Start des Projekts minutenlang hängen.
+        ZEITLIMIT=""
+        command -v timeout >/dev/null 2>&1 && ZEITLIMIT="timeout 30"
+        PRUEFUNG=$$($$ZEITLIMIT git ls-remote --heads --tags "$$GIT_REPO" "$$GIT_BRANCH" 2>&1)
         if [ $$? -ne 0 ]; then
-          if [ -n "$$GIT_TOKEN" ]; then
-            echo "$$PRUEFUNG" | sed "s#$$GIT_TOKEN#***#g" | tail -3
-          else
-            echo "$$PRUEFUNG" | tail -3
-          fi
+          [ -n "$$PRUEFUNG" ] || PRUEFUNG="Keine Antwort vom Git-Server innerhalb von 30 Sekunden."
+          echo "$$PRUEFUNG" | tail -3
           case "$$PRUEFUNG" in
-            *"could not read Username"*|*"Authentication failed"*|*" 401"*|*" 403"*)
+            *"could not read Username"*|*"Authentication failed"*|*"returned error: 401"*|*"returned error: 403"*)
               if [ -z "$$GIT_TOKEN" ]; then
                 fehler "Das Repo verlangt eine Anmeldung. Bitte beim Git-Server einen Zugangstoken mit Leserecht erzeugen und bei GIT_BENUTZER und GIT_TOKEN eintragen."
               else
@@ -50,21 +69,33 @@ services:
             *"not found"*|*" 404"*)
               fehler "Das Repo wurde nicht gefunden. Bitte GIT_REPO pruefen." ;;
             *)
+              # Kein Internet: mit dem bisher geladenen Stand starten, statt gar nicht
+              if [ -d /code/.git ]; then
+                echo
+                echo "WARNUNG: Das Repo ist nicht erreichbar. PauschPilot startet mit dem bisher geladenen Stand."
+                echo "PauschPilot-Stand: $$(git -C /code log -1 --format='%h %s (%ci)')"
+                echo
+                exit 0
+              fi
               fehler "Das Repo ist nicht erreichbar. Hat der Server Internet bzw. Zugang zum Git-Server, und stimmt die Adresse in GIT_REPO?" ;;
           esac
         fi
-        [ -n "$$PRUEFUNG" ] || fehler "Im Repo gibt es den Zweig $$GIT_BRANCH nicht. Wurde schon etwas hochgeladen?"
+        [ -n "$$PRUEFUNG" ] || fehler "Im Repo gibt es weder einen Zweig noch eine Versionsmarke $$GIT_BRANCH. Bitte GIT_BRANCH pruefen (z. B. main oder v1.20.0)."
         set -e
         if [ -d /code/.git ]; then
-          git -C /code remote set-url origin "$$URL"
+          git -C /code remote set-url origin "$$GIT_REPO"   # entfernt auch Zugangsdaten älterer Versionen aus der Adresse
           git -C /code fetch --quiet --depth 1 origin "$$GIT_BRANCH"
           git -C /code reset --quiet --hard FETCH_HEAD
           git -C /code clean -fdq
         else
+          # Geleert wird nur ein eigener, abgebrochener Download – nie ein Ordner mit fremden Dateien
+          if [ -n "$$(ls -A /code 2>/dev/null)" ] && [ ! -f /code/.pauschpilot-code ]; then
+            fehler "Im Ordner fuer den Programmcode (/code) liegen fremde Dateien. Bitte dafuer ein leeres Volume oder einen leeren Ordner verwenden."
+          fi
           rm -rf /code/* /code/.[!.]* 2>/dev/null || true
-          git clone --quiet --depth 1 --branch "$$GIT_BRANCH" "$$URL" /code
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$$GIT_BRANCH" "$$GIT_REPO" /code
         fi
-        git -C /code remote set-url origin "$$GIT_REPO"
+        touch /code/.pauschpilot-code
         echo "PauschPilot-Stand: $$(git -C /code log -1 --format='%h %s (%ci)')"
 
   # Die App selbst. Startet erst, wenn der Code geladen ist.
@@ -101,6 +132,10 @@ services:
       - ./data:/data           # alle Reisen, Abrechnungen und Einstellungen
       - /etc/localtime:/etc/localtime:ro
     working_dir: /app
+    # Keine zusätzlichen Rechte im Container; Fähigkeiten, die PauschPilot nie braucht, sind abgeschaltet
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [NET_RAW, MKNOD, AUDIT_WRITE, SETFCAP, SYS_CHROOT, NET_BIND_SERVICE]
     # Die Startlogik steht in start.sh im Repo und kommt bei jedem Neustart mit aus dem Git-Repo.
     # Sie richtet die Python-Pakete (Volume venv) automatisch neu ein, wenn sich die
     # Python-Version oben bei image ändert – ein Wechsel braucht also nur einen Neustart.

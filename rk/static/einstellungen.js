@@ -1,17 +1,30 @@
 // Systemeinstellungen: Standardkonten eintragen und Live-Vorschau der Farben.
 // Die Daten (Konten, Adresse der Vorschau) stehen im JSON-Block #einstellungen-daten der Seite.
 (function () {
-  const daten = JSON.parse(document.getElementById("einstellungen-daten").textContent);
-  const konten = daten.konten;
-  document.getElementById("standardkonten").addEventListener("click", function () {
+  "use strict";
+  const block = document.getElementById("einstellungen-daten");
+  if (!block) return;
+  let daten;
+  try { daten = JSON.parse(block.textContent); } catch (e) { console.error("Einstellungen: Seitendaten unlesbar", e); return; }
+  const konten = daten.konten || {};
+
+  // Standardkonten eintragen: fehlt ein Feld, bleibt es einfach leer (statt das Skript abbrechen zu lassen)
+  function eintragen(k, vorsilbe) {
+    if (!k) { console.warn("Einstellungen: keine Standardkonten für diese Auswahl"); return; }
+    for (const feld in k) {
+      const ziel = document.querySelector("[name=" + vorsilbe + feld + "]");
+      if (ziel) ziel.value = k[feld];
+    }
+  }
+  const knopf = document.getElementById("standardkonten");
+  if (knopf) knopf.addEventListener("click", function () {
     const skr = document.getElementById("skr").value;
-    const art = document.querySelector("input[name=abrechnungsart]:checked").value;
-    const k = konten[skr + "-" + art];
-    for (const feld in k) document.querySelector("[name=" + feld + "]").value = k[feld];
+    const gewaehlt = document.querySelector("input[name=abrechnungsart]:checked");
+    eintragen(konten[skr + "-" + (gewaehlt ? gewaehlt.value : "unternehmer")], "");
   });
-  document.getElementById("standardkonten_an").addEventListener("click", function () {
-    const k = konten[document.getElementById("skr").value + "-arbeitnehmer"];
-    for (const feld in k) document.querySelector("[name=an_" + feld + "]").value = k[feld];
+  const knopfAn = document.getElementById("standardkonten_an");
+  if (knopfAn) knopfAn.addEventListener("click", function () {
+    eintragen(konten[document.getElementById("skr").value + "-arbeitnehmer"], "an_");
   });
 
   // Farben: Live-Vorschau mit der Prüfung auf dem Server (speichert nichts)
@@ -19,7 +32,15 @@
   const url = daten.vorschau;
   const wurzel = document.documentElement;
   const meta = document.querySelector("meta[name=theme-color]");
+  const stoerung = document.getElementById("farben-stoerung");
+  if (!url || !document.getElementById(felder[0])) return;  // Seite ohne Farbbereich
   let timer = null, laufend = 0;
+
+  // Vorschau nicht erreichbar: sichtbar sagen statt still nichts zu tun (Speichern prüft die Farben trotzdem)
+  function gestoert(grund) {
+    console.warn("Farbvorschau nicht erreichbar:", grund);
+    if (stoerung) stoerung.hidden = false;
+  }
 
   function hex(t) {
     t = (t || "").trim().replace(/^#/, "");
@@ -42,11 +63,12 @@
     felder.forEach((f) => form.append(f, textfeld(f).value));
     let j;
     try {
-      const antwort = await fetch(url, {method: "POST", body: form, headers: {"X-CSRF-Token": window.PP.csrf}});
-      if (!antwort.ok) return;
+      const antwort = await fetch(url, {method: "POST", body: form, headers: {"X-CSRF-Token": (window.PP || {}).csrf}});
+      if (!antwort.ok) { if (nr === laufend) gestoert("HTTP " + antwort.status); return; }
       j = await antwort.json();
-    } catch (e) { return; }
+    } catch (e) { if (nr === laufend) gestoert(e); return; }
     if (nr !== laufend) return;
+    if (stoerung) stoerung.hidden = true;
     for (const [name, wert] of Object.entries(j.variablen)) wurzel.style.setProperty(name, wert);
     if (meta) meta.content = j.variablen["--kopf"];
     felder.forEach((f) => {

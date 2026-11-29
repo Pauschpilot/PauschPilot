@@ -649,7 +649,7 @@ def test_hilfe_je_rolle(app):
     assert 'id="freigabe"' not in n and 'id="einstellungen"' not in n and 'id="sicherung"' not in n
     assert "Speichern und festschreiben" in n and "Wann bekomme ich mein Geld?" in n and "20,00 €" in n
     a = anna.get("/hilfe").get_data(as_text=True)
-    assert 'id="freigabe"' in a and "Deine eigenen Reisen gibt ein Unternehmer frei" in a and 'id="einstellungen"' not in a
+    assert 'id="freigabe"' in a and "Deine eigenen Reisen gibst du nie selbst frei" in a and 'id="einstellungen"' not in a
     # Link im Kopf und im Konto-Menü
     assert 'href="/hilfe"' in erika.get("/").get_data(as_text=True)
 
