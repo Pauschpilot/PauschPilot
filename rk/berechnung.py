@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 INLAND = "Deutschland"
@@ -223,6 +224,8 @@ def zuzahlung_cent(wert) -> int:
     text = str(wert).strip().replace("€", "").replace(" ", "")
     if "," in text:
         text = text.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"[1-9]\d{0,2}(\.\d{3})+", text):  # „1.000“ = 1000, wie in rk/db.py (zahl)
+        text = text.replace(".", "")
     try:
         betrag = Decimal(text) if text else Decimal(0)
     except InvalidOperation:
@@ -582,8 +585,9 @@ def verrechne_ueberschneidungen(reisen: list[dict]) -> None:
     * Reisen, die sich zeitlich überschneiden, bekommen eine Warnung.
 
     `reisen`: Liste von dicts mit `id`, `nr`, `fest` (bool) und `ergebnis`, wahlweise `daten` (mit `beginn`/`ende`).
-    Festgeschriebene Reisen werden nie verändert. Ist dort für einen Tag zu viel angesetzt, bekommen die offenen
-    Reisen dieses Tages eine Warnung.
+    Festgeschriebene Reisen behalten ihre Beträge. Ist dort für einen Tag zu viel angesetzt, bekommen alle Reisen
+    dieses Tages eine Warnung – auch wenn alle schon festgeschrieben sind (etwa aus einer älteren Version). Eine
+    gespeicherte Warnung dieser Art wird dabei jedes Mal neu bestimmt.
 
     Jeder angepasste Tag bekommt zusätzlich `verrechnet` = {"art", "mit": [{"id", "nr"}], "stunden"},
     damit das Formular den Grund auch neben dem Ergebnis anzeigen und auf die andere Reise verlinken kann.
@@ -593,12 +597,14 @@ def verrechne_ueberschneidungen(reisen: list[dict]) -> None:
     for r in reihenfolge:
         if r["ergebnis"] is None:
             continue
+        if r["fest"]:
+            _zu_viel_warnungen_entfernen(r["ergebnis"])
         for tag in r["ergebnis"]["tage"]:
             je_tag.setdefault(tag["datum"], []).append((r, tag))
     geaendert: dict[int, dict] = {}
     for datum in sorted(je_tag):
         eintraege = je_tag[datum]
-        if len(eintraege) > 1 and any(not r["fest"] for r, _ in eintraege):
+        if len(eintraege) > 1:
             for r in _tag_verrechnen(datum, eintraege):
                 geaendert[id(r)] = r
     for r in geaendert.values():
@@ -648,24 +654,82 @@ def _nummern(liste: list[dict]) -> str:
     return ", ".join(m["nr"] for m in liste)
 
 
+# So verrechnet, dass der festgeschriebene Tag weniger als seinen eigenen Satz trägt (siehe `_tag_verrechnen`)
+_VERRECHNET_GEKUERZT = ("gleicher_tag", "wechsel", "differenz")
+
+
+def _eigener_betrag(t: dict) -> int:
+    """Pauschbetrag vor der Mahlzeitenkürzung, den dieser Kalendertag ohne die anderen Reisen des Tages hätte.
+
+    Bei offenen Reisen ist das `brutto`. Festgeschriebene Tage tragen schon das verrechnete Ergebnis, etwa nur die
+    Differenz zum Satz der anderen Reise. Für den maßgebenden Satz des Tages zählt der eigene Satz – sonst würde ein
+    schon verrechneter Betrag noch einmal verrechnet."""
+    art = (t.get("verrechnet") or {}).get("art")
+    if art in _VERRECHNET_GEKUERZT:
+        return t["voll"] if t["art"] == "voll" else t["teil"]
+    if art == "zusammen":
+        return 0  # allein nicht länger als 8 Stunden – die Pauschale kam erst durch die anderen Reisen
+    return t["brutto"]
+
+
+def _ist_zu_viel_warnung(text: str) -> bool:
+    return " zu viel angesetzt: " in text and "(festgeschrieben)" in text
+
+
+def _zu_viel_warnungen_entfernen(ergebnis: dict) -> None:
+    """Gespeicherte Warnungen „… zu viel angesetzt“ einer festgeschriebenen Reise galten für den Stand beim
+    Speichern. Sie werden mit den heutigen Reisen des Tages neu bestimmt (die Beträge bleiben, wie sie sind)."""
+    ergebnis["warnungen"] = [w for w in ergebnis.get("warnungen", []) if not _ist_zu_viel_warnung(w)]
+    for t in ergebnis["tage"]:
+        t["hinweise"] = [h for h in t.get("hinweise", []) if not _ist_zu_viel_warnung(h)]
+
+
+def _zu_viel_warnung(datum: str, fest: list[tuple[dict, dict]], zu_viel: int, ziel_brutto: int,
+                     f_brutto: int) -> str | None:
+    """Warnung, wenn die festgeschriebenen Reisen eines Tages zusammen mehr ansetzen, als dem Tag zusteht."""
+    if zu_viel <= 0:
+        return None
+    namen = _nummern(_andere(fest, None, nur=lambda t: t["betrag"] > 0))
+    if not ziel_brutto:
+        grund = "Die Reisen des Tages ergeben zusammen nicht mehr als 8 Stunden Abwesenheit."
+    elif f_brutto > ziel_brutto:
+        grund = "Je Kalendertag gibt es nur eine Pauschale."
+    else:
+        grund = "Die Mahlzeiten aller Reisen des Tages kürzen die eine Pauschale."
+    return (f"Am {_datum_text(date.fromisoformat(datum))} ist bei {namen} (festgeschrieben) {_euro_text(zu_viel)} "
+            f"zu viel angesetzt: {grund} Bitte {namen} stornieren und als Kopie neu erfassen.")
+
+
+def _warnung_anhaengen(r: dict, t: dict, text: str) -> None:
+    if text not in r["ergebnis"]["warnungen"]:
+        r["ergebnis"]["warnungen"].append(text)
+    if text not in t["hinweise"]:
+        t["hinweise"].append(text)
+
+
 def _tag_verrechnen(datum: str, eintraege: list[tuple[dict, dict]]) -> list[dict]:
-    """Ein Kalendertag mit mehreren Reisen. Gibt die offenen Reisen zurück, deren Ergebnis sich geändert hat."""
+    """Ein Kalendertag mit mehreren Reisen. Gibt die offenen Reisen zurück, deren Ergebnis sich geändert hat.
+    Festgeschriebene Reisen behalten ihren Stand; ist dort zu viel angesetzt, warnen alle Reisen des Tages."""
     fest = [(r, t) for r, t in eintraege if r["fest"]]
     offen = [(r, t) for r, t in eintraege if not r["fest"]]
     eintaegig = all(t["art"] in EINTAEGIGE_ARTEN for _, t in eintraege)
+    eigen = {id(t): _eigener_betrag(t) for _, t in eintraege}
+    nach_beginn = sorted(eintraege, key=lambda e: (e[0]["beginn"], e[0]["id"]))
 
-    # 1. Die eine Pauschale des Tages (bei gleich hohen Beträgen zählt die frühere Reise)
+    # 1. Die eine Pauschale des Tages, aus den eigenen Sätzen der Reisen (bei gleich hohen zählt die frühere Reise)
     sekunden = 0
     if eintaegig:
-        kandidaten = [e for e in eintraege if e[1]["art"] != "keine"] or eintraege
+        kandidaten = [e for e in nach_beginn if e[1]["art"] != "keine"] or nach_beginn
         massgebend = max(kandidaten, key=lambda e: e[1]["teil"])
         sekunden = _vereinigte_sekunden(eintraege)
         ziel_brutto = massgebend[1]["teil"] if sekunden > 8 * 3600 else 0
-        ziel_brutto = max([ziel_brutto] + [t["brutto"] for _, t in eintraege])
+        ziel_brutto = max([ziel_brutto] + list(eigen.values()))
     else:
-        massgebend = max(eintraege, key=lambda e: e[1]["brutto"])
-        ziel_brutto = massgebend[1]["brutto"]
-    if not ziel_brutto:
+        massgebend = max(nach_beginn, key=lambda e: eigen[id(e[1])])
+        ziel_brutto = eigen[id(massgebend[1])]
+    f_brutto = sum(t["brutto"] for _, t in fest)
+    f_betrag = sum(t["betrag"] for _, t in fest)
+    if not ziel_brutto and not f_betrag:
         return []  # an diesem Tag gibt es keine Pauschale – alle Beträge sind schon 0
 
     # 2. Mahlzeiten aller Reisen kürzen die eine Pauschale (vom 24-Stunden-Satz des maßgebenden Landes)
@@ -678,22 +742,26 @@ def _tag_verrechnen(datum: str, eintraege: list[tuple[dict, dict]]) -> list[dict
         eigene[id(t)] = len(liste)
         mahlzeiten += liste
     m = massgebend[1]
-    kuerzung = _kuerzung_cent(mahlzeiten, m["voll"]) if m.get("kuerzen", True) else 0
+    kuerzung = _kuerzung_cent(mahlzeiten, m["voll"]) if ziel_brutto and m.get("kuerzen", True) else 0
     ziel_betrag = max(0, ziel_brutto - kuerzung)
+    warnung = _zu_viel_warnung(datum, fest, f_betrag - ziel_betrag, ziel_brutto, f_brutto)
+    if warnung:
+        for r, t in fest:
+            _warnung_anhaengen(r, t, warnung)
+    if not offen:
+        return []  # alle Reisen des Tages sind festgeschrieben – es ändert sich nichts
 
     # 3. Verteilen: Festgeschriebene Reisen behalten ihren Stand, eine offene Reise trägt den Rest
-    f_brutto = sum(t["brutto"] for _, t in fest)
-    f_betrag = sum(t["betrag"] for _, t in fest)
     mit_pauschale = [e for e in offen if e[1]["brutto"] > 0]
     traeger = max(mit_pauschale, key=lambda e: e[1]["brutto"]) if mit_pauschale else offen[-1]
     rest_brutto = max(0, ziel_brutto - f_brutto)
+    if not eintaegig:  # am Wechseltag trägt eine Reise höchstens ihren eigenen Satz
+        rest_brutto = min(rest_brutto, eigen[id(traeger[1])])
     rest_betrag = min(rest_brutto, max(0, ziel_betrag - f_betrag))
     if rest_brutto:
         bei = [{"id": traeger[0]["id"], "nr": traeger[0]["nr"]}]
     else:
         bei = _andere(fest, None, nur=lambda t: t["brutto"] > 0)
-    tag_text = _datum_text(date.fromisoformat(datum))
-    zu_viel = f_betrag - ziel_betrag
 
     geaendert = []
     for r, t in offen:
@@ -729,13 +797,8 @@ def _tag_verrechnen(datum: str, eintraege: list[tuple[dict, dict]]) -> list[dict
             t["kuerzung_bei"] = _nummern(bei)  # für die Spalte „Kürzung“: „bei R-…“ statt „–“
             t["hinweise"].append(f"Die Mahlzeit an diesem Tag kürzt die Pauschale bei {_nummern(bei)} – "
                                  "je Tag gibt es nur eine Pauschale.")
-        if zu_viel > 0:
-            text = (f"Am {tag_text} ist bei {_nummern(_andere(fest, None))} (festgeschrieben) {_euro_text(zu_viel)} "
-                    "zu viel angesetzt: Die Mahlzeiten aller Reisen des Tages kürzen die eine Pauschale. Bitte "
-                    f"{_nummern(_andere(fest, None))} stornieren und als Kopie neu erfassen.")
-            if text not in r["ergebnis"]["warnungen"]:
-                r["ergebnis"]["warnungen"].append(text)
-                t["hinweise"].append(text)
+        if warnung:
+            _warnung_anhaengen(r, t, warnung)
         t["brutto"], t["betrag"] = neu_brutto, neu_betrag
         t["kuerzung"] = neu_brutto - neu_betrag
         if (t["brutto"], t["betrag"], len(t["hinweise"])) != vorher:

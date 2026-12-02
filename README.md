@@ -52,6 +52,10 @@ Optional:
     Proxy erreichbar und nicht zusätzlich unverschlüsselt über Port 8091 von anderen Rechnern. Die Überwachung
     (`/health`) dann über die HTTPS-Adresse laufen lassen.
   - Am Proxy selbst die Weiterleitung von HTTP auf HTTPS einschalten. Ohne Proxy alle drei Zeilen lassen, wie sie sind.
+  - Ist PauschPilot aus dem Internet erreichbar, am Proxy zusätzlich die Größe von Anfragen begrenzen (bei nginx
+    `client_max_body_size`): 50 MB reichen für alles außer dem Einspielen einer größeren Sicherung – dafür die Grenze
+    vorübergehend anheben. Hintergrund: PauschPilot nimmt große Uploads nur von angemeldeten Unternehmern an, der
+    eingebaute Webserver legt aber jede Anfrage bis 1 GB erst in eine temporäre Datei, bevor PauschPilot sie prüft.
 - **Überwachung** (z. B. Uptime Kuma): HTTP-Monitor auf `http://<Adresse des Servers>:8091/health`
   (antwortet mit `ok`; antwortet die Datenbank nicht, kommt Status 503).
 - **Dashboard** (z. B. Dashy): Link auf die Adresse oben eintragen.
@@ -68,26 +72,50 @@ Optional:
 
 ### Ohne Server: auf einem Windows-PC (nur für dich)
 
-Für eine einzelne Person gibt es PauschPilot auch als ZIP für Windows (`pauschpilot-X.Y.Z-windows.zip` auf
-pauschpilot.de). Python und alle Pakete sind enthalten; Docker, Installation und Adminrechte braucht es nicht.
+Für eine einzelne Person gibt es PauschPilot als **Windows-App** für Windows 10 und 11 (64 Bit), mit Setup
+(`PauschPilot-Setup-X.Y.Z.exe`). Python und alle Pakete sind enthalten; Docker und Adminrechte braucht es nicht.
 
-1. Das ZIP vollständig entpacken, zum Beispiel nach `Dokumente\PauschPilot`.
-2. Im entpackten Ordner **PauschPilot starten** doppelklicken. Ein Fenster zeigt Adresse und Datenordner, und der
-   Browser öffnet sich. Beim ersten Start legst du dort deinen Namen und dein Passwort fest – ein Startpasswort gibt
-   es nicht. Der Benutzername ist `admin`.
-3. Das Fenster offen lassen, solange du mit PauschPilot arbeitest; zum Beenden schließen. Ein weiterer Doppelklick
-   öffnet nur den Browser.
+1. `PauschPilot-Setup-X.Y.Z.exe` ausführen. Installiert wird nur für dich nach `%LOCALAPPDATA%\Programs\PauschPilot`,
+   mit Eintrag im Startmenü und auf Wunsch einer Verknüpfung auf dem Desktop.
+2. **PauschPilot** im Startmenü starten. PauschPilot öffnet sich in einem eigenen Fenster (ohne Browser). Beim ersten
+   Start trägst du dort deinen Namen ein – ein Passwort brauchst du nicht (siehe unten). Ein weiterer Start holt das
+   offene Fenster nach vorn.
+3. PDFs und Belegfotos öffnen sich in einem weiteren Fenster, Downloads (DATEV, Sicherung) fragen nach dem
+   Speicherort, Links zu anderen Seiten öffnen den Browser. Fenster schließen beendet PauschPilot. Meldungen seit dem
+   letzten Start stehen in `pauschpilot.log` im Datenordner.
+4. Deinstallieren über die Windows-Einstellungen unter „Apps“. Die Daten bleiben dabei erhalten.
+
+Das Fenster zeichnet die **Microsoft Edge WebView2 Runtime**, die zu Windows 11 gehört und auf Windows 10 fast immer
+vorhanden ist (sonst kostenlos bei Microsoft). Fehlt sie, öffnet sich PauschPilot im Browser, und ein Symbol unten
+rechts an der Uhr zeigt **Datenordner öffnen** und **Beenden**.
+
+**Bisher mit dem ZIP?** Das Windows-Paket zum Entpacken (`pauschpilot-X.Y.Z-windows.zip`) gab es bis Version 1.20.0,
+seit 2.0.0 gibt es nur noch das Setup. Zum Umsteigen das schwarze Fenster von PauschPilot schließen, das Setup
+ausführen und den alten entpackten Ordner löschen. Die Windows-App nutzt denselben Datenordner – Reisen, Abrechnungen
+und Einstellungen sind sofort da. Hast du im ZIP Mitarbeiter angelegt: Benutzerverwaltung und Freigabe gibt es auf
+einem einzelnen PC nicht mehr (siehe unten). Dafür die Sicherung herunterladen und auf einem Server (Docker)
+wiederherstellen – dort ist alles wieder da. Kennst du das Passwort von `admin` nicht, hilft Abschnitt 10.
 
 So ist es eingerichtet:
 - PauschPilot ist nur an diesem PC erreichbar (`http://127.0.0.1:8091`; ist der Port belegt, der nächste freie bis
   8100), nicht im Netzwerk und nicht vom Handy aus. Es nimmt nur Anfragen an, die genau an diese Adresse gehen.
+- **Kein Passwort:** Jeder Start öffnet PauschPilot über einen Start-Link mit einem neuen, zufälligen Schlüssel. Der
+  meldet das Konto `admin` an – Passwort und Zwei-Faktor-Code braucht es dafür nicht. Den Schlüssel kennt nur, wer
+  PauschPilot unter diesem Windows-Konto gestartet hat; die Daten schützt also die Anmeldung an Windows.
+- **Nur für dich:** Benutzerverwaltung, Abmelden, die Seite „Freigabe“ (für Reisen von Mitarbeitern), der Reiter
+  „Mitarbeiter“ in der Statistik und die Hinweise zu Passwort, Zwei-Faktor-Anmeldung und Rollen sind ausgeblendet.
+  Deine eigenen Reisen brauchen keine Freigabe – die Abrechnung schreibt sie fest. Sollen auch Mitarbeiter Reisen erfassen, läuft
+  PauschPilot auf einem Server (Docker, siehe oben).
 - Die Daten liegen getrennt vom Programm in `%LOCALAPPDATA%\PauschPilot`. Eine andere Stelle wählt die
   Umgebungsvariable `RK_DATEN`. Sicherung, Wiederherstellung und alle Regeln sind dieselben wie auf dem Server.
-- Windows kann beim ersten Start warnen, weil das Paket nicht digital signiert ist („Weitere Informationen“ →
-  „Trotzdem ausführen“). Vorher beim ZIP unter Eigenschaften „Zulassen“ anhaken vermeidet die meisten Warnungen.
-- Das Paket enthält Python für Windows von python-build-standalone in derselben Version wie im Container; die
-  Lizenztexte liegen im Ordner `Lizenzen`. Gebaut wird es mit `python windows/paket_bauen.py` (Details im Kopf
-  der Datei); den Start übernimmt `start_lokal.py`.
+- Windows kann beim Ausführen des Setups warnen, weil es nicht digital signiert ist („Weitere Informationen“ →
+  „Trotzdem ausführen“).
+- Das Setup enthält Python für Windows von python-build-standalone in derselben Version wie im Container; die
+  Lizenztexte liegen im Ordner `Lizenzen`. Gebaut wird es mit `python windows/paket_bauen.py` (braucht mingw-w64 und
+  NSIS; Details im Kopf der Datei). Den Start übernimmt `start_lokal.py --app` über `PauschPilot.exe`
+  (`windows/starter.c`), mit dem Fenster aus `rk/fenster.py` (pywebview, Pakete in `windows/requirements-app.txt`,
+  nur im Setup) und der Steuerung aus `rk/infobereich.py`. Ohne `--app` startet `python start_lokal.py` PauschPilot
+  direkt aus dem Quellcode im Browser – zum Entwickeln und Ausprobieren, auch unter Linux und macOS.
 
 ## 2. Erste Einrichtung in der App
 
@@ -128,6 +156,8 @@ und 5). Dann unter **Systemeinstellungen**:
 Gegenkonto so passen und ob er lieber eine Buchung je Reise oder eine Sammelbuchung je Monat möchte.
 
 ## 3. Benutzer und Rollen
+
+(Nur auf dem Server – ohne Server unter Windows arbeitet nur eine Person mit dem Konto `admin`.)
 
 Selbst registrieren kann sich niemand. Neue Zugänge legst du im Konto-Menü unter **Benutzer** an: Name,
 Benutzername, Rolle und ein Startpasswort, das du persönlich weitergibst. Bei der ersten Anmeldung muss die
@@ -259,7 +289,8 @@ Abrechnung bleibt die gewählte Person eingestellt. (Buchhalterisch ist die Übe
 Unternehmer-Variante eine Privatentnahme – im Zweifel mit dem Steuerberater abstimmen.)
 
 **Statistik:** Unter „Statistik“ siehst du je Jahr – bzw. je Wirtschaftsjahr, wenn es laut Einstellungen nicht im
-Januar beginnt (z. B. „2026/27“ für Juli 2026 bis Juni 2027) – die Pauschalen pro Monat, Reisetage nach Art,
+Januar beginnt (z. B. „2026/27“ für Juli 2026 bis Juni 2027; dann lässt sich oben auf das Kalenderjahr umschalten) –
+die Pauschalen pro Monat, Reisetage nach Art,
 deine häufigsten Reiseziele und Länder – und als Unternehmer, wie viel Steuern du dir durch die Pauschalen
 sparst („nicht dem Finanzamt geschenkt“). Dafür im Profil deinen Steuersatz eintragen (Grenzsteuersatz,
 Standard 40 %); das Ergebnis ist eine Schätzung. Darunter stehen die Bewirtungen: Bewirtungskosten mit
@@ -334,8 +365,9 @@ unter **Bewirtung** den Eigenbeleg nach § 4 Abs. 5 Satz 1 Nr. 2 EStG:
   - Die Mahlzeiten aller Reisen dieses Tages kürzen die eine Pauschale, und zwar vom 24-Stunden-Satz des Landes, das
     für den Tag maßgebend ist – egal, bei welcher Reise die Mahlzeit angehakt ist (BMF-Schreiben vom 05.12.2025).
   - Überschneiden sich zwei Reisen zeitlich, zeigt PauschPilot einen Hinweis (oft ist eine Reise doppelt erfasst).
-  - Festgeschriebene Reisen bleiben unverändert. Wäre dort zu viel angesetzt, nennt die neue Reise den Betrag; dann
-    die festgeschriebene Reise stornieren und als Kopie neu erfassen.
+  - Festgeschriebene Reisen behalten ihre Beträge. Ist an einem Tag zu viel angesetzt, nennen alle Reisen dieses Tages
+    den Betrag – auch wenn alle schon festgeschrieben sind, etwa aus einer älteren Version. Dann die genannten Reisen
+    stornieren und als Kopie neu erfassen; die Kopien werden neu berechnet.
 - Zeitumstellung: Am letzten Sonntag im März und im Oktober zählt die echte Zeit (eine Stunde weniger bzw. mehr
   als auf der Uhr). PauschPilot rechnet dabei mit den Tagen der Zeitumstellung in Deutschland (gilt in der ganzen EU).
 - Eingaben: Datum und Uhrzeit sind Pflicht (eine leere Uhrzeit wird nicht mehr still zu 0:00 Uhr). Ziel und Kunde
@@ -357,8 +389,9 @@ unter **Bewirtung** den Eigenbeleg nach § 4 Abs. 5 Satz 1 Nr. 2 EStG:
 - **Dreimonatsfrist:** Nach drei Monaten regelmäßiger Tätigkeit am selben Ort (mindestens drei Tage pro Woche) gibt
   es keine Pauschale mehr, bis die Tätigkeit dort mindestens vier Wochen unterbrochen war. PauschPilot prüft das je
   Tag – auch bei einer einzelnen langen Reise und bei Reisen über das Fristende hinweg –, markiert die betroffenen
-  Tage und nennt im Hinweis zur Reise Anzahl und Betrag. Festgeschriebene Reisen zählen mit. Es kürzt aber nicht
-  selbst – das bitte mit dem Steuerberater klären. „Derselbe Ort“ ist dasselbe Reiseziel (Groß-/Kleinschreibung egal).
+  Tage und nennt im Hinweis zur Reise Anzahl und Betrag. Festgeschriebene Reisen zählen mit und bekommen den Hinweis
+  ebenfalls (ihr Betrag bleibt). Es kürzt aber nicht selbst – das bitte mit dem Steuerberater klären. „Derselbe Ort“
+  ist dasselbe Reiseziel (Groß-/Kleinschreibung egal).
 
 - **Bewirtungsbelege:** Pflichtangaben nach § 4 Abs. 5 Satz 1 Nr. 2 EStG (Ort, Tag, Teilnehmer, Anlass, Höhe) und
   digitaler Eigenbeleg nach dem BMF-Schreiben vom 19.11.2025: elektronische Unterschrift mit Zeitpunkt, keine
@@ -414,7 +447,7 @@ Welche Version läuft, steht in der App unter **Über PauschPilot** und im Proto
 
 **Auf eine Version festlegen (optional):** Mit `GIT_BRANCH: "main"` holt sich PauschPilot bei jedem Neustart die
 neueste veröffentlichte Version. Wer selbst bestimmen will, wann aktualisiert wird, trägt stattdessen eine
-Versionsmarke ein, z. B. `GIT_BRANCH: "v1.20.0"` (alle Marken stehen auf GitHub unter „Releases“). Dann bleibt es
+Versionsmarke ein, z. B. `GIT_BRANCH: "v2.0.0"` (alle Marken stehen auf GitHub unter „Releases“). Dann bleibt es
 bei genau dieser Version, bis du die Zeile änderst – auch ein Neustart holt nichts Neues. Vorteil: Eine neue
 Version kommt nur, wenn du sie bewusst einträgst, etwa nach dem Lesen der Release-Notizen. Nachteil:
 Sicherheitsupdates kommen erst an, wenn du die Nummer änderst. Zurück zum automatischen Weg: wieder `main`.
@@ -429,8 +462,9 @@ Internet, Zugangstoken für private Git-Server, die nicht mehr in der Adresse st
 Schutzeinstellungen (`no-new-privileges`, abgeschaltete Container-Rechte). Wer das möchte, übernimmt die neue
 Vorlage und trägt seine eigenen Werte (vor allem `RK_PASSWORT` und ggf. Port, `RK_PROXY`, `RK_HTTPS`) wieder ein.
 
-**Unter Windows (ohne Server):** Sicherung herunterladen, PauschPilot beenden, das neue ZIP entpacken und von dort
-starten. Den alten Programmordner danach löschen – die Daten in `%LOCALAPPDATA%\PauschPilot` bleiben erhalten.
+**Unter Windows (ohne Server):** Sicherung herunterladen, dann das neue Setup ausführen – es beendet ein laufendes
+PauschPilot vorher selbst. Die Daten in `%LOCALAPPDATA%\PauschPilot` bleiben erhalten. Bisher mit dem ZIP: siehe
+Abschnitt 1, „Bisher mit dem ZIP?“.
 
 **Python-Version wechseln:** In der `docker-compose.yml` bei `pauschpilot` das Image ändern (zum Beispiel
 `python:3.14-slim` statt `python:3.12-slim`) und das Projekt neu starten. PauschPilot merkt den Wechsel und
@@ -450,14 +484,14 @@ eintragen und neu starten. Deine Daten im Ordner `data` sind davon nie betroffen
   zurück, aber PauschPilot zeigt Unternehmern oben ein rotes Band und schreibt eine Warnung ins Protokoll des
   Containers. Die Zeile also wieder auskommentieren und neu starten. Prüf danach unter **Benutzer**, ob du alle
   Unternehmer-Konten kennst.
-- Unter Windows (ohne Server): PauschPilot beenden und im Programmordner **PauschPilot Passwort zuruecksetzen**
-  doppelklicken. PauschPilot startet, und du legst im Browser ein neues Passwort fest; eine Zwei-Faktor-Anmeldung
-  von `admin` ist danach ausgeschaltet.
+- Unter Windows (ohne Server) braucht `admin` kein Passwort: Der Start meldet das Konto an (siehe Abschnitt 1,
+  „Ohne Server“).
 
 **Sperre nach Fehlversuchen:** Nach fünf falschen Passwörtern für einen Benutzernamen ist die Anmeldung von
 diesem Rechner aus eine Minute gesperrt, danach bei jedem weiteren Fehlversuch doppelt so lange (höchstens eine
 Stunde). Nach 20 Fehlversuchen von einem Rechner, egal mit welchem Benutzernamen, gilt die Sperre für alle
 Benutzernamen dieses Rechners. Von anderen Rechnern aus geht die Anmeldung weiter. Jede Sperre steht im Protokoll.
+Bei IPv6-Adressen zählt statt des einzelnen Rechners sein Netz (die ersten 64 Bit, in der Regel ein Anschluss).
 Hinter einem Reverse Proxy dafür `RK_PROXY` setzen (siehe Abschnitt 1), sonst sieht PauschPilot alle Anmeldungen
 als einen Rechner.
 
@@ -527,7 +561,10 @@ PauschPilot anders nutzen möchte, kann sich gern melden.
 Im Konto-Menü unter **Über PauschPilot** stehen der Haftungsausschluss, die Lizenz von PauschPilot und alle
 verwendeten Open-Source-Komponenten mit Version, Lizenz und vollständigem Lizenztext (Flask, Werkzeug, Jinja2,
 MarkupSafe, itsdangerous, click, blinker, waitress, ReportLab, Pillow, charset-normalizer, pypdf, Python).
-Die Texte liegen zusätzlich in `rk/daten/lizenzen/`.
+Die Texte liegen zusätzlich in `rk/daten/lizenzen/`. Die Windows-App bringt für ihr Fenster weitere Pakete mit
+(pywebview mit den WebView2-Dateien von Microsoft, pythonnet, clr_loader, cffi, pycparser, bottle, proxy_tools,
+typing_extensions); sie stehen in der App ebenfalls unter **Über PauschPilot**. Setup und Deinstallation der
+Windows-App sind mit NSIS (zlib-Lizenz) erstellt; dessen Lizenztext liegt dort im Ordner `Lizenzen`.
 
 ### Impressum und Urheberrecht
 

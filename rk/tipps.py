@@ -130,7 +130,8 @@ TEXTE: dict[str, str | dict[str, str]] = {
     "einst.datev_berater": "Beraternummer deines Steuerberaters bei DATEV. Ohne sie lässt sich der Buchungsstapel nicht einlesen.",
     "einst.datev_mandant": "Deine Mandantennummer beim Steuerberater. Ohne sie lässt sich der Buchungsstapel nicht einlesen.",
     "einst.wj_beginn": "Monat, in dem dein Geschäftsjahr beginnt, meist Januar. Eine Abrechnung darf nicht über zwei "
-                       "Wirtschaftsjahre gehen. Die Statistik zählt ebenfalls nach diesem Wirtschaftsjahr.",
+                       "Wirtschaftsjahre gehen. Die Statistik zählt ebenfalls nach diesem Wirtschaftsjahr "
+                       "(dort umschaltbar auf das Kalenderjahr).",
     "einst.sachkontenlaenge": "Wie viele Stellen deine Sachkonten haben, meist 4. Muss zur Buchhaltung beim Steuerberater passen.",
     "einst.diktatkuerzel": "Zwei Buchstaben, mit denen DATEV den Buchungsstapel kennzeichnet, z. B. deine Initialen. "
                            "Voreingestellt ist „RK“.",

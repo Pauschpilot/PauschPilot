@@ -3,14 +3,15 @@
 Nach drei Monaten an derselben Tätigkeitsstätte entfällt die Verpflegungspauschale, bis die Tätigkeit dort mindestens
 vier Wochen unterbrochen war. Die Frist läuft nur, wenn die Person dort an mindestens drei Tagen pro Woche ist.
 PauschPilot prüft je Tag – auch bei einer einzelnen langen Reise und bei Reisen über das Fristende hinweg –, markiert
-die betroffenen Tage und nennt den Betrag. Es kürzt nicht selbst.
+die betroffenen Tage und nennt den Betrag. Es kürzt nicht selbst. Festgeschriebene Reisen zählen mit und bekommen
+den Hinweis ebenfalls; ein gespeicherter Hinweis wird dabei neu bestimmt (Review zu 1.20.0).
 """
 from datetime import date, datetime, timedelta
 
 import pytest
 
 from rk.berechnung import berechne_reise
-from rk.dienste import erster_tag_nach_dreimonatsfrist, pruefe_dreimonatsfrist
+from rk.dienste import FRIST_HINWEIS_TAG, erster_tag_nach_dreimonatsfrist, pruefe_dreimonatsfrist
 from test_app import admin_einrichten, reise
 from test_berechnung import P
 
@@ -69,11 +70,33 @@ def test_reise_ueber_das_fristende_hinweg():
     assert all(hinweis(x) is None for x in reisen[:-1])
 
 
-def test_festgeschriebene_reisen_zaehlen_mit_bekommen_aber_keinen_hinweis():
+def test_festgeschriebene_reisen_zaehlen_mit_und_bekommen_den_hinweis():
+    """Review 2: Alte festgeschriebene Reisen nach Ablauf der Frist bekamen keinen Hinweis. Die Beträge bleiben."""
     reisen = woechentlich("2026-01-07", "2026-04-17", fest=True) + [eintrag(99, "2026-04-22T07:00", "2026-04-24T18:00")]
     pruefe_dreimonatsfrist(reisen)
-    assert all(hinweis(x) is None and not markiert(x) for x in reisen[:-1])
+    assert all(hinweis(x) is None and not markiert(x) for x in reisen[:-3])   # bis 01.–03.04.
+    assert markiert(reisen[-3]) == ["2026-04-08", "2026-04-09", "2026-04-10"]
+    assert markiert(reisen[-2]) == ["2026-04-15", "2026-04-16", "2026-04-17"]
+    assert "3 Tage dieser Reise mit zusammen 56,00 € liegen danach" in hinweis(reisen[-3])
     assert markiert(reisen[-1]) == ["2026-04-22", "2026-04-23", "2026-04-24"]
+    assert reisen[-3]["ergebnis"]["summen"]["vma"] == 1400 + 2800 + 1400
+
+
+def test_gespeicherter_hinweis_einer_festgeschriebenen_reise_wird_neu_bestimmt():
+    """Ein Hinweis aus einer älteren Version wird ersetzt, ein nicht mehr zutreffender entfällt."""
+    x = eintrag(1, "2026-01-01T07:00", "2026-04-03T18:00", fest=True)
+    x["ergebnis"]["warnungen"].append("Dreimonatsfrist prüfen: Text aus einer älteren Version.")
+    pruefe_dreimonatsfrist([x])
+    assert [w for w in x["ergebnis"]["warnungen"] if w.startswith("Dreimonatsfrist")] == [hinweis(x)]
+    assert "endeten am 31.03.2026; 3 Tage dieser Reise" in hinweis(x)
+    assert markiert(x) == ["2026-04-01", "2026-04-02", "2026-04-03"]
+    pruefe_dreimonatsfrist([x])   # noch einmal geprüft: nichts doppelt
+    assert sum(FRIST_HINWEIS_TAG in t["hinweise"] for t in x["ergebnis"]["tage"]) == 3
+    y = eintrag(2, "2026-01-01T07:00", "2026-01-03T18:00", fest=True)
+    y["ergebnis"]["warnungen"].append("Dreimonatsfrist prüfen: gilt nicht mehr.")
+    y["ergebnis"]["tage"][0].update(dreimonatsfrist=True, hinweise=[FRIST_HINWEIS_TAG])
+    pruefe_dreimonatsfrist([y])
+    assert hinweis(y) is None and not markiert(y) and FRIST_HINWEIS_TAG not in y["ergebnis"]["tage"][0]["hinweise"]
 
 
 def test_vier_wochen_pause_beginnt_neu():

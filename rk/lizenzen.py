@@ -48,6 +48,34 @@ KOMPONENTEN = [
      "url": "https://github.com/py-pdf/pypdf", "dateien": [("license", "pypdf.txt", None)]},
 ]
 
+# Nur in der Windows-App (Setup, windows/requirements-app.txt): das eigene Fenster. Erscheinen nur dort unter
+# „Über PauschPilot“. Microsoft.Web.WebView2 ist kein Python-Paket – die Dateien liegen in pywebview.
+KOMPONENTEN_APP = [
+    {"paket": "pywebview", "lizenz": "BSD-3-Clause", "rechte": "Roman Sirokov und Mitwirkende",
+     "zweck": "eigenes Fenster der Windows-App", "url": "https://pywebview.flowrl.com/",
+     "dateien": [("license", "pywebview.txt", None)]},
+    {"paket": "Microsoft.Web.WebView2", "lizenz": "BSD-3-Clause", "rechte": "Microsoft Corporation",
+     "zweck": "Anbindung an WebView2 (in pywebview enthalten)",
+     "url": "https://learn.microsoft.com/microsoft-edge/webview2/", "dateien": [("-", "webview2.txt", None)]},
+    {"paket": "pythonnet", "lizenz": "MIT", "rechte": "Python.NET-Projekt", "zweck": "Abhängigkeit von pywebview",
+     "url": "https://pythonnet.github.io/", "dateien": [("license", "pythonnet.txt", None)]},
+    {"paket": "clr_loader", "lizenz": "MIT", "rechte": "Benedikt Reinartz", "zweck": "Abhängigkeit von pythonnet",
+     "url": "https://github.com/pythonnet/clr-loader", "dateien": [("license", "clr-loader.txt", None)]},
+    {"paket": "cffi", "lizenz": "MIT-0", "rechte": "Armin Rigo, Maciej Fijalkowski und Mitwirkende",
+     "zweck": "Abhängigkeit von clr_loader", "url": "https://cffi.readthedocs.io/",
+     "dateien": [("license", "cffi.txt", None)]},
+    {"paket": "pycparser", "lizenz": "BSD-3-Clause", "rechte": "Eli Bendersky", "zweck": "Abhängigkeit von cffi",
+     "url": "https://github.com/eliben/pycparser", "dateien": [("license", "pycparser.txt", None)]},
+    {"paket": "bottle", "lizenz": "MIT", "rechte": "Marcel Hellkamp", "zweck": "Abhängigkeit von pywebview",
+     "url": "https://bottlepy.org/", "dateien": [("license", "bottle.txt", None)]},
+    {"paket": "proxy_tools", "lizenz": "BSD-2-Clause", "rechte": "Armin Ronacher, Jonathan Tushman",
+     "zweck": "Abhängigkeit von pywebview", "url": "https://github.com/jtushman/proxy_tools",
+     "dateien": [("license", "proxy-tools.txt", None)]},
+    {"paket": "typing_extensions", "lizenz": "PSF-2.0", "rechte": "Python Software Foundation",
+     "zweck": "Abhängigkeit von pywebview", "url": "https://github.com/python/typing_extensions",
+     "dateien": [("license", "typing-extensions.txt", None)]},
+]
+
 
 def _version(paket: str) -> str | None:
     try:
@@ -86,9 +114,10 @@ def _kopie(name: str) -> str:
         return ""
 
 
-def komponenten() -> list[dict]:
+def komponenten(app: bool = False) -> list[dict]:
+    """Fremdsoftware mit Version und Lizenztexten; app: dazu die Pakete der Windows-App."""
     liste = []
-    for k in KOMPONENTEN:
+    for k in KOMPONENTEN + (KOMPONENTEN_APP if app else []):
         texte = []
         for merkmal, kopie, titel in k["dateien"]:
             text = _aus_paket(k["paket"], merkmal) or _kopie(kopie)

@@ -6,7 +6,12 @@
 - Ziel, Anlass, Kunde und Notiz sind begrenzt; auch ältere, sehr lange Texte verhindern keine Abrechnung mehr.
 - Hinweise auf typische Eingabefehler: Rückreisetag „Deutschland“, kurze Reise mit Übernachtung,
   Hotelfrühstück zusammen mit Übernachtungspauschale.
+- Durchsicht 1.20.0 (Befunde 3, 5, 6, 7): „1.200“ ist 1200 (auch beim erneuten Speichern einer Reise mit 1.200 km),
+  eine ungültige Sachkontenlänge stört die Abrechnungsseite nicht, Namen sind nicht leer und höchstens 80 Zeichen lang,
+  und von den Angaben je Tag bleibt nur, was die Tagestabelle selbst sendet.
 """
+import json
+import re
 from datetime import datetime
 
 import pytest
@@ -169,3 +174,102 @@ def test_hotelfruehstueck_und_uebernachtungspauschale():
     assert "passen nicht zusammen" in warnungen(rechne(True, True))
     assert "passen nicht zusammen" not in warnungen(rechne(True, False))
     assert "passen nicht zusammen" not in warnungen(rechne(False, True))
+
+
+# ---------------------------------------------------------------- Durchsicht 1.20.0: Befunde 3, 5, 6, 7
+@pytest.mark.parametrize("text, wert", [("1.200", 1200), ("1.200,5", 1200.5), ("12.345.678", 12345678), ("1200", 1200),
+                                         ("2.50", 2.5), ("1.5", 1.5), ("0.300", 0.3), ("0,30", 0.3), ("1.2000", 1.2),
+                                         ("28", 28), ("", 0)])
+def test_zahl_mit_tausenderpunkt(text, wert):
+    from rk.db import zahl
+    assert zahl(text) == wert
+
+
+def test_zuzahlung_und_eingabefeld_passen_dazu():
+    from rk.berechnung import zuzahlung_cent
+    from rk.formate import zahl_de, zahl_eingabe
+    assert zuzahlung_cent("1.000") == 100_000 and zuzahlung_cent("2.50") == 250 and zuzahlung_cent("2,50") == 250
+    assert zahl_eingabe(1200.0) == "1200" and zahl_eingabe(1234.25) == "1234,25" and zahl_eingabe(0.3) == "0,3"
+    assert zahl_de(1200.0) == "1.200"  # Anzeige wie bisher mit Tausenderpunkt
+
+
+def test_reise_mit_1200_km_bleibt_beim_erneuten_speichern(app):
+    """Das Feld zeigte „1.200“ und las es beim Speichern als 1,2 km."""
+    admin = admin_einrichten(app)
+    reise(admin, km="1.200")
+    con = db(app)
+    rid, km = con.execute("SELECT id, km FROM reisen").fetchone()
+    assert km == 1200
+    seite = admin.get(f"/reise/{rid}").get_data(as_text=True)
+    feld = re.search(r'name="km" value="([^"]*)"', seite).group(1)
+    assert feld == "1200"
+    admin.post(f"/reise/{rid}", data={"beginn_datum": "2026-03-10", "beginn_zeit": "06:00", "ende_datum": "2026-03-10",
+                                      "ende_zeit": "20:00", "ziel": "Hamburg", "land": "Deutschland",
+                                      "anlass": "Kundentermin", "tage_json": "{}", "km": feld})
+    assert con.execute("SELECT km FROM reisen").fetchone()[0] == 1200
+
+
+def einstellung(app, schluessel):
+    return db(app).execute("SELECT wert FROM einstellungen WHERE schluessel = ?", (schluessel,)).fetchone()[0]
+
+
+def test_sachkontenlaenge_wird_geprueft_und_stoert_die_abrechnung_nicht(app):
+    admin = admin_einrichten(app)
+    reise(admin)
+    for wert in ("4,5", "1e1", "12", "vier"):
+        r = admin.post("/einstellungen", data={"sachkontenlaenge": wert, "km_satz": "0,30"}, follow_redirects=True)
+        assert "Sachkontenlänge muss eine ganze Zahl von 4 bis 8" in r.get_data(as_text=True)
+        assert einstellung(app, "sachkontenlaenge") == "4"
+    admin.post("/einstellungen", data={"sachkontenlaenge": "6", "km_satz": "0,30", "buchung_je": "quatsch",
+                                       "wj_beginn_monat": "13", "diktatkuerzel": "ABCDE", "firma": "F" * 500})
+    assert einstellung(app, "sachkontenlaenge") == "6" and einstellung(app, "buchung_je") == "reise"
+    assert einstellung(app, "wj_beginn_monat") == "1" and einstellung(app, "diktatkuerzel") == "AB"
+    assert len(einstellung(app, "firma")) == 200
+    # Ein alter, ungültiger Wert in der Datenbank (vor dieser Prüfung gespeichert) gilt als 4
+    con = db(app)
+    con.execute("UPDATE einstellungen SET wert = '4,5' WHERE schluessel = 'sachkontenlaenge'")
+    con.commit()
+    assert admin.get("/abrechnung?monat=2026-03").status_code == 200
+    assert admin.post("/abrechnung/erstellen", data={"von": "2026-03-01", "bis": "2026-03-31"}).status_code == 302
+    assert con.execute("SELECT COUNT(*) FROM abrechnungen").fetchone()[0] == 1
+
+
+def test_name_nicht_leer_und_hoechstens_80_zeichen(app):
+    admin = admin_einrichten(app)
+    r = admin.post("/profil", data={"name": "  ", "steuersatz": "42"}, follow_redirects=True)
+    assert "Bitte trag deinen Namen ein" in r.get_data(as_text=True)
+    con = db(app)
+    assert con.execute("SELECT name FROM nutzer WHERE benutzername = 'admin'").fetchone()[0] == "Max Admin"
+    admin.post("/profil", data={"name": "A" * 500, "steuersatz": "42"})
+    assert len(con.execute("SELECT name FROM nutzer WHERE benutzername = 'admin'").fetchone()[0]) == 80
+    admin.post("/benutzer", data={"benutzername": "erika", "name": "E" * 500, "rolle": "nutzer",
+                                  "passwort": "erstes-pw-123", "passwort2": "erstes-pw-123"})
+    eid, name = con.execute("SELECT id, name FROM nutzer WHERE benutzername = 'erika'").fetchone()
+    assert len(name) == 80
+    admin.post(f"/benutzer/{eid}", data={"name": "X" * 500, "rolle": "nutzer", "aktiv": "1"})
+    assert len(con.execute("SELECT name FROM nutzer WHERE id = ?", (eid,)).fetchone()[0]) == 80
+
+
+def test_tagesangaben_nur_was_die_tagestabelle_sendet(app):
+    admin = admin_einrichten(app)
+    tage = {
+        "2026-03-10": {"f": 1, "m": False, "land": ["kein", "Text"], "zf": "2,50", "fremd": "x" * 5000, "u": {"a": 1}},
+        "2026-03-11": {"land": "  Österreich\n ", "a": "ja", "zm": ["Liste"], "za": 3},
+        "2026-04-01": {"f": True},        # liegt nicht in der Reise
+        "kein-datum": {"f": True},
+        "2026-03-12": "kein Verzeichnis",
+        "2026-03-12 ": {"fremd": 1},
+    }
+    r = reise(admin, tag="2026-03-10", ende_tag="2026-03-11", laender_tageweise="1", tage_json=json.dumps(tage))
+    assert r.status_code == 302
+    gespeichert = json.loads(db(app).execute("SELECT tage_json FROM reisen").fetchone()[0])
+    assert gespeichert == {"2026-03-10": {"f": True, "m": False, "u": True, "zf": "2,50"},
+                           "2026-03-11": {"a": True, "land": "Österreich", "za": "3,00"}}
+    assert admin.get("/?wer=alle").status_code == 200
+
+
+def test_sehr_grosse_tagesangaben_bleiben_klein(app):
+    admin = admin_einrichten(app)
+    tage = {"2026-03-10": {"land": "L" * 100_000, "fremd": "9" * 100_000, "f": True, "zf": "2,50" + " " * 100_000}}
+    assert reise(admin, laender_tageweise="1", tage_json=json.dumps(tage)).status_code == 302
+    assert len(db(app).execute("SELECT tage_json FROM reisen").fetchone()[0]) < 400

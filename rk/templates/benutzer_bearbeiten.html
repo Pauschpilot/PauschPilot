@@ -14,7 +14,7 @@
   </dl>
   <div class="zeile zwei">
     <label class="feld">Name {{ tipp("benutzer.name") }} <span class="optional">steht als Reisende/r auf der Abrechnung</span>
-      <input type="text" name="name" value="{{ n.name }}" required></label>
+      <input type="text" name="name" value="{{ n.name }}" maxlength="80" required></label>
     <label class="feld">Rolle {{ tipp("benutzer.rolle") }}
       <select name="rolle" {% if selbst %}disabled{% endif %}>
         <option value="nutzer" {% if n.rolle == 'nutzer' %}selected{% endif %}>Nutzer (Mitarbeiter)</option>

@@ -1,4 +1,4 @@
-"""Betrieb auf einem einzelnen PC (Windows-Paket): Start-Link mit Ersteinrichtung, nur Anfragen an 127.0.0.1,
+"""Betrieb auf einem einzelnen PC (Windows-App oder start_lokal.py): Start-Link mit Ersteinrichtung, nur Anfragen an 127.0.0.1,
 Datenordner, Erkennung einer schon laufenden Sitzung und Wahl eines freien Ports."""
 import http.server
 import json
@@ -11,6 +11,8 @@ import pytest
 import start_lokal
 from rk import db as rkdb
 from rk import lokal
+from werkzeug.security import generate_password_hash
+
 from test_app import admin_einrichten, anmelden, db
 
 PORT = 8091
@@ -18,7 +20,7 @@ PORT = 8091
 
 @pytest.fixture()
 def lokal_app(app):
-    """PauschPilot wie im Windows-Paket; liefert (app, schlüssel des Start-Links).
+    """PauschPilot wie mit start_lokal.py gestartet; liefert (app, schlüssel des Start-Links).
     SERVER_NAME sorgt nur dafür, dass der Test-Client 127.0.0.1:8091 aufruft – wie der Browser auf dem PC."""
     app.config["SERVER_NAME"] = f"127.0.0.1:{PORT}"
     return app, lokal.einrichten(app, PORT)
@@ -29,52 +31,88 @@ def pc(app):
     return app.test_client()
 
 
-def einrichten(client, schluessel, name="Max Mustermann", neu="mein-passwort-1", neu2=None):
-    return client.post(f"/start/{schluessel}", data={"name": name, "neu": neu, "neu2": neu if neu2 is None else neu2})
+def einrichten(client, schluessel, name="Max Mustermann"):
+    return client.post(f"/start/{schluessel}", data={"name": name})
 
 
-# ---------------------------------------------------------------- Start-Link und Ersteinrichtung
+# ---------------------------------------------------------------- Start-Link: Anmeldung ohne Passwort
 
-def test_start_link_fragt_beim_ersten_start_nach_passwort(lokal_app):
+def test_erster_start_fragt_nur_nach_dem_namen(lokal_app):
     app, schluessel = lokal_app
     c = pc(app)
     r = c.get(f"/start/{schluessel}")
-    assert r.status_code == 200
-    assert "Willkommen bei PauschPilot" in r.get_data(as_text=True)
+    seite = r.get_data(as_text=True)
+    assert r.status_code == 200 and "Willkommen bei PauschPilot" in seite
+    assert 'type="password"' not in seite and "Ein Passwort brauchst du nicht" in seite
     r = einrichten(c, schluessel)
     assert r.status_code == 302 and r.location == "/einstellungen"
     assert c.get("/einstellungen").status_code == 200  # gleich angemeldet
     n = db(app).execute("SELECT * FROM nutzer WHERE benutzername = 'admin'").fetchone()
-    assert n["passwort_hash"] and not n["muss_aendern"] and n["name"] == "Max Mustermann"
-    # Danach gilt das neue Passwort ganz normal
-    c2 = pc(app)
-    assert anmelden(c2, "admin", "mein-passwort-1").status_code == 302
-    assert c2.get("/").status_code == 200
+    assert n["passwort_hash"] is None and not n["muss_aendern"] and n["name"] == "Max Mustermann"
 
 
-def test_start_link_nach_der_einrichtung_nur_noch_weiterleitung(lokal_app):
+def test_start_link_meldet_admin_ohne_passwort_an(lokal_app):
     app, schluessel = lokal_app
     einrichten(pc(app), schluessel)
     c = pc(app)
+    assert c.get("/").status_code == 302  # ohne Start-Link: zur Anmeldung
     r = c.get(f"/start/{schluessel}")
     assert r.status_code == 302 and r.location == "/"
-    assert c.get("/").status_code == 302  # nicht angemeldet: zur Anmeldung
-    r = einrichten(c, schluessel, neu="fremdes-passwort-1")
+    assert c.get("/").status_code == 200
+    assert c.get("/profil").status_code == 200  # kein Zwang, ein Passwort festzulegen
+    # Ein weiteres POST (z. B. doppelt abgeschickt) ändert den Namen nicht mehr
+    assert einrichten(pc(app), schluessel, name="Erika").status_code == 302
+    assert db(app).execute("SELECT name FROM nutzer WHERE benutzername = 'admin'").fetchone()[0] == "Max Mustermann"
+    # Mit dem Startpasswort (zufällig, kennt niemand) oder einem geratenen Passwort geht es nicht
+    assert anmelden(pc(app), "admin", "mein-passwort-1").status_code == 200
+
+
+def test_start_link_ohne_zwei_faktor_code_und_nach_reset(lokal_app):
+    """Auch mit Zwei-Faktor-Anmeldung oder nach einem Reset (muss_aendern) meldet der Start-Link direkt an."""
+    app, schluessel = lokal_app
+    einrichten(pc(app), schluessel)
+    con = db(app)
+    con.execute("UPDATE nutzer SET otp_seit = '2026-01-01', otp_geheimnis = 'JBSWY3DPEHPK3PXP' WHERE benutzername = 'admin'")
+    con.commit()
+    c = pc(app)
+    assert c.get(f"/start/{schluessel}").location == "/" and c.get("/").status_code == 200
+    rkdb.passwort_zuruecksetzen(app)
+    c = pc(app)
+    assert c.get(f"/start/{schluessel}").location == "/"
+    assert c.get("/").status_code == 200
+    assert not db(app).execute("SELECT muss_aendern FROM nutzer WHERE benutzername = 'admin'").fetchone()[0]
+
+
+def test_wer_angemeldet_ist_bleibt_angemeldet(lokal_app):
+    """Ist schon jemand anderes angemeldet (z. B. eine Assistenz am selben PC), wechselt der Start-Link nicht zu admin."""
+    app, schluessel = lokal_app
+    c = pc(app)
+    einrichten(c, schluessel)
+    # Benutzer anlegen geht auf einem PC nicht mehr – z. B. aus einer älteren Version mit ZIP übernommen
+    con = db(app)
+    con.execute("INSERT INTO nutzer (benutzername, name, rolle, passwort_hash, muss_aendern, erstellt) "
+                "VALUES ('erika', 'Erika Muster', 'assistenz', ?, 0, '2026-01-01')",
+                (generate_password_hash("erstes-pw-123"),))
+    con.commit()
+    erika = pc(app)
+    assert anmelden(erika, "erika", "erstes-pw-123").status_code == 302
+    r = erika.get(f"/start/{schluessel}")
     assert r.status_code == 302 and r.location == "/"
-    assert anmelden(pc(app), "admin", "fremdes-passwort-1").status_code == 200  # Passwort unverändert
+    uid = db(app).execute("SELECT id FROM nutzer WHERE benutzername = 'erika'").fetchone()[0]
+    with erika.session_transaction() as sitzung:
+        assert sitzung["uid"] == uid
 
 
 @pytest.mark.parametrize("felder, meldung", [
     ({"name": ""}, "deinen Namen"),
-    ({"neu": "kurz"}, "mindestens 8 Zeichen"),
-    ({"neu2": "anderes-passwort"}, "stimmen nicht überein"),
+    ({"name": "   "}, "deinen Namen"),
 ])
-def test_ersteinrichtung_prueft_eingaben(lokal_app, felder, meldung):
+def test_ersteinrichtung_prueft_den_namen(lokal_app, felder, meldung):
     app, schluessel = lokal_app
-    r = einrichten(pc(app), schluessel, **felder)
+    r = pc(app).post(f"/start/{schluessel}", data=felder)
     assert r.status_code == 200
     assert meldung in r.get_data(as_text=True)
-    assert db(app).execute("SELECT passwort_hash FROM nutzer WHERE benutzername = 'admin'").fetchone()[0] is None
+    assert db(app).execute("SELECT letzte_anmeldung FROM nutzer WHERE benutzername = 'admin'").fetchone()[0] is None
 
 
 def test_falscher_schluessel_gibt_es_nicht(lokal_app):
@@ -82,22 +120,12 @@ def test_falscher_schluessel_gibt_es_nicht(lokal_app):
     c = pc(app)
     assert c.get("/start/falsch").status_code == 404
     assert einrichten(c, "falsch").status_code == 404
-    assert db(app).execute("SELECT passwort_hash FROM nutzer WHERE benutzername = 'admin'").fetchone()[0] is None
+    assert c.get("/").status_code == 302  # nicht angemeldet
 
 
 def test_auf_dem_server_gibt_es_keinen_start_link(app):
     c = app.test_client()
     assert c.get("/start/irgendwas").status_code == 404
-
-
-def test_passwort_zuruecksetzen_fuehrt_wieder_zur_einrichtung(lokal_app):
-    app, schluessel = lokal_app
-    einrichten(pc(app), schluessel)
-    rkdb.passwort_zuruecksetzen(app)
-    c = pc(app)
-    assert "Willkommen bei PauschPilot" in c.get(f"/start/{schluessel}").get_data(as_text=True)
-    assert einrichten(c, schluessel, neu="neues-passwort-2").location == "/einstellungen"
-    assert anmelden(pc(app), "admin", "neues-passwort-2").status_code == 302
 
 
 def test_start_link_gilt_nicht_fuer_deaktiviertes_admin_konto(lokal_app):
@@ -131,13 +159,49 @@ def test_eigenes_cookie_und_texte_fuer_diesen_pc(lokal_app):
     c = pc(app)
     r = c.get("/anmelden")
     seite = r.get_data(as_text=True)
-    assert 'value="admin"' in seite and "Passwort zuruecksetzen" in seite
+    assert 'value=""' in seite and "brauchst du kein Passwort" in seite and "start_lokal.py" in seite
     assert any(k.startswith("pauschpilot-lokal=") for k in r.headers.getlist("Set-Cookie"))
     einrichten(c, schluessel)
     for pfad in ("/profil", "/hilfe", "/sicherung", "/ueber"):
         text = c.get(pfad).get_data(as_text=True)
         assert "docker-compose" not in text, pfad
     assert app.config["DATEN"] in c.get("/hilfe").get_data(as_text=True)
+
+
+@pytest.mark.parametrize("windows_app", [False, True])
+def test_auf_einem_pc_nur_fuer_dich(app, windows_app):
+    """Ohne Server gibt es nur „admin“: keine Benutzerverwaltung, kein Abmelden, keine Mitarbeiter-Auswertung."""
+    app.config["SERVER_NAME"] = f"127.0.0.1:{PORT}"
+    schluessel = lokal.einrichten(app, PORT, windows_app=windows_app)
+    c = pc(app)
+    einrichten(c, schluessel)
+    seite = c.get("/").get_data(as_text=True)
+    assert "Benutzer<small>" not in seite and ">Abmelden</button>" not in seite
+    assert "Profil und Passwort" not in seite and "Systemeinstellungen" in seite
+    assert ">Freigabe" not in seite
+    for pfad in ("/benutzer", "/benutzer/1", "/freigabe"):
+        assert c.get(pfad).status_code == 404
+    assert c.post("/benutzer/1/loeschen").status_code == 404
+    statistik = c.get("/statistik?ansicht=mitarbeiter").get_data(as_text=True)
+    assert "ansicht=mitarbeiter" not in statistik and "Benutzer anlegen" not in statistik
+    hilfe = c.get("/hilfe").get_data(as_text=True)
+    assert 'id="rollen"' not in hilfe and "Benutzer verwalten" not in hilfe and "Passwort ändern:" not in hilfe
+    assert 'id="freigabe"' not in hilfe and "Unter <strong>Freigabe</strong>" not in hilfe
+    assert c.get("/abrechnung").status_code == 200  # eigene Reisen brauchen keine Freigabe – die Abrechnung reicht
+    assert "Nur für dich" in hilfe and "Mein Handy ist weg" not in hilfe
+    profil = c.get("/profil").get_data(as_text=True)
+    assert "Auf allen anderen Geräten abmelden" not in profil and "Anmeldung auf diesem PC" in profil
+
+
+def test_auf_dem_server_bleibt_alles(app):
+    c = admin_einrichten(app)
+    seite = c.get("/").get_data(as_text=True)
+    assert "Benutzer<small>" in seite and ">Abmelden</button>" in seite and "Profil und Passwort" in seite
+    assert c.get("/benutzer").status_code == 200 and c.get("/freigabe").status_code == 200
+    assert ">Freigabe" in seite
+    assert "ansicht=mitarbeiter" in c.get("/statistik").get_data(as_text=True)
+    hilfe = c.get("/hilfe").get_data(as_text=True)
+    assert 'id="rollen"' in hilfe and "Passwort ändern:" in hilfe and "Nur für dich" not in hilfe
 
 
 def test_auf_dem_server_bleiben_die_texte(app):
@@ -223,9 +287,6 @@ def test_zweiter_start_oeffnet_nur_den_browser(tmp_path, monkeypatch, laufende_s
     assert start_lokal.main([]) == 0
     assert geoeffnet == [f"http://127.0.0.1:{laufende_sitzung}/start/abc"]
     assert "läuft schon" in capsys.readouterr().out
-    # Zurücksetzen nur, wenn PauschPilot nicht läuft
-    assert start_lokal.main(["--passwort-zuruecksetzen", "--ohne-browser"]) == 1
-    assert "zuerst das PauschPilot-Fenster schließen" in capsys.readouterr().out
 
 
 def test_freier_port_wird_gesucht(app):

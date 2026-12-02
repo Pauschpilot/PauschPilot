@@ -19,7 +19,7 @@
     </dl>
     <div class="zeile zwei">
       <label class="feld">Dein Name {{ tipp("profil.name") }} <span class="optional">steht als Reisende/r auf der Abrechnung</span>
-        <input type="text" name="name" value="{{ n.name }}" autocomplete="name" required></label>
+        <input type="text" name="name" value="{{ n.name }}" maxlength="80" autocomplete="name" required></label>
       {% if ist_unternehmer %}
       <label class="feld">Dein Steuersatz in % {{ tipp("profil.steuersatz") }} <span class="optional">nur für die Schätzung in der Statistik</span>
         <input type="text" name="steuersatz" value="{{ n.steuersatz }}" inputmode="decimal"></label>
@@ -36,7 +36,14 @@
   </form>
 </section>
 
-{% if not n.ms_nur %}
+{% if LOKAL and ist_admin %}
+<section class="abschnitt karte" id="passwort">
+  <h2>Anmeldung auf diesem PC</h2>
+  <p>Ein Passwort brauchst du hier nicht: Wer PauschPilot auf diesem PC {% if LOKAL_APP %}über das Startmenü{% else %}mit start_lokal.py{% endif %}
+    öffnet, ist als „admin“ angemeldet. Deine Daten schützt die Anmeldung an {% if LOKAL_APP %}Windows – andere Windows-Benutzer{% else %}deinem Benutzerkonto – andere Benutzer{% endif %} dieses PCs kommen
+    nicht an PauschPilot heran.</p>
+</section>
+{% elif not n.ms_nur %}
 <section class="abschnitt karte" id="passwort">
   <h2>Passwort ändern</h2>
   <form method="post" action="{{ url_for('rk.passwort_aendern') }}">{{ csrf_feld() }}
@@ -51,9 +58,7 @@
     </div>
     <button class="knopf {{ 'knopf-haupt' if n.muss_aendern }}" type="submit">Passwort ändern</button>
   </form>
-  {% if ist_admin and LOKAL %}
-  <p class="hilfe">Passwort vergessen? PauschPilot schließen und im Programmordner „PauschPilot Passwort zuruecksetzen“ doppelklicken – dann legst du im Browser ein neues fest.</p>
-  {% elif ist_admin %}
+  {% if ist_admin %}
   <p class="hilfe">Passwort vergessen? In der docker-compose.yml <code>RK_PASSWORT_ZURUECKSETZEN: "ja"</code> eintragen und das Projekt neu starten –
     dann gilt für das Konto „admin“ wieder das Startpasswort. Danach die Zeile wieder entfernen.</p>
   {% elif ist_unternehmer %}
@@ -84,7 +89,7 @@
   </form>
   <p class="hilfe">Neue Codes ersetzen die bisherigen. Handy verloren und keine Codes mehr?
     {% if ist_admin %}Ein anderer Unternehmer kann die Zwei-Faktor-Anmeldung unter „Benutzer“ zurücksetzen. Gibt es keinen,
-    hilft {% if LOKAL %}„PauschPilot Passwort zuruecksetzen“ im Programmordner{% else %}<code>RK_PASSWORT_ZURUECKSETZEN</code> (siehe README, Abschnitt Passwort){% endif %} – das schaltet sie für „admin“ mit aus.
+    hilft <code>RK_PASSWORT_ZURUECKSETZEN</code> (siehe README, Abschnitt Passwort) – das schaltet sie für „admin“ mit aus.
     {% elif ist_unternehmer %}Ein anderer Unternehmer kann die Zwei-Faktor-Anmeldung unter „Benutzer“ zurücksetzen.
     {% else %}Dein Arbeitgeber kann die Zwei-Faktor-Anmeldung unter „Benutzer“ zurücksetzen.{% endif %}</p>
   {% else %}
@@ -96,6 +101,7 @@
 </section>
 {% endif %}
 
+{% if not LOKAL %}
 <section class="abschnitt karte" id="anmeldungen">
   <h2>Anmeldungen</h2>
   {% if n.ms_adresse %}<p><strong>Anmeldung mit Microsoft:</strong> {{ n.ms_adresse }}.
@@ -109,6 +115,7 @@
     <button class="knopf" type="submit"{% if not andere_anmeldungen %} disabled{% endif %}>Auf allen anderen Geräten abmelden</button>
   </form>
 </section>
+{% endif %}
 
 <section class="abschnitt karte" id="unterschrift">
   <h2>Unterschrift</h2>

@@ -1,0 +1,16 @@
+# PauschPilot – Pakete nur für die Windows-App (Setup): das eigene Fenster mit Microsoft Edge WebView2 (rk/fenster.py).
+# Sie kommen nicht auf den Server. Feste Versionen wie in requirements.txt; Updates nur bewusst,
+# mit Tests und einem Test unter Windows. Bei pywebview außerdem die Hinweise oben in rk/fenster.py beachten.
+# Kommt ein Paket dazu oder ändert sich eine Lizenz: rk/lizenzen.py (KOMPONENTEN_APP) und rk/daten/lizenzen/ pflegen.
+
+# Direkt von PauschPilot genutzt
+pywebview==6.2.1
+
+# Indirekt (in Klammern: von wem)
+bottle==0.13.5              # (pywebview)
+proxy_tools==0.1.0          # (pywebview) – gibt es nur als Quellpaket; paket_bauen.py baut daraus das Paket
+typing_extensions==4.16.0   # (pywebview)
+pythonnet==3.2.1            # (pywebview: Windows Forms und WebView2 über .NET)
+clr_loader==0.3.1           # (pythonnet)
+cffi==2.1.1                 # (clr_loader)
+pycparser==3.12             # (cffi)

@@ -23,7 +23,7 @@
     <label class="feld">Passwort {{ tipp("anmelden.passwort") }}
       <input type="password" name="passwort" {% if benutzername %}autofocus{% endif %} required autocomplete="current-password">
     </label>
-    {% if LOKAL %}<p class="hilfe">Passwort für „admin“ vergessen? PauschPilot schließen und im Programmordner „PauschPilot Passwort zuruecksetzen“ doppelklicken.</p>
+    {% if LOKAL %}<p class="hilfe">Du bist „admin“? Dann brauchst du kein Passwort: {% if LOKAL_APP %}PauschPilot im Startmenü öffnen{% else %}PauschPilot mit start_lokal.py neu starten{% endif %} – dann bist du angemeldet.</p>
     {% else %}<p class="hilfe">Noch kein Zugang? Den bekommst du von deinem Arbeitgeber bzw. vom Administrator.</p>{% endif %}
     <button class="knopf knopf-haupt" type="submit">Anmelden</button>
     {% if entra_aktiv() %}

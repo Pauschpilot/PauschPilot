@@ -18,12 +18,12 @@
         <li><a href="#start">So geht es los</a></li>
         <li><a href="#reise">Reise erfassen</a></li>
         <li><a href="#status">Status und Ampel</a></li>
-        {% if ist_pruefer %}<li><a href="#freigabe">Freigabe</a></li>{% endif %}
+        {% if ist_pruefer and not LOKAL %}<li><a href="#freigabe">Freigabe</a></li>{% endif %}
         <li><a href="#abrechnung">Abrechnung und Erstattung</a></li>
         <li><a href="#bewirtung">Bewirtungsbelege</a></li>
         <li><a href="#statistik">Statistik</a></li>
-        <li><a href="#konto">Profil und Passwort</a></li>
-        <li><a href="#rollen">Rollen{% if ist_unternehmer %} und Benutzer{% endif %}</a></li>
+        <li><a href="#konto">Profil{% if not LOKAL %} und Passwort{% endif %}</a></li>
+        {% if not LOKAL %}<li><a href="#rollen">Rollen{% if ist_unternehmer %} und Benutzer{% endif %}</a></li>{% endif %}
         {% if ist_unternehmer %}
         <li><a href="#einstellungen">Systemeinstellungen</a></li>
         <li><a href="#pauschalen">Pauschalen</a></li>
@@ -41,21 +41,54 @@
       Steuerliche Einzelfälle klärt sie nicht – dafür ist dein Steuerberater da.</p>
     <p class="hilfe-leer" id="hilfe-leer" hidden>Dazu steht nichts in der Hilfe. Versuch ein anderes Wort oder schau unter „Häufige Fragen“.</p>
 
-    {# ------------------------------------------------------------ Betrieb auf einem einzelnen PC (Windows-Paket) #}
-    {% if LOKAL %}
+    {# ------------------------------------------------------------ Betrieb auf einem einzelnen PC (Windows-App oder start_lokal.py aus dem Quellcode) #}
+    {% if LOKAL and LOKAL_APP %}
     <section class="hilfe-abschnitt" id="dieser-pc">
       <h2>PauschPilot auf diesem PC</h2>
       <ul class="liste-punkte">
-        <li><strong>Starten:</strong> Im Programmordner „PauschPilot starten“ doppelklicken. Der Browser öffnet sich von selbst.
+        <li><strong>Starten:</strong> Im Startmenü oder auf dem Desktop „PauschPilot“ anklicken. PauschPilot öffnet sich in einem eigenen
+          Fenster. Läuft es schon, kommt das Fenster nach vorn.</li>
+        <li><strong>Im Fenster:</strong> PDFs und Belegfotos öffnen sich in einem weiteren Fenster. Downloads wie die DATEV-Datei oder
+          die Sicherung fragen, wo du sie speichern möchtest. Links zu anderen Seiten (zum Beispiel pauschpilot.de) öffnen deinen
+          Browser. Ein Rechtsklick bietet Kopieren, Einfügen, Drucken und Zurück; Strg+P druckt, Strg und Mausrad zoomen.
+          PauschPilot ist nur an diesem PC erreichbar, nicht im Netzwerk und nicht vom Handy aus. Fotos von Rechnungen lädst du
+          deshalb am PC hoch.</li>
+        <li><strong>Beenden:</strong> Das Fenster von PauschPilot schließen. Fehlt auf dem PC die „Microsoft Edge WebView2 Runtime“,
+          öffnet sich PauschPilot stattdessen im Browser – dann beendest du es mit einem Rechtsklick auf das PauschPilot-Symbol
+          unten rechts an der Uhr → „Beenden“.</li>
+        <li><strong>Deine Daten</strong> liegen getrennt vom Programm in <code>{{ config.DATEN }}</code>.
+          {% if ist_unternehmer %}Lade unter <a href="{{ url_for('rk.sicherung') }}">Sicherung und Protokoll</a> regelmäßig die Sicherung herunter
+          und leg sie woanders ab.{% endif %}</li>
+        <li><strong>Neue Version:</strong> {% if ist_unternehmer %}Sicherung herunterladen, dann {% endif %}das neue Setup ausführen. Es beendet
+          PauschPilot vorher selbst; deine Daten bleiben erhalten.</li>
+        <li><strong>Anmelden:</strong> Ein Passwort brauchst du nicht – wer PauschPilot über das Startmenü öffnet, ist als „admin“
+          angemeldet. Deine Daten schützt die Anmeldung an Windows.</li>
+        <li><strong>Nur für dich:</strong> Benutzerverwaltung und Abmelden gibt es auf einem einzelnen PC nicht. Sollen auch Mitarbeiter
+          Reisen erfassen, läuft PauschPilot auf einem Server im Büro (siehe <a href="{{ KONTAKT.website }}" rel="noopener noreferrer" target="_blank">{{ KONTAKT.website_anzeige }}</a>).</li>
+        <li><strong>Deinstallieren:</strong> In den Windows-Einstellungen unter „Apps“ → „Installierte Apps“ bei PauschPilot „Deinstallieren“
+          wählen. Deine Daten bleiben dabei erhalten – lösch den Datenordner nur, wenn du die Abrechnungen und Belege nicht mehr
+          aufbewahren musst.</li>
+        <li><strong>Etwas klappt nicht?</strong> Die Datei <code>pauschpilot.log</code> im Datenordner enthält die Meldungen seit dem letzten
+          Start. Häng sie gern an deine Nachricht an <a href="{{ KONTAKT.mailto }}">{{ KONTAKT.email }}</a>.</li>
+      </ul>
+    </section>
+    {% elif LOKAL %}
+    <section class="hilfe-abschnitt" id="dieser-pc">
+      <h2>PauschPilot auf diesem PC</h2>
+      <ul class="liste-punkte">
+        <li><strong>Starten:</strong> Im Programmordner <code>python start_lokal.py</code> ausführen. Der Browser öffnet sich von selbst.
           Läuft PauschPilot schon, öffnet sich nur der Browser.</li>
-        <li><strong>Beenden:</strong> Das Fenster von PauschPilot schließen. Solange es offen ist, erreichst du PauschPilot im Browser –
-          nur an diesem PC, nicht im Netzwerk und nicht vom Handy aus. Fotos von Rechnungen lädst du deshalb am PC hoch.</li>
+        <li><strong>Beenden:</strong> Das Konsolenfenster schließen oder dort Strg+C drücken. Solange PauschPilot läuft, erreichst du es im
+          Browser – nur an diesem PC, nicht im Netzwerk und nicht vom Handy aus. Fotos von Rechnungen lädst du deshalb am PC hoch.</li>
         <li><strong>Deine Daten</strong> liegen getrennt vom Programmordner in <code>{{ config.DATEN }}</code>.
           {% if ist_unternehmer %}Lade unter <a href="{{ url_for('rk.sicherung') }}">Sicherung und Protokoll</a> regelmäßig die Sicherung herunter
           und leg sie woanders ab.{% endif %}</li>
-        <li><strong>Neue Version:</strong> {% if ist_unternehmer %}Sicherung herunterladen, {% endif %}PauschPilot beenden, das neue ZIP entpacken und
-          von dort starten. Den alten Programmordner kannst du danach löschen – deine Daten bleiben erhalten.</li>
-        <li><strong>Passwort vergessen</strong> (Konto „admin“): PauschPilot schließen und im Programmordner „PauschPilot Passwort zuruecksetzen“ doppelklicken. Danach legst du im Browser ein neues Passwort fest.</li>
+        <li><strong>Neue Version:</strong> {% if ist_unternehmer %}Sicherung herunterladen, {% endif %}PauschPilot beenden, den neuen Stand
+          in den Programmordner holen und wieder starten. Deine Daten bleiben erhalten.</li>
+        <li><strong>Anmelden:</strong> Ein Passwort brauchst du nicht – wer PauschPilot mit <code>start_lokal.py</code> startet, ist als
+          „admin“ angemeldet. Deine Daten schützt die Anmeldung an deinem Benutzerkonto.</li>
+        <li><strong>Nur für dich:</strong> Benutzerverwaltung und Abmelden gibt es auf einem einzelnen PC nicht. Sollen auch Mitarbeiter
+          Reisen erfassen, läuft PauschPilot auf einem Server im Büro (siehe <a href="{{ KONTAKT.website }}" rel="noopener noreferrer" target="_blank">{{ KONTAKT.website_anzeige }}</a>).</li>
       </ul>
     </section>
     {% endif %}
@@ -66,16 +99,16 @@
       {% if ist_unternehmer %}
       <h3>Einmal einrichten</h3>
       <ol class="hilfe-schritte">
-        <li>Im Konto-Menü oben rechts unter <strong>Profil und Passwort</strong> deinen Namen und deinen Steuersatz eintragen.
+        <li>Im Konto-Menü oben rechts unter <strong>Profil{% if not LOKAL %} und Passwort{% endif %}</strong> deinen Namen und deinen Steuersatz eintragen.
           Der Name steht auf deinen Abrechnungen, der Steuersatz dient nur der Statistik.</li>
         <li>Unter <strong>Systemeinstellungen</strong> Firma, Logos, Abrechnungsart, Konten und die DATEV-Nummern eintragen
           (siehe <a href="#einstellungen">Systemeinstellungen</a>).</li>
-        <li>Unter <strong>Benutzer</strong> für jeden Mitarbeiter einen Zugang anlegen. Wer dir die Freigaben abnehmen soll,
-          bekommt die Rolle <strong>Assistenz</strong>.</li>
+        {% if not LOKAL %}<li>Unter <strong>Benutzer</strong> für jeden Mitarbeiter einen Zugang anlegen. Wer dir die Freigaben abnehmen soll,
+          bekommt die Rolle <strong>Assistenz</strong>.</li>{% endif %}
       </ol>
       <h3>Jeden Monat</h3>
-      <ol class="hilfe-schritte" start="4">
-        <li>Unter <strong>Freigabe</strong> die festgeschriebenen Reisen der Mitarbeiter prüfen und freigeben (oder das der Assistenz überlassen).</li>
+      <ol class="hilfe-schritte" start="{{ 3 if LOKAL else 4 }}">
+        {% if not LOKAL %}<li>Unter <strong>Freigabe</strong> die festgeschriebenen Reisen der Mitarbeiter prüfen und freigeben (oder das der Assistenz überlassen).</li>{% endif %}
         <li>Unter <strong>Abrechnung</strong> Person und Monat wählen, die PDF-Vorschau ansehen und <strong>Abrechnung erstellen</strong>.</li>
         <li>„beides als ZIP“ herunterladen und dem Steuerberater geben; das PDF ablegen. Mit hinterlegter Unterschrift ist es schon
           unterschrieben, sonst unterschreibst du es von Hand.</li>
@@ -208,8 +241,8 @@
         Inhalt für das Finanzamt nachvollziehbar bleiben muss (GoBD). Jeder Schritt steht im <strong>Verlauf</strong> unten auf der Reise-Seite – mit Datum und Namen.</p>
     </section>
 
-    {# ------------------------------------------------------------ Freigabe #}
-    {% if ist_pruefer %}
+    {# ------------------------------------------------------------ Freigabe (Reisen der Mitarbeiter; nicht auf einem einzelnen PC) #}
+    {% if ist_pruefer and not LOKAL %}
     <section class="hilfe-abschnitt" id="freigabe">
       <h2>Freigabe</h2>
       <p>Die Seite <strong>Freigabe</strong> im Hauptmenü sammelt alle festgeschriebenen Reisen der Mitarbeiter, nach Person sortiert,
@@ -322,7 +355,8 @@
     <section class="hilfe-abschnitt" id="statistik">
       <h2>Statistik</h2>
       <p>Je Jahr – bzw. je Wirtschaftsjahr, wenn es nicht im Januar beginnt (z. B. „2026/27“ für Juli 2026 bis Juni 2027):
-        Pauschalen je Monat, Reisetage nach Art, die häufigsten Reiseziele und Länder. Eine Reise zählt im Monat ihrer Rückkehr. Darunter die Bewirtungen:
+        Pauschalen je Monat, Reisetage nach Art, die häufigsten Reiseziele und Länder. Eine Reise zählt im Monat ihrer Rückkehr.
+        Bei einem Wirtschaftsjahr, das nicht im Januar beginnt, schaltest du oben mit „Nach Kalenderjahr anzeigen“ auf das Kalenderjahr um und wieder zurück. Darunter die Bewirtungen:
         Bewirtungskosten mit Trinkgeld, Personen am Tisch, Durchschnitt je Person, Kosten je Monat und die häufigsten Lokale.
         Stornierte Belege zählen nicht mit.
         {% if ist_unternehmer %}Als Unternehmer siehst du zusätzlich, wie viel Steuern dir die Pauschalen sparen – eine Schätzung mit dem Steuersatz
@@ -332,13 +366,14 @@
 
     {# ------------------------------------------------------------ Konto #}
     <section class="hilfe-abschnitt" id="konto">
-      <h2>Profil und Passwort</h2>
+      <h2>Profil{% if not LOKAL %} und Passwort{% endif %}</h2>
       <p>Das Konto-Menü öffnet sich mit dem Kreis mit deinen Initialen oben rechts.</p>
       <ul class="liste-punkte">
         <li><strong>Name:</strong> steht als reisende Person auf jeder Abrechnung.</li>
         <li><strong>Hinweise (i):</strong> Hinter den Eingabefeldern steht ein kleines (i). Antippen oder mit der Maus darauf zeigen erklärt kurz,
           was in das Feld gehört. Mit „Hinweise (i) an den Eingabefeldern anzeigen“ im Profil schaltest du sie für dich aus oder wieder ein.</li>
         {% if ist_unternehmer %}<li><strong>Steuersatz:</strong> dein Grenzsteuersatz für die Schätzung der Steuerersparnis in der Statistik (Standard 40 %).</li>{% endif %}
+        {% if not LOKAL %}
         <li><strong>Passwort ändern:</strong> mindestens 8 Zeichen. Danach musst du dich auf anderen Geräten neu anmelden.
           Mit dem Augensymbol im Passwortfeld siehst du, was du getippt hast; ein zweiter Klick verdeckt es wieder.</li>
         <li><strong>Zwei-Faktor-Anmeldung:</strong> freiwillig, aber empfohlen. Unter „Einrichten“ scannst du einen QR-Code mit einer Authenticator-App
@@ -351,21 +386,26 @@
         <li><strong>Anmeldungen:</strong> Abmelden wirkt sofort, auch wenn jemand dein Anmelde-Cookie kopiert hätte. Im Profil siehst du, auf wie vielen
           anderen Geräten oder Browsern du noch angemeldet bist, und meldest dich mit „Auf allen anderen Geräten abmelden“ dort ab –
           praktisch, wenn du dich auf einem fremden Rechner angemeldet hast. Nach 30 Tagen ohne Nutzung läuft eine Anmeldung von selbst ab.</li>
+        {% endif %}
         <li><strong>Unterschrift:</strong> Foto oder Scan deiner Unterschrift hochladen (PNG oder JPG). PauschPilot schneidet den Rand ab und macht den
           Hintergrund durchsichtig. Sie kommt nur auf Abrechnungen und Bewirtungsbelege; dem stimmst du beim Hochladen zu. Mit „Zustimmung zurückziehen
           und Unterschrift löschen“ ist sie jederzeit wieder weg (für eine neue erst die alte löschen); fertige Abrechnungen und Belege behalten sie.</li>
+        {% if LOKAL %}<li><strong>Anmelden:</strong> Ein Passwort brauchst du auf diesem PC nicht (siehe
+          <a href="#dieser-pc">PauschPilot auf diesem PC</a>).</li>
+        {% else %}
         <li><strong>Passwort vergessen:</strong> {% if ist_unternehmer %}Einem Mitarbeiter gibst du unter „Benutzer“ → Bearbeiten ein neues Startpasswort.
-          Hast du selbst als einziger Unternehmer dein Passwort vergessen, {% if LOKAL %}schließ PauschPilot und starte im Programmordner
-          „PauschPilot Passwort zuruecksetzen“; danach legst du im Browser ein neues Passwort fest.{% else %}hilft der Eintrag <code>RK_PASSWORT_ZURUECKSETZEN</code> in der
+          Hast du selbst als einziger Unternehmer dein Passwort vergessen, hilft der Eintrag <code>RK_PASSWORT_ZURUECKSETZEN</code> in der
           <code>docker-compose.yml</code> (siehe README, Abschnitt Passwort). Er wirkt einmal; danach die Zeile wieder auskommentieren
-          und neu starten, bis dahin zeigt PauschPilot oben ein rotes Band.{% endif %}{% else %}Ein Unternehmer gibt dir unter „Benutzer“ ein neues Startpasswort.
+          und neu starten, bis dahin zeigt PauschPilot oben ein rotes Band.{% else %}Ein Unternehmer gibt dir unter „Benutzer“ ein neues Startpasswort.
           Bei der nächsten Anmeldung legst du ein eigenes fest.{% endif %}</li>
         <li><strong>Anmeldung gesperrt:</strong> Nach fünf falschen Passwörtern ist die Anmeldung von diesem Gerät aus eine Minute gesperrt,
           bei weiteren Fehlversuchen jeweils doppelt so lange (höchstens eine Stunde). Die Meldung nennt die Uhrzeit, ab der es wieder geht.
           Von einem anderen Gerät aus kannst du dich weiter anmelden.</li>
+        {% endif %}
       </ul>
     </section>
 
+{% if not LOKAL %}
     {# ------------------------------------------------------------ Rollen #}
     <section class="hilfe-abschnitt" id="rollen">
       <h2>Rollen{% if ist_unternehmer %} und Benutzer{% endif %}</h2>
@@ -398,6 +438,7 @@
       </ul>
       {% endif %}
     </section>
+    {% endif %}
 
     {% if ist_unternehmer %}
     {# ------------------------------------------------------------ Einstellungen #}
@@ -478,14 +519,15 @@
         <li><strong>Rückkehr genau um 0:00 Uhr:</strong> Der Tag davor zählt als voller Tag, der neue Kalendertag nicht mehr (Grenzfall).</li>
         <li><strong>Zwei Reisen am selben Tag:</strong> Die Zeiten werden zusammengerechnet (Überschneidungen zählen nur einmal), es gibt die Pauschale nur einmal – den höheren Betrag.
           Die Mahlzeiten beider Reisen kürzen diese eine Pauschale, egal, bei welcher Reise du sie anhakst. Rechts im Ergebnis steht dann, mit welcher Reise der Tag verrechnet wurde.
-          Überschneiden sich zwei Reisen zeitlich, erscheint ein Hinweis – oft ist eine Reise doppelt erfasst.</li>
+          Überschneiden sich zwei Reisen zeitlich, erscheint ein Hinweis – oft ist eine Reise doppelt erfasst.
+          Ist bei schon festgeschriebenen Reisen für einen Tag zu viel angesetzt, nennen alle Reisen dieses Tages den Betrag. Storniere dann die genannten Reisen und erfasse sie als Kopie neu.</li>
         <li><strong>Zeitumstellung:</strong> Am letzten Sonntag im März und im Oktober zählt die echte Zeit. Wer dort von 0 bis 8:30 Uhr unterwegs ist, war im März nur 7,5 Stunden weg, im Oktober 9,5 Stunden.</li>
         <li><strong>Übernachtungspauschale</strong> (Nacht ohne Hotelrechnung) nur bei Erstattung an Arbeitnehmer{% if satz %}, Inland {{ satz.nacht|euro }}{% endif %} – nicht, wenn die Unterkunft
           kostenlos gestellt wurde, auch über einen Kunden, und nicht für Nächte im Fahrzeug.</li>
         <li><strong>Eigener Pkw:</strong> {{ km|euro }} je gefahrenem Kilometer. Mehr als 0,30 € ist nur mit Nachweis der Gesamtkosten des Autos steuerfrei.</li>
         <li><strong>Dreimonatsfrist:</strong> Bist du länger als drei Monate regelmäßig (an mindestens drei Tagen pro Woche) am selben Ort tätig, gibt es danach
           keine Pauschale mehr – bis du dort mindestens vier Wochen nicht warst. PauschPilot prüft das je Tag, auch bei einer einzelnen langen Reise, markiert die
-          Tage nach Ablauf der drei Monate und nennt den Betrag. Es kürzt aber nicht selbst – das klärst du mit dem Steuerberater.
+          Tage nach Ablauf der drei Monate und nennt den Betrag, auch bei schon festgeschriebenen Reisen. Es kürzt aber nicht selbst – das klärst du mit dem Steuerberater.
           „Derselbe Ort“ ist für PauschPilot dasselbe Reiseziel; schreib es deshalb immer gleich.</li>
       </ul>
     </section>
@@ -543,17 +585,19 @@
             Nach der Korrektur die Abrechnung stornieren und neu erstellen.</p></details>
         <details class="frage"><summary>Im Januar fehlen die neuen Auslandssätze.</summary>
           <p>Unter „Pauschalen“ das neue Jahr als Kopie anlegen und die Werte aus dem neuen BMF-Schreiben eintragen. Bis dahin rechnet PauschPilot mit dem Vorjahr und weist darauf hin.</p></details>
-        <details class="frage"><summary>Ein Mitarbeiter hat das Unternehmen verlassen.</summary>
-          <p>Unter „Benutzer“ den Zugang deaktivieren. Seine Reisen und Abrechnungen bleiben erhalten und lassen sich weiter abrechnen.</p></details>
+        {% if not LOKAL %}<details class="frage"><summary>Ein Mitarbeiter hat das Unternehmen verlassen.</summary>
+          <p>Unter „Benutzer“ den Zugang deaktivieren. Seine Reisen und Abrechnungen bleiben erhalten und lassen sich weiter abrechnen.</p></details>{% endif %}
         {% endif %}
+        {% if not LOKAL %}
         <details class="frage"><summary>Mein Handy ist weg – wie komme ich ohne Code hinein?</summary>
           <p>Gib bei der Anmeldung statt des Codes einen deiner Wiederherstellungscodes ein. Danach im Profil die Zwei-Faktor-Anmeldung ausschalten
             und mit dem neuen Handy neu einrichten. Sind keine Codes mehr da, {% if ist_unternehmer %}setzt ein anderer Unternehmer sie unter „Benutzer“ zurück
-            (als einziger Unternehmer mit dem Konto „admin“ hilft {% if LOKAL %}„PauschPilot Passwort zuruecksetzen“ im Programmordner{% else %}<code>RK_PASSWORT_ZURUECKSETZEN</code>, siehe README{% endif %}){% else %}setzt dein Arbeitgeber sie unter
+            {% if not LOKAL %}(als einziger Unternehmer mit dem Konto „admin“ hilft <code>RK_PASSWORT_ZURUECKSETZEN</code>, siehe README){% endif %}{% else %}setzt dein Arbeitgeber sie unter
             „Benutzer“ zurück{% endif %}.</p></details>
         <details class="frage"><summary>Der Code aus der App wird nicht angenommen.</summary>
           <p>Nimm den gerade angezeigten Code (er wechselt alle 30 Sekunden) und prüf, ob die Uhrzeit am Handy automatisch gestellt wird.
             Ein Code gilt nur einmal.{% if ist_unternehmer %} Liegt es an allen Handys, stimmt vermutlich die Uhr des {% if LOKAL %}PCs{% else %}Servers{% endif %} nicht.{% endif %}</p></details>
+        {% endif %}
         <details class="frage"><summary>Ich habe einen Fehler gefunden oder wünsche mir eine Funktion.</summary>
           <p>Schreib an <a href="{{ KONTAKT.mailto }}">{{ KONTAKT.email }}</a> – auch wenn du PauschPilot an dein Unternehmen anpassen lassen möchtest.
             Die Anleitung und die Pauschalen fürs neue Jahr findest du auf <a href="{{ KONTAKT.website }}" rel="noopener noreferrer" target="_blank">{{ KONTAKT.website_anzeige }}</a>.</p></details>

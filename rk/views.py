@@ -48,6 +48,7 @@ OFFEN = {"rk.anmelden", "rk.anmelden_code", "rk.microsoft_start", "rk.microsoft_
 OHNE_PASSWORTWECHSEL = {"rk.profil", "rk.passwort_aendern", "rk.abmelden", "rk.ueber", "rk.hilfe",
                         "rk.unterschrift_bild"}
 BENUTZERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,31}$")
+NAME_MAX = 80  # Name einer Person (steht auf Abrechnungen und Belegen)
 
 
 def startpasswort() -> str:
@@ -102,6 +103,17 @@ def nur_unternehmer(f):
     def huelle(*args, **kwargs):
         if not ist_unternehmer():
             abort(403)
+        return f(*args, **kwargs)
+    return huelle
+
+
+def nicht_auf_einem_pc(f):
+    """Benutzerverwaltung und die Freigabe-Liste für Reisen von Mitarbeitern gibt es nur auf dem Server – auf einem
+    einzelnen PC (rk/lokal.py) arbeitet nur „admin“; seine eigenen Reisen brauchen keine Freigabe."""
+    @wraps(f)
+    def huelle(*args, **kwargs):
+        if current_app.config.get("LOKAL"):
+            abort(404)
         return f(*args, **kwargs)
     return huelle
 
@@ -312,45 +324,45 @@ def anmelden():
         return render_template("anmelden.html", benutzername=benutzername)
     for schluessel in ("zf_uid", "zf_pw_v", "zf_zeit", "zf_weiter"):
         session.pop(schluessel, None)
-    # Auf einem einzelnen PC meldet sich meist nur „admin“ an – der Name steht dann schon da
-    return render_template("anmelden.html", benutzername=ADMIN if current_app.config.get("LOKAL") else "")
+    # Auf einem einzelnen PC braucht „admin“ diese Seite nicht (Start-Link) – hier melden sich andere Benutzer an
+    return render_template("anmelden.html", benutzername="")
 
 
 # ---------------------------------------------------------------- Betrieb auf einem einzelnen PC: Start-Link
-# Nur im Windows-Paket (rk/lokal.py): Beim Start öffnet sich der Browser mit /start/<schlüssel>. Hat das Konto
-# „admin“ noch kein eigenes Passwort (erster Start oder „Passwort zurücksetzen“), legst du es hier fest und bist
-# danach angemeldet. Sonst geht es weiter zur Übersicht bzw. zur Anmeldung. Auf einem Server gibt es die Seite nicht.
+# Nur ohne Server (rk/lokal.py): Beim Start öffnet sich das Fenster bzw. der Browser mit /start/<schlüssel>. Den
+# Schlüssel erzeugt jeder Start neu, und nur wer PauschPilot auf diesem PC gestartet hat, kennt ihn – er ersetzt für
+# das Konto „admin“ Passwort und Zwei-Faktor-Code. Beim allerersten Start fragt die Seite nur nach dem Namen. Ist
+# schon jemand angemeldet (z. B. eine Assistenz am selben PC), bleibt es dabei. Auf einem Server gibt es die Seite nicht.
 @bp.route("/start/<schluessel>", methods=["GET", "POST"])
 def lokal_start(schluessel):
     if not lokal.schluessel_stimmt(current_app, schluessel):
         abort(404)
     con = verbindung()
     n = con.execute("SELECT * FROM nutzer WHERE benutzername = ?", (ADMIN,)).fetchone()
-    if n is None or n["passwort_hash"] or not n["aktiv"]:
+    if n is None or not n["aktiv"] or _schon_angemeldet():
         return redirect(url_for("rk.uebersicht"))
-    if request.method == "POST":
-        name = _einzeilig(request.form.get("name", ""))[:80]
-        neu = request.form.get("neu", "")
-        fehler = None
+    if n["letzte_anmeldung"] is None:  # allererster Start: nur den Namen erfragen
+        if request.method != "POST":
+            return render_template("lokal_start.html", name=n["name"] or "")
+        name = _einzeilig(request.form.get("name", ""))[:NAME_MAX]
         if not name:
-            fehler = "Bitte trag deinen Namen ein – er steht auf deinen Abrechnungen."
-        elif len(neu) < 8:
-            fehler = "Das Passwort muss mindestens 8 Zeichen lang sein."
-        elif neu != request.form.get("neu2", ""):
-            fehler = "Die beiden Passwörter stimmen nicht überein."
-        if fehler:
-            flash(fehler, "fehler")
+            flash("Bitte trag deinen Namen ein – er steht auf deinen Abrechnungen.", "fehler")
             return render_template("lokal_start.html", name=name)
-        con.execute("UPDATE nutzer SET name = ?, passwort_hash = ?, passwort_version = passwort_version + 1, "
-                    "muss_aendern = 0 WHERE id = ?", (name, generate_password_hash(neu), n["id"]))
-        sitzung.alle_beenden(n["id"])
+        con.execute("UPDATE nutzer SET name = ?, muss_aendern = 0 WHERE id = ?", (name, n["id"]))
         n = con.execute("SELECT * FROM nutzer WHERE id = ?", (n["id"],)).fetchone()
-        _protokoll_fuer(dict(n), "Passwort festgelegt (Start auf diesem PC)")
-        con.commit()
         antwort = _anmelden_abschliessen(n, url_for("rk.einstellungen_seite"), "Start auf diesem PC")
         flash("Willkommen bei PauschPilot! Trag jetzt deine Firmendaten ein.", "ok")  # nach dem Leeren der Sitzung
         return antwort
-    return render_template("lokal_start.html", name=n["name"] or "")
+    if n["muss_aendern"]:  # ein Passwort braucht „admin“ auf diesem PC nicht
+        con.execute("UPDATE nutzer SET muss_aendern = 0 WHERE id = ?", (n["id"],))
+        n = con.execute("SELECT * FROM nutzer WHERE id = ?", (n["id"],)).fetchone()
+    return _anmelden_abschliessen(n, url_for("rk.uebersicht"), "Start auf diesem PC")
+
+
+def _schon_angemeldet() -> bool:
+    """Gibt es in diesem Browser bzw. Fenster schon eine gültige Anmeldung (wie in anmeldung_pruefen)?"""
+    n = _nutzer(session.get("uid"))
+    return bool(n and n["aktiv"] and session.get("pw_v") == n["passwort_version"] and sitzung.gueltig(n["id"]))
 
 
 ZWEITER_SCHRITT_SEKUNDEN = 5 * 60
@@ -649,8 +661,8 @@ def nicht_gefunden(_fehler):
 
 @bp.app_errorhandler(413)
 def zu_gross(_fehler):
-    if request.endpoint == "rk.sicherung_wiederherstellen":
-        grenze = sicherung.MAX_UPLOAD
+    if request.endpoint == "rk.sicherung_wiederherstellen" and request.max_content_length == sicherung.MAX_UPLOAD:
+        grenze = sicherung.MAX_UPLOAD  # gilt nur für angemeldete Unternehmer, siehe sicherung.einrichten
         text = f"Eine Sicherung darf beim Einspielen höchstens {sicherung.groesse_text(grenze)} groß sein."
     else:
         grenze = current_app.config["MAX_CONTENT_LENGTH"]
@@ -701,13 +713,14 @@ def _neues_passwort_pruefen(pw: str, pw2: str) -> str | None:
 
 
 @bp.route("/benutzer", methods=["GET", "POST"])
+@nicht_auf_einem_pc
 @nur_unternehmer
 def benutzer():
     con = verbindung()
     werte = {"benutzername": "", "name": "", "rolle": "nutzer", "ms_adresse": "", "ms_nur": 0}
     if request.method == "POST":
         f = request.form
-        werte = {"benutzername": f.get("benutzername", "").strip().lower(), "name": _einzeilig(f.get("name", "")),
+        werte = {"benutzername": f.get("benutzername", "").strip().lower(), "name": _einzeilig(f.get("name", ""))[:NAME_MAX],
                  "rolle": f.get("rolle") if f.get("rolle") in ROLLEN else "nutzer"}
         werte["ms_adresse"], werte["ms_nur"], ms_fehler = _microsoft_angaben(f, benutzername=werte["benutzername"])
         fehler = []
@@ -756,6 +769,7 @@ def benutzer():
 
 
 @bp.route("/benutzer/<int:uid>", methods=["GET", "POST"])
+@nicht_auf_einem_pc
 @nur_unternehmer
 def benutzer_bearbeiten(uid):
     con = verbindung()
@@ -765,7 +779,7 @@ def benutzer_bearbeiten(uid):
     selbst = uid == ich()["id"]
     if request.method == "POST":
         f = request.form
-        name = _einzeilig(f.get("name", ""))
+        name = _einzeilig(f.get("name", ""))[:NAME_MAX]
         rolle = f.get("rolle") if f.get("rolle") in ROLLEN else n["rolle"]
         aktiv = 1 if f.get("aktiv") else 0
         if selbst:
@@ -859,6 +873,7 @@ def _frueher_vergeben(benutzername: str) -> bool:
 
 
 @bp.route("/benutzer/<int:uid>/loeschen", methods=["POST"])
+@nicht_auf_einem_pc
 @nur_unternehmer
 def benutzer_loeschen(uid):
     con = verbindung()
@@ -1017,6 +1032,32 @@ def _zuzahlungen_pruefen(tage: dict) -> list[str]:
     return fehler
 
 
+def _tage_bereinigen(tage: dict, von: str, bis: str) -> dict:
+    """Angaben je Tag aus dem Formular auf das beschränken, was die Tagestabelle selbst sendet: Tage der Reise
+    (JJJJ-MM-TT), Mahlzeiten und Nacht als Ja/Nein, das Land als Text, Zuzahlungen als kurzer Text. Alles andere –
+    fremde Felder, verschachtelte Werte, Tage außerhalb der Reise – fällt weg. So wächst die Datenbank nicht durch
+    untergeschobene Daten, und ein unpassender Wert führt nicht zu einem Serverfehler."""
+    im_zeitraum = bool(_DATUM.fullmatch(von) and _DATUM.fullmatch(bis))
+    sauber = {}
+    for tag, angabe in tage.items():
+        if not isinstance(angabe, dict) or not _DATUM.fullmatch(str(tag)) or (im_zeitraum and not von <= tag <= bis):
+            continue
+        neu = {k: bool(angabe[k]) for k in ("f", "m", "a", "u") if k in angabe}
+        land = _einzeilig(angabe["land"])[:ZIEL_MAX] if isinstance(angabe.get("land"), str) else ""
+        if land:
+            neu["land"] = land
+        for feld in ZUZAHLUNG_FELD.values():
+            wert = angabe.get(feld)
+            if isinstance(wert, (str, int, float)) and not isinstance(wert, bool):
+                neu[feld] = str(wert)[:20]
+        if neu:
+            sauber[tag] = neu
+    return sauber
+
+
+_DATUM = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
 def _formular_daten(form) -> tuple[dict, list[str]]:
     fehler = []
     bd, bz = form.get("beginn_datum", "").strip(), form.get("beginn_zeit", "").strip()
@@ -1050,7 +1091,7 @@ def _formular_daten(form) -> tuple[dict, list[str]]:
             tage = {}
     except json.JSONDecodeError:
         tage = {}
-    tage = {k: v for k, v in tage.items() if isinstance(v, dict)}
+    tage = _tage_bereinigen(tage, bd, ed)
     fehler += _zuzahlungen_pruefen(tage)
     daten["tage_json"] = json.dumps(tage, ensure_ascii=False)
     # Übernachtungen ohne Hotelrechnung werden je Nacht in der Tagestabelle angehakt (Schlüssel „u“)
@@ -1089,8 +1130,16 @@ def _vorschlaege():
     return out
 
 
+def _sperre_bei_aenderung():
+    """Ändert die Anfrage etwas (POST), gilt ab hier die Schreibsperre – bis zum commit() oder zum Ende der Anfrage.
+    So liegt zwischen „Darf ich das noch?“ und dem Speichern keine andere Änderung: Ohne Sperre könnte jemand einen
+    Entwurf in genau dem Augenblick ändern oder löschen, in dem er festgeschrieben wird – die Reise wäre dann
+    festgeschrieben, trüge aber andere Angaben als ihr festgehaltenes Ergebnis."""
+    return schreibsperre() if request.method == "POST" else verbindung()
+
+
 def _reise_laden(reise_id: int) -> dict:
-    z = verbindung().execute("SELECT * FROM reisen WHERE id = ?", (reise_id,)).fetchone()
+    z = _sperre_bei_aenderung().execute("SELECT * FROM reisen WHERE id = ?", (reise_id,)).fetchone()
     if z is None or not darf_reise(dict(z)):
         abort(404)
     return dict(z)
@@ -1197,8 +1246,10 @@ def reise(reise_id=None):
         con.commit()
         flash(f"Reise {nr} gespeichert.", "ok")
         if request.form.get("festschreiben"):
-            gespeichert = dict(con.execute("SELECT * FROM reisen WHERE nr = ?", (nr,)).fetchone())
-            if _aktionen(gespeichert, [])["festschreiben"]:
+            schreibsperre()  # der commit oben hat die Sperre gelöst – Stand unter neuer Sperre lesen
+            gespeichert = con.execute("SELECT * FROM reisen WHERE nr = ?", (nr,)).fetchone()
+            gespeichert = dict(gespeichert) if gespeichert is not None else None  # inzwischen gelöscht
+            if gespeichert and _aktionen(gespeichert, [])["festschreiben"]:
                 fehler_fest = _festschreiben(gespeichert, freigeben=False)
                 con.commit()
                 flash(fehler_fest or f"Reise {nr} festgeschrieben. Sie wartet jetzt auf die Freigabe.",
@@ -1239,6 +1290,12 @@ def reise(reise_id=None):
         if zeile["abrechnung_id"]:
             abrechnung = con.execute("SELECT * FROM abrechnungen WHERE id = ?", (zeile["abrechnung_id"],)).fetchone()
         fest_erg = json.loads(zeile["ergebnis_json"]) if zeile["ergebnis_json"] else None
+        if fest_erg and zeile["status"] != "storniert":
+            # Beträge wie festgeschrieben, Hinweise aus der heutigen Prüfung mit den anderen Reisen der Person
+            # (z. B. zu viel angesetzt am selben Tag, Dreimonatsfrist, verrechnete Reise storniert)
+            aktuell = next((x for x in alle_reisen(nutzer=zeile["nutzer_id"]) if x["id"] == zeile["id"]), None)
+            if aktuell and aktuell["fest"] and aktuell["ergebnis"]:
+                fest_erg = aktuell["ergebnis"]
     bewirtungen = [dict(z, mahlzeit_text=bw.MAHLZEITEN.get(z["mahlzeit"], ""),
                         link=url_for("rk.bewirtung", bw_id=z["id"]) if darf_bewirtung(z) else None)
                    for z in bw.belege_zur_reise(zeile)] if zeile else []
@@ -1696,7 +1753,7 @@ def abrechnung_festschreiben():
     """Alle Entwürfe der Person im Zeitraum festschreiben (Mitarbeiter: „zur Freigabe einreichen“)."""
     reisender = _reisender_aus_anfrage(request.form)
     von, bis = _zeitraum_oder_zurueck(request.form, reisender["id"])
-    con = verbindung()
+    con = schreibsperre()  # Stand lesen und festschreiben ohne Änderung dazwischen
     erledigt, fehler = [], []
     for x in alle_reisen(nutzer=reisender["id"]):
         if x["status"] == "entwurf" and _im_zeitraum(x, von, bis):
@@ -1722,7 +1779,7 @@ def abrechnung_alle_freigeben():
     reisender = alle_nutzer().get(request.form.get("fuer", type=int))
     if reisender is None:
         abort(404)
-    con = verbindung()
+    con = schreibsperre()  # Stand lesen und freigeben ohne Änderung dazwischen
     erledigt = []
     for z in con.execute("SELECT * FROM reisen WHERE nutzer_id = ? AND status = 'festgeschrieben' "
                          "AND abrechnung_id IS NULL ORDER BY beginn", (reisender["id"],)).fetchall():
@@ -1737,6 +1794,7 @@ def abrechnung_alle_freigeben():
 
 
 @bp.route("/freigabe")
+@nicht_auf_einem_pc
 @nur_pruefer
 def freigabe():
     """Arbeitsliste für Unternehmer und Assistenz: alle festgeschriebenen Reisen der Mitarbeiter,
@@ -1950,7 +2008,7 @@ def abrechnung_erstellen():
 @nur_unternehmer
 def abrechnung_erstattet(abr_id):
     """Alle Reisen einer freigegebenen Abrechnung als vom Firmenkonto erstattet vermerken (oder zurücknehmen)."""
-    con = verbindung()
+    con = schreibsperre()  # ein gleichzeitiger Storno der Abrechnung kommt davor oder danach, nicht dazwischen
     a = con.execute("SELECT * FROM abrechnungen WHERE id = ?", (abr_id,)).fetchone()
     if a is None or a["status"] != "aktiv":
         abort(404)
@@ -2118,7 +2176,7 @@ def _sichtbare_belege(bedingung: str, wert) -> list[dict]:
 
 
 def _bewirtung_laden(bw_id: int) -> dict:
-    z = verbindung().execute("SELECT * FROM bewirtungen WHERE id = ?", (bw_id,)).fetchone()
+    z = _sperre_bei_aenderung().execute("SELECT * FROM bewirtungen WHERE id = ?", (bw_id,)).fetchone()
     if z is None or not darf_bewirtung(dict(z)):
         abort(404)
     return dict(z)
@@ -2409,11 +2467,18 @@ def bewirtung(bw_id=None):
             con.commit()
         _bw_dateien_uebernehmen(gespeichert, dateien, request.form.get("anlage_art"))
         if request.form.get("festschreiben"):
-            for h in bw.festschreib_hinweise(gespeichert):
-                flash(h, "warn")
-            fehler_fest, meldung = _bw_festschreiben(gespeichert)
-            con.commit()
-            flash(fehler_fest or meldung, "fehler" if fehler_fest else "ok")
+            schreibsperre()  # die commits oben haben die Sperre gelöst – Stand unter neuer Sperre lesen
+            aktuell = con.execute("SELECT * FROM bewirtungen WHERE id = ?", (gespeichert["id"],)).fetchone()
+            if aktuell is None:  # inzwischen in einem anderen Fenster gelöscht
+                flash(f"Bewirtungsbeleg {nr} gibt es nicht mehr.", "fehler")
+                return redirect(url_for("rk.bewirtungen"))
+            aktuell = dict(aktuell)
+            if _bw_aktionen(aktuell)["festschreiben"]:
+                for h in bw.festschreib_hinweise(aktuell):
+                    flash(h, "warn")
+                fehler_fest, meldung = _bw_festschreiben(aktuell)
+                con.commit()
+                flash(fehler_fest or meldung, "fehler" if fehler_fest else "ok")
         return redirect(url_for("rk.bewirtung", bw_id=gespeichert["id"]))
 
     if zeile:
@@ -2680,13 +2745,26 @@ FELDER = ["firma", "firma_strasse", "firma_plz", "firma_ort", "firma_land", "abr
           *farben.FELDER]
 
 
+EINSTELLUNG_MAX = 200  # Zeichen je Feld der Systemeinstellungen
+
+
 @bp.route("/einstellungen", methods=["GET", "POST"])
 @nur_unternehmer
 def einstellungen_seite():
     if request.method == "POST":
-        werte = {f: request.form.get(f, "").strip() for f in FELDER}
+        werte = {f: request.form.get(f, "").strip()[:EINSTELLUNG_MAX] for f in FELDER}
         if werte["abrechnungsart"] not in ("unternehmer", "arbeitnehmer"):
             werte["abrechnungsart"] = "unternehmer"
+        if werte["buchung_je"] not in ("reise", "monat"):
+            werte["buchung_je"] = "reise"
+        if werte["wj_beginn_monat"] not in {str(m) for m in range(1, 13)}:
+            werte["wj_beginn_monat"] = "1"
+        werte["diktatkuerzel"] = werte["diktatkuerzel"][:2]
+        if not werte["sachkontenlaenge"]:
+            werte["sachkontenlaenge"] = "4"
+        elif werte["sachkontenlaenge"] not in {str(n) for n in datev.SACHKONTENLAENGEN}:
+            flash("Die Sachkontenlänge muss eine ganze Zahl von 4 bis 8 sein. Der bisherige Wert bleibt.", "fehler")
+            werte["sachkontenlaenge"] = str(datev.sachkontenlaenge(einstellungen()))
         if werte["skr"] not in ("03", "04"):
             werte["skr"] = "03"
         try:
@@ -2753,12 +2831,18 @@ def _steuersatz_pruefen(text: str) -> str | None:
 @bp.route("/statistik")
 def statistik_seite():
     me = ich()
-    ansicht = request.args.get("ansicht") if ist_unternehmer() else None
+    # Reiter „Mitarbeiter“ nur für Unternehmer und nicht auf einem einzelnen PC (dort gibt es keine Mitarbeiter)
+    ansicht = request.args.get("ansicht") if ist_unternehmer() and not current_app.config.get("LOKAL") else None
     if ansicht == "mitarbeiter":
         ids = [i for i, n in alle_nutzer().items() if ist_mitarbeiter(n)]
     else:
         ansicht, ids = "eigene", [me["id"]]
-    beginn = wj_beginn_monat(einstellungen())  # Wirtschaftsjahr wie in der Buchhaltung (Januar = Kalenderjahr)
+    wj_beginn = wj_beginn_monat(einstellungen())  # Wirtschaftsjahr wie in der Buchhaltung (Januar = Kalenderjahr)
+    # Beginnt das Wirtschaftsjahr nicht im Januar, lässt sich auf das Kalenderjahr umschalten (?zeit=kalender) –
+    # etwa für Mitarbeiter, die ihre Reisen nach Kalenderjahr sehen wollen. Gemerkt wird die Wahl nicht.
+    umschaltbar = wj_beginn != 1
+    kalender = umschaltbar and request.args.get("zeit") == "kalender"
+    beginn = 1 if kalender else wj_beginn
     jahre = statistik.jahre_mit_daten(ids, beginn) or [statistik.wj_jahr(date.today().isoformat(), beginn)]
     jahr = request.args.get("jahr", type=int) or jahre[0]
     if not 2000 <= jahr <= 2100:
@@ -2772,14 +2856,18 @@ def statistik_seite():
     return render_template("statistik.html", s=statistik.auswerten(jahr, satz, ids, beginn),
                            jahre=[(j, statistik.zeitraum_name(j, beginn)) for j in jahre], jahr=jahr,
                            ansicht=ansicht, mitarbeiter_da=bool(ids) if ansicht == "mitarbeiter" else None,
-                           zeige_ersparnis=ist_unternehmer() and ansicht == "eigene")
+                           zeige_ersparnis=ist_unternehmer() and ansicht == "eigene",
+                           umschaltbar=umschaltbar, zeit="kalender" if kalender else None)
 
 
 @bp.route("/profil", methods=["GET", "POST"])
 def profil():
     me = ich()
     if request.method == "POST":
-        name = _einzeilig(request.form.get("name", ""))
+        name = _einzeilig(request.form.get("name", ""))[:NAME_MAX]
+        if not name:
+            flash("Bitte trag deinen Namen ein – er steht auf deinen Abrechnungen.", "fehler")
+            return redirect(url_for("rk.profil"))
         werte = {"name": name}
         if request.form.get("tipps_feld"):  # nur wenn das Formular den Schalter enthält
             werte["tipps"] = 1 if request.form.get("tipps") else 0
@@ -2954,7 +3042,8 @@ def unterschrift_bild():
 
 @bp.route("/ueber")
 def ueber():
-    return render_template("ueber.html", komponenten=lizenzen.komponenten(), eigene=lizenzen.eigene_lizenz(),
+    komponenten = lizenzen.komponenten(app=current_app.config.get("LOKAL_APP", False))  # Windows-App: mit Fenster
+    return render_template("ueber.html", komponenten=komponenten, eigene=lizenzen.eigene_lizenz(),
                            umgebung=lizenzen.laufzeit())
 
 

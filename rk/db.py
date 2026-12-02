@@ -428,12 +428,21 @@ def naechste_laufnummer(kreis: str, hoechste_vorhanden: int) -> int:
     return neu
 
 
+# „1.200“ oder „12.345.678“: Punkte nur als Tausenderpunkte (ohne Komma, keine führende Null)
+TAUSENDERPUNKTE = re.compile(r"-?[1-9]\d{0,2}(\.\d{3})+")
+
+
 def zahl(text) -> float:
+    """Zahl aus einem Eingabefeld: „1.234,5“, „1234,5“ und „1234.5“ sind 1234,5. Ein Punkt vor genau drei Ziffern ist
+    ein Tausenderpunkt („1.200“ = 1200) – so schreibt man es in Deutschland, und so zeigt PauschPilot Zahlen an.
+    „2.50“ und „0.300“ bleiben Dezimalzahlen."""
     t = str(text or "").strip().replace("€", "").replace(" ", "")
     if not t:
         return 0.0
     if "," in t:
         t = t.replace(".", "").replace(",", ".")
+    elif TAUSENDERPUNKTE.fullmatch(t):
+        t = t.replace(".", "")
     wert = float(t)
     if not math.isfinite(wert):  # „inf“, „nan“ oder zu groß (1e400) – würde später überall Fehler auslösen
         raise ValueError(f"„{str(text).strip()[:20]}“ ist keine gültige Zahl.")

@@ -9,6 +9,7 @@
     {% if jahre|length > 1 %}
     <form method="get" class="inline">
       {% if mitarbeiter %}<input type="hidden" name="ansicht" value="mitarbeiter">{% endif %}
+      {% if zeit %}<input type="hidden" name="zeit" value="{{ zeit }}">{% endif %}
       <label class="unsichtbar" for="jahr">{{ 'Wirtschaftsjahr' if s.zeitraum else 'Jahr' }} wählen</label>
       <select id="jahr" name="jahr" data-auto-absenden>
         {% for j, name in jahre %}<option value="{{ j }}" {% if j == jahr %}selected{% endif %}>{{ name }}</option>{% endfor %}
@@ -17,12 +18,16 @@
     {% endif %}
   </div>
 </div>
-{% if s.zeitraum %}<p class="hilfe">Wirtschaftsjahr {{ s.zeitraum }} (wie in den Einstellungen). Eine Reise zählt im Monat ihrer Rückkehr.</p>{% endif %}
+{% set andere_ansicht = 'mitarbeiter' if mitarbeiter else none %}
+{% if s.zeitraum %}<p class="hilfe">Wirtschaftsjahr {{ s.zeitraum }} (wie in den Einstellungen). Eine Reise zählt im Monat ihrer Rückkehr.
+  <a href="{{ url_for('rk.statistik_seite', jahr=jahr, ansicht=andere_ansicht, zeit='kalender') }}">Nach Kalenderjahr anzeigen</a></p>
+{% elif umschaltbar %}<p class="hilfe">Kalenderjahr {{ s.name }} (Januar bis Dezember) statt Wirtschaftsjahr. Eine Reise zählt im Monat ihrer Rückkehr.
+  <a href="{{ url_for('rk.statistik_seite', jahr=jahr, ansicht=andere_ansicht) }}">Nach Wirtschaftsjahr anzeigen</a></p>{% endif %}
 
-{% if ist_unternehmer %}
+{% if ist_unternehmer and not LOKAL %}
 <nav class="reiter" aria-label="Auswertung für">
-  <a href="{{ url_for('rk.statistik_seite', jahr=jahr) }}" {% if not mitarbeiter %}aria-current="page"{% endif %}>Meine Auswertung</a>
-  <a href="{{ url_for('rk.statistik_seite', jahr=jahr, ansicht='mitarbeiter') }}" {% if mitarbeiter %}aria-current="page"{% endif %}>Mitarbeiter</a>
+  <a href="{{ url_for('rk.statistik_seite', jahr=jahr, zeit=zeit) }}" {% if not mitarbeiter %}aria-current="page"{% endif %}>Meine Auswertung</a>
+  <a href="{{ url_for('rk.statistik_seite', jahr=jahr, ansicht='mitarbeiter', zeit=zeit) }}" {% if mitarbeiter %}aria-current="page"{% endif %}>Mitarbeiter</a>
 </nav>
 {% endif %}
 

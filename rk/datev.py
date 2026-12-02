@@ -87,6 +87,18 @@ def cp1252_text(text: str) -> str:
     return "".join(aus)
 
 
+SACHKONTENLAENGEN = (4, 5, 6, 7, 8)  # so viele Stellen lässt DATEV für Sachkonten zu
+
+
+def sachkontenlaenge(e: dict) -> int:
+    """Sachkontenlänge aus den Einstellungen; ein ungültiger (älterer) Wert gilt als 4 statt die Seite abstürzen zu lassen."""
+    try:
+        laenge = int(str(e.get("sachkontenlaenge") or 4).strip())
+    except ValueError:
+        return 4
+    return laenge if laenge in SACHKONTENLAENGEN else 4
+
+
 def sperrgruende(e: dict, von: date, bis: date) -> list[str]:
     """Gründe, aus denen keine Abrechnung erstellt werden darf – der Buchungsstapel wäre ungültig."""
     if von > bis:
@@ -103,7 +115,7 @@ def pruefe(e: dict, von: date, bis: date, konten: dict | None = None, posten: li
         probleme.append("Beraternummer fehlt (Systemeinstellungen → DATEV). Bitte beim Steuerberater erfragen.")
     if not _nur_ziffern(e.get("datev_mandant"), ""):
         probleme.append("Mandantennummer fehlt (Systemeinstellungen → DATEV). Bitte beim Steuerberater erfragen.")
-    laenge = int(e.get("sachkontenlaenge") or 4)
+    laenge = sachkontenlaenge(e)
     felder = [("konto_vma", "Konto Verpflegung"), ("konto_fahrt", "Konto Fahrtkosten"), ("gegenkonto", "Gegenkonto")]
     if any(p.get("art") == "uebernachtung" for p in posten or []):
         felder.append(("konto_uebernachtung", "Konto Übernachtung"))
@@ -125,7 +137,7 @@ def erzeuge(posten: list[dict], e: dict, von: date, bis: date, bezeichnung: str,
         _nur_ziffern(e.get("datev_berater"), ""),
         _nur_ziffern(e.get("datev_mandant"), ""),
         wj_beginn(von, e).strftime("%Y%m%d"),
-        str(int(e.get("sachkontenlaenge") or 4)),
+        str(sachkontenlaenge(e)),
         von.strftime("%Y%m%d"),
         bis.strftime("%Y%m%d"),
         _q(bezeichnung[:30]),

@@ -254,6 +254,28 @@ def test_eigene_grenze_fuer_grosse_sicherungen(app, tmp_path, monkeypatch):
     assert r.status_code == 413 and "Eine Sicherung darf beim Einspielen höchstens" in r.get_data(as_text=True)
 
 
+def test_hohe_grenze_nur_fuer_angemeldete_unternehmer(app, tmp_path):
+    """Durchsicht 1.20.0, Befund 2: Ohne Anmeldung – und für alle außer Unternehmern – gilt auch beim Einspielen die
+    allgemeine Grenze. Sonst nähme PauschPilot von jedem bis zu 1 GB an, bevor es die Anfrage ablehnt."""
+    admin = admin_einrichten(app)
+    mitarbeiter_anlegen(admin)
+    erika = als(app, "erika")
+    inhalt = veraendert(app, tmp_path, admin)
+    vorher = stand(app)
+    app.config["MAX_CONTENT_LENGTH"] = len(inhalt) // 2
+    fremd = app.test_client()
+    fremd.get("/anmelden")  # hat damit eine Sitzung mit Prüfzeichen, ist aber nicht angemeldet
+    for client in (fremd, erika):
+        r = einspielen(client, inhalt)
+        assert r.status_code == 413 and "Eine Sicherung darf" not in r.get_data(as_text=True)
+    ohne_sitzung = app.test_client()  # ganz ohne Sitzung: abgelehnt, ohne die Datei zu lesen
+    r = ohne_sitzung.post("/sicherung/wiederherstellen", data={"datei": (io.BytesIO(inhalt), "s.zip")},
+                          content_type="multipart/form-data", ohne_pruefzeichen=True)
+    assert r.status_code == 400
+    assert stand(app) == vorher
+    assert einspielen(admin, inhalt).location.startswith("/anmelden")  # der Unternehmer spielt weiterhin ein
+
+
 def test_sicherungsseite_zeigt_groesse(app, monkeypatch):
     admin = admin_einrichten(app)
     seite = admin.get("/sicherung").get_data(as_text=True)

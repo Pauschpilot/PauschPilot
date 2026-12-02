@@ -5,7 +5,10 @@
 - Gleichzeitig angelegte Reisen bekommen verschiedene Nummern.
 - Dateien einer Abrechnung werden nie überschrieben; scheitert das Schreiben, bleiben keine halben Reste.
 - Ein zweiter Storno derselben Abrechnung meldet sich freundlich statt mit einem Fehler.
+- Ändern oder Löschen eines Entwurfs und Festschreiben zur selben Zeit: Nach dem Festschreiben ändert sich nichts
+  mehr, und eine festgeschriebene Reise verschwindet nicht (Durchsicht 1.20.0, Befund 1).
 """
+import json
 import threading
 import time
 
@@ -140,3 +143,116 @@ def test_zweiter_storno_meldet_sich_freundlich(app):
     r = admin.post(f"/abrechnung/{aid}/stornieren", follow_redirects=True)
     assert r.status_code == 200 and "Abrechnung RKA-2026-001 ist schon storniert." in r.get_data(as_text=True)
     assert con.execute("SELECT COUNT(*) FROM protokoll WHERE aktion = 'Abrechnung storniert'").fetchone()[0] == 1
+
+
+# ---------------------------------------------------------------- Entwurf ändern oder löschen und zugleich festschreiben
+def erika_client(app):
+    """Eine zweite, eigene Anmeldung von erika (wie ein zweites Fenster)."""
+    c = app.test_client()
+    anmelden(c, "erika", "eigenes-pw-123")
+    return c
+
+
+def bremse(monkeypatch, modul, name, sekunden=0.5):
+    """Macht eine Funktion langsam – so liegt die zweite Anfrage sicher zwischen Prüfen und Speichern der ersten."""
+    echt = getattr(modul, name)
+
+    def langsam(*args, **kwargs):
+        time.sleep(sekunden)
+        return echt(*args, **kwargs)
+    monkeypatch.setattr(modul, name, langsam)
+
+
+def spaeter(auftrag, sekunden=0.15):
+    def laufen():
+        time.sleep(sekunden)
+        return auftrag()
+    return laufen
+
+
+def nach_dem_festschreiben_geaendert(con, objekt: str) -> bool:
+    aktionen = [z[0] for z in con.execute("SELECT aktion FROM protokoll WHERE objekt = ? ORDER BY id", (objekt,))]
+    fest = max((i for i, a in enumerate(aktionen) if a.endswith("festgeschrieben")), default=None)
+    return fest is not None and any(a.endswith(("geändert", "gelöscht")) for a in aktionen[fest + 1:])
+
+
+def test_reise_aendern_und_festschreiben_gleichzeitig(app, monkeypatch):
+    admin = admin_einrichten(app)
+    mitarbeiter_anlegen(admin)
+    erika = als(app, "erika")
+    zweites_fenster = erika_client(app)
+    reise(erika, ziel="Hamburg")
+    con = db(app)
+    rid = con.execute("SELECT id FROM reisen").fetchone()[0]
+    bremse(monkeypatch, rk.views, "_formular_daten")
+    geaendert = {"beginn_datum": "2026-03-10", "beginn_zeit": "07:00", "ende_datum": "2026-03-10", "ende_zeit": "08:00",
+                 "ziel": "Bremen", "land": "Deutschland", "anlass": "geändert", "km": "0"}
+    ergebnisse = gleichzeitig(lambda: erika.post(f"/reise/{rid}", data=geaendert),
+                              spaeter(lambda: zweites_fenster.post(f"/reise/{rid}/festschreiben")))
+    assert all(getattr(r, "status_code", None) == 302 for r in ergebnisse), ergebnisse
+    z = con.execute("SELECT * FROM reisen WHERE id = ?", (rid,)).fetchone()
+    assert z["status"] == "festgeschrieben"
+    # Das festgehaltene Ergebnis gehört zu genau den Angaben, die in der Reise stehen
+    assert json.loads(z["ergebnis_json"])["bis"] == z["ende"]
+    assert not nach_dem_festschreiben_geaendert(con, z["nr"])
+
+
+def test_reise_loeschen_und_festschreiben_gleichzeitig(app, monkeypatch):
+    admin = admin_einrichten(app)
+    mitarbeiter_anlegen(admin)
+    erika = als(app, "erika")
+    zweites_fenster = erika_client(app)
+    reise(erika, ziel="Hamburg")
+    con = db(app)
+    rid, nr = con.execute("SELECT id, nr FROM reisen").fetchone()
+    bremse(monkeypatch, rk.views, "_verlauf")  # nur das Löschen fragt den Verlauf ab
+    ergebnisse = gleichzeitig(lambda: erika.post(f"/reise/{rid}/loeschen"),
+                              spaeter(lambda: zweites_fenster.post(f"/reise/{rid}/festschreiben")))
+    assert all(getattr(r, "status_code", None) in (302, 404) for r in ergebnisse), ergebnisse
+    # Entweder gelöscht (dann nie festgeschrieben) oder festgeschrieben (dann noch da) – nie beides
+    assert not nach_dem_festschreiben_geaendert(con, nr)
+    z = con.execute("SELECT status FROM reisen WHERE id = ?", (rid,)).fetchone()
+    assert z is None or z["status"] == "festgeschrieben"
+
+
+def test_bewirtung_aendern_und_festschreiben_gleichzeitig(app, monkeypatch):
+    import rk.bewirtung
+    from test_bewirtung import anlegen, beleg
+    admin = admin_einrichten(app)
+    mitarbeiter_anlegen(admin)
+    erika = als(app, "erika")
+    zweites_fenster = erika_client(app)
+    anlegen(erika)
+    con = db(app)
+    bid, nr = con.execute("SELECT id, nr FROM bewirtungen").fetchone()
+    bremse(monkeypatch, rk.bewirtung, "formular_daten")
+    ergebnisse = gleichzeitig(lambda: erika.post(f"/bewirtung/{bid}", data=beleg(lokal="Anderes Lokal")),
+                              spaeter(lambda: zweites_fenster.post(f"/bewirtung/{bid}/festschreiben")))
+    assert all(getattr(r, "status_code", None) == 302 for r in ergebnisse), ergebnisse
+    assert con.execute("SELECT status FROM bewirtungen WHERE id = ?", (bid,)).fetchone()[0] == "festgeschrieben"
+    assert not nach_dem_festschreiben_geaendert(con, nr)
+
+
+def test_keine_anlage_an_festgeschriebenen_beleg(app):
+    """Die Aufbereitung eines Fotos dauert. Wird der Beleg währenddessen festgeschrieben, kommt die Anlage nicht dazu."""
+    import io
+
+    from PIL import Image
+
+    import rk.bewirtung as bw
+    from rk import belegbild
+    from test_bewirtung import anlegen
+    admin = admin_einrichten(app)
+    anlegen(admin)
+    con = db(app)
+    veraltet = dict(con.execute("SELECT * FROM bewirtungen").fetchone())  # Stand vor dem Festschreiben
+    admin.post(f"/bewirtung/{veraltet['id']}/festschreiben")
+    puffer = io.BytesIO()
+    Image.new("RGB", (400, 300), (250, 250, 250)).save(puffer, format="JPEG")
+    with app.app_context():
+        with pytest.raises(belegbild.BildFehler):
+            bw.anlage_hinzufuegen(veraltet, puffer.getvalue(), "foto.jpg", "rechnung")
+    assert con.execute("SELECT COUNT(*) FROM bewirtung_dateien").fetchone()[0] == 0
+    ordner = app.config["DATEN"] + "/bewirtungen/"
+    import os
+    assert not [n for n in os.listdir(ordner) if "_anlage_" in n]

@@ -23,9 +23,9 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from flask import current_app, g, jsonify, request
+from flask import current_app, g, jsonify, request, session
 
-from . import marke
+from . import marke, sitzung
 from .db import (ABRECHNUNGSDATEI, BEWIRTUNGSDATEI, aktualisieren, datenordner, db_pfad, neuer_geheimschluessel,
                  protokolliere,
                  schliessen, verbindung)
@@ -118,18 +118,33 @@ def _wartung_antwort():
     return antwort
 
 
+def _unternehmer_angemeldet() -> bool:
+    """Gehört die Anfrage zu einem angemeldeten, aktiven Unternehmer? Nur dann gilt beim Einspielen die hohe Grenze
+    für Sicherungen – sonst könnte jeder ohne Anmeldung bis zu 1 GB hochladen, das PauschPilot erst annimmt und
+    durchliest, bevor es die Anfrage ablehnt."""
+    uid = session.get("uid")
+    if uid is None:
+        return False
+    try:
+        z = verbindung().execute("SELECT rolle, aktiv, passwort_version FROM nutzer WHERE id = ?", (uid,)).fetchone()
+        return (z is not None and bool(z["aktiv"]) and z["rolle"] == "unternehmer"
+                and session.get("pw_v") == z["passwort_version"] and sitzung.gueltig(uid))
+    except sqlite3.Error:
+        return False
+
+
 def einrichten(app) -> None:
     app.extensions["pauschpilot_betrieb"] = Betrieb()
 
     @app.before_request
     def _anfrage_beginnt():
-        if request.endpoint == "rk.sicherung_wiederherstellen":
-            request.max_content_length = MAX_UPLOAD  # eigene, höhere Grenze nur hier
         if request.endpoint == "rk.health":
             return None
         if not betrieb().beginn():
             return _wartung_antwort()
         g.pp_gezaehlt = True
+        if request.endpoint == "rk.sicherung_wiederherstellen" and _unternehmer_angemeldet():
+            request.max_content_length = MAX_UPLOAD  # eigene, höhere Grenze – nur hier und nur für Unternehmer
         return None
 
     @app.teardown_request

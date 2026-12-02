@@ -258,6 +258,20 @@ def _regelmaessig(serie: list[date], beginn: date, grenze: date) -> bool:
     return bool(je_woche) and volle * 2 > len(je_woche)
 
 
+FRIST_HINWEIS_REISE = "Dreimonatsfrist prüfen:"  # Anfang des Hinweises zur Reise (so auch in älteren Versionen)
+FRIST_HINWEIS_TAG = ("Liegt nach Ablauf der Dreimonatsfrist – hier entfällt die Pauschale in der Regel "
+                     "(siehe Hinweis zur Reise).")
+
+
+def _fristhinweise_entfernen(ergebnis: dict) -> None:
+    """Gespeicherte Hinweise zur Dreimonatsfrist einer festgeschriebenen Reise galten für den Stand beim Speichern
+    (oder fehlen, weil eine ältere Version festgeschriebene Reisen nicht geprüft hat). Sie werden neu bestimmt."""
+    ergebnis["warnungen"] = [w for w in ergebnis.get("warnungen", []) if not w.startswith(FRIST_HINWEIS_REISE)]
+    for t in ergebnis["tage"]:
+        t.pop("dreimonatsfrist", None)
+        t["hinweise"] = [h for h in t.get("hinweise", []) if h != FRIST_HINWEIS_TAG]
+
+
 def pruefe_dreimonatsfrist(gruppe: list[dict]) -> None:
     """Dreimonatsfrist für alle Reisen einer Person, je Tag geprüft (auch bei einer einzelnen langen Reise und bei
     Reisen, die vor dem Fristende beginnen und danach enden).
@@ -265,8 +279,9 @@ def pruefe_dreimonatsfrist(gruppe: list[dict]) -> None:
     Gleicher Ort = gleiches Reiseziel (Groß-/Kleinschreibung und Kommas egal). Gezählt werden alle Kalendertage der
     Reisen, auch festgeschriebener. Eine Pause von mindestens vier Wochen beginnt die Frist neu. Ein Tag liegt nach
     der Frist, wenn er nach den drei Monaten liegt und die Person in dieser Zeit regelmäßig an mindestens drei Tagen
-    pro Woche dort war. PauschPilot kürzt nicht selbst: Offene Reisen bekommen einen Hinweis mit den betroffenen Tagen
-    und dem Betrag, die Tage selbst einen Vermerk."""
+    pro Woche dort war. PauschPilot kürzt nicht selbst: Jede Reise mit solchen Tagen bekommt einen Hinweis mit den
+    betroffenen Tagen und dem Betrag, die Tage selbst einen Vermerk – auch festgeschriebene Reisen (ihre Beträge
+    bleiben, wie sie sind)."""
     tage_je_ort: dict[str, set[date]] = {}
     for x in gruppe:
         ziel = _ziel_norm(x["daten"]["ziel"])
@@ -286,8 +301,10 @@ def pruefe_dreimonatsfrist(gruppe: list[dict]) -> None:
                 if d >= grenze:
                     nach_frist.setdefault(ziel, {})[d] = (beginn, grenze)
     for x in gruppe:
-        if x["fest"] or x["ergebnis"] is None:
+        if x["ergebnis"] is None:
             continue
+        if x["fest"]:
+            _fristhinweise_entfernen(x["ergebnis"])
         betroffen = nach_frist.get(_ziel_norm(x["daten"]["ziel"]), {})
         tage = [t for t in x["ergebnis"]["tage"] if date.fromisoformat(t["datum"]) in betroffen and t["betrag"]]
         if not tage:
@@ -295,12 +312,11 @@ def pruefe_dreimonatsfrist(gruppe: list[dict]) -> None:
         beginn, grenze = betroffen[date.fromisoformat(tage[0]["datum"])]
         for t in tage:
             t["dreimonatsfrist"] = True
-            t["hinweise"].append("Liegt nach Ablauf der Dreimonatsfrist – hier entfällt die Pauschale in der Regel "
-                                 "(siehe Hinweis zur Reise).")
+            t["hinweise"].append(FRIST_HINWEIS_TAG)
         summe = sum(t["betrag"] for t in tage)
         anzahl = f"{len(tage)} Tag{'e' if len(tage) > 1 else ''}"
         hinweis = (
-            f"Dreimonatsfrist prüfen: Seit {beginn:%d.%m.%Y} regelmäßig in „{x['daten']['ziel']}“ (mind. 3 Tage pro "
+            f"{FRIST_HINWEIS_REISE} Seit {beginn:%d.%m.%Y} regelmäßig in „{x['daten']['ziel']}“ (mind. 3 Tage pro "
             f"Woche). Die drei Monate endeten am {grenze - timedelta(days=1):%d.%m.%Y}; {anzahl} dieser Reise mit "
             f"zusammen {euro(summe)} liegen danach. Nach drei Monaten an derselben Tätigkeitsstätte entfällt die "
             "Verpflegungspauschale, bis die Tätigkeit dort mindestens vier Wochen unterbrochen war."

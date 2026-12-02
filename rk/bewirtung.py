@@ -454,6 +454,12 @@ def anlage_hinzufuegen(z: dict, daten: bytes, dateiname: str, art: str) -> tuple
         if not erkannt:
             hinweise.append(f"Bei „{werte['dateiname'] or 'dem Foto'}“ hat PauschPilot die Ränder des Belegs nicht sicher "
                             "erkannt und das ganze Bild genommen. Prüf die Ecken mit „Ecken prüfen“.")
+    # Erst jetzt sperren (die Bildaufbereitung oben dauert): Ist der Beleg inzwischen festgeschrieben oder gelöscht –
+    # etwa in einem zweiten Fenster –, kommt keine Anlage mehr dazu.
+    stand = schreibsperre(con).execute("SELECT status FROM bewirtungen WHERE id = ?", (z["id"],)).fetchone()
+    if stand is None or stand["status"] != "entwurf":
+        raise belegbild.BildFehler("Der Beleg ist inzwischen festgeschrieben oder gelöscht – die Anlage wurde nicht "
+                                   "übernommen.")
     for name, inhalt in dateien.items():
         _schreiben(name, inhalt)
     spalten = list(werte)

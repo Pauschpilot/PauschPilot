@@ -227,3 +227,23 @@ def test_bremse_vergisst_nach_einem_tag():
     zeit[0] += sperre.VERGESSEN + 1
     assert b.fehlversuch("admin", "1.2.3.4") is None
     assert b.gesperrt_bis("ADMIN", "1.2.3.4") is None
+
+
+@pytest.mark.parametrize("adresse, zaehlt_als", [
+    ("192.0.2.7", "192.0.2.7"), ("::ffff:192.0.2.7", "192.0.2.7"), ("2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1:2::/64"),
+    ("2001:db8:1:2::1", "2001:db8:1:2::/64"), ("fe80::1%eth0", "fe80::/64"), ("::1", "::/64"), ("?", "?"), ("", "")])
+def test_ipv6_zaehlt_als_netz(adresse, zaehlt_als):
+    assert sperre.zaehladresse(adresse) == zaehlt_als
+
+
+def test_wechselnde_ipv6_adressen_aus_einem_netz_werden_gebremst():
+    """Durchsicht 1.20.0, Befund 8: Mit einer neuen Adresse je Versuch griff die Bremse nie."""
+    b = sperre.Bremse(uhr=lambda: 1000.0)
+    for i in range(sperre.MAX_KONTO):
+        assert b.gesperrt_bis("erika", f"2001:db8:1:2::{i + 1:x}") is None
+        b.fehlversuch("erika", f"2001:db8:1:2::{i + 1:x}")
+    assert b.gesperrt_bis("erika", "2001:db8:1:2:ffff::99") is not None   # andere Adresse, selbes Netz
+    assert b.gesperrt_bis("erika", "2001:db8:1:3::1") is None             # anderes Netz: nicht betroffen
+    assert b.gesperrt_bis("erika", "192.0.2.7") is None
+    b.erfolg("erika", "2001:db8:1:2::abcd")                               # Erfolg aus dem Netz setzt zurück
+    assert b.gesperrt_bis("erika", "2001:db8:1:2::1") is None

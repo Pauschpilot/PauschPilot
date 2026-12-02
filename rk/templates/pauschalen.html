@@ -50,9 +50,9 @@
       <tr>
         <td><input type="text" name="land" value="{{ z.land }}" aria-label="Land"></td>
         <td><input type="text" name="ort" value="{{ z.ort }}" aria-label="Ort"></td>
-        <td class="r"><input type="text" name="voll" value="{{ z.voll|zahl }}" inputmode="decimal" class="betrag" aria-label="24 Stunden"></td>
-        <td class="r"><input type="text" name="teil" value="{{ z.teil|zahl }}" inputmode="decimal" class="betrag" aria-label="An- und Abreisetag"></td>
-        <td class="r"><input type="text" name="nacht" value="{{ z.nacht|zahl }}" inputmode="decimal" class="betrag" aria-label="Übernachtung"></td>
+        <td class="r"><input type="text" name="voll" value="{{ z.voll|eingabe }}" inputmode="decimal" class="betrag" aria-label="24 Stunden"></td>
+        <td class="r"><input type="text" name="teil" value="{{ z.teil|eingabe }}" inputmode="decimal" class="betrag" aria-label="An- und Abreisetag"></td>
+        <td class="r"><input type="text" name="nacht" value="{{ z.nacht|eingabe }}" inputmode="decimal" class="betrag" aria-label="Übernachtung"></td>
         <td><input type="text" name="hinweis" value="{{ z.hinweis }}" aria-label="Hinweis"></td>
         <td class="m"><input type="checkbox" name="loeschen" value="{{ loop.index0 }}" aria-label="Zeile löschen"></td>
       </tr>

@@ -212,7 +212,7 @@
       <h2>Fahrt</h2>
       <div class="zeile zwei">
         <label class="feld">Kilometer mit eigenem Pkw {{ tipp("reise.km", satz=e.km_satz) }} <span class="optional">optional, {{ e.km_satz }} € je km</span>
-          <input type="text" inputmode="decimal" name="km" value="{{ r.km|zahl if r.km else '' }}" placeholder="0">
+          <input type="text" inputmode="decimal" name="km" value="{{ r.km|eingabe if r.km else '' }}" placeholder="0">
         </label>
         <p class="hilfe randnotiz">
           {% if mit_nacht %}Übernachtungen ohne Hotelrechnung hakst du oben in der Spalte „Nacht“ an{% if not an %} – das geht nur bei

@@ -15,7 +15,7 @@ services:
     environment:
       GIT_REPO: "https://github.com/pauschpilot/PauschPilot.git"
       # "main" = bei jedem Neustart die neueste veröffentlichte Version (Standard).
-      # Eine Versionsmarke wie "v1.20.0" = genau diese Version, bis du hier etwas anderes einträgst (siehe README).
+      # Eine Versionsmarke wie "v2.0.0" = genau diese Version, bis du hier etwas anderes einträgst (siehe README).
       GIT_BRANCH: "main"
       # Nur für eine eigene Kopie in einem privaten Git-Server (z. B. Forgejo, Gitea, GitLab):
       # Benutzername und Zugangstoken mit Leserecht eintragen. Für GitHub leer lassen.
@@ -50,7 +50,7 @@ services:
         else
           echo "Lade $$GIT_REPO ($$GIT_BRANCH) ohne Zugangstoken ..."
         fi
-        # GIT_BRANCH darf ein Zweig (main = immer die neueste Version) oder eine Versionsmarke sein (z. B. v1.20.0)
+        # GIT_BRANCH darf ein Zweig (main = immer die neueste Version) oder eine Versionsmarke sein (z. B. v2.0.0)
         # Höchstens 30 Sekunden auf den Git-Server warten: Antwortet er gar nicht (ausgeschaltet, falsche Adresse,
         # Firewall), gilt das wie „nicht erreichbar“ – sonst bliebe der Start des Projekts minutenlang hängen.
         ZEITLIMIT=""
@@ -80,7 +80,7 @@ services:
               fehler "Das Repo ist nicht erreichbar. Hat der Server Internet bzw. Zugang zum Git-Server, und stimmt die Adresse in GIT_REPO?" ;;
           esac
         fi
-        [ -n "$$PRUEFUNG" ] || fehler "Im Repo gibt es weder einen Zweig noch eine Versionsmarke $$GIT_BRANCH. Bitte GIT_BRANCH pruefen (z. B. main oder v1.20.0)."
+        [ -n "$$PRUEFUNG" ] || fehler "Im Repo gibt es weder einen Zweig noch eine Versionsmarke $$GIT_BRANCH. Bitte GIT_BRANCH pruefen (z. B. main oder v2.0.0)."
         set -e
         if [ -d /code/.git ]; then
           git -C /code remote set-url origin "$$GIT_REPO"   # entfernt auch Zugangsdaten älterer Versionen aus der Adresse

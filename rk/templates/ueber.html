@@ -127,10 +127,12 @@
     <details class="lizenz"><summary>Lizenz Python <span class="leise">PSF-2.0</span></summary><pre class="lizenztext">{{ umgebung.python_text }}</pre></details>
   {% endif %}
   </div>
-  {% if LOKAL %}<p class="hilfe">Das Windows-Paket bringt Python selbst mit (Build von python-build-standalone) und damit weitere Bibliotheken
+  {% if LOKAL_APP %}<p class="hilfe">PauschPilot für Windows bringt Python selbst mit (Build von python-build-standalone) und damit weitere Bibliotheken
     mit eigenen Lizenzen, unter anderem OpenSSL (Apache-2.0), SQLite, libffi, bzip2, zlib, Expat und mpdecimal. Ihre Lizenztexte liegen im
-    Programmordner im Ordner <code>Lizenzen</code>.</p>
-  {% else %}<p class="hilfe">Die Container-Abbilder <code>python:3.12-slim</code> (Debian) und <code>alpine/git</code> bringen weitere Software mit eigenen Lizenzen mit,
+    Programmordner im Ordner <code>Lizenzen</code>. Das Fenster der Windows-App zeichnet die „Microsoft Edge WebView2 Runtime“, die zu Windows gehört
+    und nicht mitgeliefert wird. Setup und Deinstallation sind mit NSIS (Nullsoft Scriptable Install System, zlib-Lizenz)
+    erstellt.</p>
+  {% elif not LOKAL %}<p class="hilfe">Die Container-Abbilder <code>python:3.12-slim</code> (Debian) und <code>alpine/git</code> bringen weitere Software mit eigenen Lizenzen mit,
     unter anderem der GPL. Sie werden von Docker Hub geladen und sind nicht Bestandteil von PauschPilot.</p>{% endif %}
 </section>
 

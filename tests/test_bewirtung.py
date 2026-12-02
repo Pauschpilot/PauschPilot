@@ -623,3 +623,23 @@ def test_statistik_mit_bewirtungen(app):
     # Rangliste fasst den Rest unter „Weitere“ zusammen, mit Zahl der Bewirtungen
     rang = statistik._rangliste([{"name": str(i), "betrag": i, "anzahl": 1} for i in range(10)], "betrag", 8)
     assert rang["eintraege"][-1]["name"] == "Weitere (3)" and rang["eintraege"][-1]["anzahl"] == 3
+
+
+def test_hundert_gaeste_ergeben_ein_pdf_ueber_mehrere_seiten(app):
+    """Durchsicht 1.20.0, Befund 4: Die Gästeliste stand in einer einzigen Tabellenzelle. Ab etwa 60 Personen war sie
+    höher als eine Seite – Vorschau und Festschreiben scheiterten, obwohl 100 Personen erlaubt sind."""
+    admin = admin_einrichten(app)
+    gaeste = "\n".join(f"Person Nummer {i} mit einem recht langen Namen, Firma {i} Messtechnik und Maschinenbau "
+                       "GmbH & Co. KG in Musterstadt" for i in range(1, 101))
+    anlegen(admin, teilnehmer=gaeste)
+    z = zeile(app)
+    r = admin.get(f"/bewirtung/{z['id']}/vorschau.pdf")
+    assert r.status_code == 200 and r.data.startswith(b"%PDF")
+    seiten = PdfReader(io.BytesIO(r.data)).pages
+    text = "\n".join(s.extract_text() for s in seiten)
+    assert len(seiten) >= 3 and "1. Person Nummer 1 " in text and "100. Person Nummer 100 " in text
+    assert text.count("Bewirtete Personen") == 1 and "101 Personen" in text
+    admin.post(f"/bewirtung/{z['id']}/festschreiben")
+    admin.post(f"/bewirtung/{z['id']}/freigeben")
+    z = zeile(app)
+    assert z["status"] == "freigegeben" and z["pdf"]

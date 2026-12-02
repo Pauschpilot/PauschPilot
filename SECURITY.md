@@ -33,4 +33,9 @@ Versionsmarke festgelegt hat (siehe README, Abschnitt 9), bekommt Korrekturen er
 - **Container-Rechte:** Beide Container laufen mit `no-new-privileges`, Rechte, die PauschPilot nie braucht, sind
   abgeschaltet. Nicht alle, weil PauschPilot auf manchen Servern den Datenordner `data` beschreiben muss, der
   einem anderen Benutzer gehört.
+- **Größe von Anfragen:** Sicherungen bis 1 GB lassen sich einspielen. PauschPilot nimmt so große Uploads nur von
+  angemeldeten Unternehmern an (alle anderen: 50 MB). Der eingebaute Webserver legt aber jede Anfrage bis zu dieser
+  Größe in eine temporäre Datei, bevor PauschPilot sie prüft und ablehnt – auch ohne Anmeldung. Die Datei verschwindet
+  nach der Anfrage wieder. Wer PauschPilot aus dem Internet erreichbar macht, begrenzt die Größe von Anfragen
+  deshalb am Reverse Proxy (README, Abschnitt 1).
 - **Zugangstoken für private Git-Server** stehen nie in der Adresse, in der Prozessliste oder in `.git/config`.

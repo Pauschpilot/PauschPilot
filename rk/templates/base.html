@@ -28,7 +28,7 @@
   {% if nutzer %}
   <nav class="navi" aria-label="Hauptmenü">
     <a href="{{ url_for('rk.uebersicht') }}" {% if ep in ('rk.uebersicht', 'rk.reise') and g.menue != 'freigabe' %}aria-current="page"{% endif %}>Reisen</a>
-    {% if ist_pruefer %}
+    {% if ist_pruefer and not LOKAL %}
     <a href="{{ url_for('rk.freigabe') }}" {% if ep == 'rk.freigabe' or g.menue == 'freigabe' %}aria-current="page"{% endif %}>Freigabe{% if freigabe_anzahl %}
       <span class="zaehler" title="{{ freigabe_anzahl }} {{ 'Eintrag wartet' if freigabe_anzahl == 1 else 'Einträge warten' }} auf Freigabe">{{ freigabe_anzahl }}</span>{% endif %}</a>
     {% endif %}
@@ -59,21 +59,21 @@
         </div>
         <nav aria-label="Persönlich">
           <p class="menue-titel">Persönlich</p>
-          <a href="{{ url_for('rk.profil') }}" {% if ep == 'rk.profil' %}aria-current="page"{% endif %}>Profil und Passwort</a>
+          <a href="{{ url_for('rk.profil') }}" {% if ep == 'rk.profil' %}aria-current="page"{% endif %}>Profil{% if not LOKAL %} und Passwort{% endif %}</a>
           <a href="{{ url_for('rk.hilfe') }}" {% if ep == 'rk.hilfe' %}aria-current="page"{% endif %}>Hilfe<small>Alles zu Reisen, Freigabe und Abrechnung</small></a>
         </nav>
         {% if ist_unternehmer %}
         <nav aria-label="System">
           <p class="menue-titel">System</p>
           <a href="{{ url_for('rk.einstellungen_seite') }}" {% if ep == 'rk.einstellungen_seite' %}aria-current="page"{% endif %}>Systemeinstellungen<small>Firma, Logo, Konten, DATEV</small></a>
-          <a href="{{ url_for('rk.benutzer') }}" {% if ep in ('rk.benutzer', 'rk.benutzer_bearbeiten') %}aria-current="page"{% endif %}>Benutzer<small>Mitarbeiter anlegen, Rollen, Passwörter</small></a>
+          {% if not LOKAL %}<a href="{{ url_for('rk.benutzer') }}" {% if ep in ('rk.benutzer', 'rk.benutzer_bearbeiten') %}aria-current="page"{% endif %}>Benutzer<small>Mitarbeiter anlegen, Rollen, Passwörter</small></a>{% endif %}
           <a href="{{ url_for('rk.pauschalen') }}" {% if ep == 'rk.pauschalen' %}aria-current="page"{% endif %}>Pauschalen<small>Inland und Ausland je Jahr</small></a>
           <a href="{{ url_for('rk.sicherung') }}" {% if ep == 'rk.sicherung' %}aria-current="page"{% endif %}>Sicherung und Protokoll</a>
         </nav>
         {% endif %}
         <div class="konto-fuss">
           <a href="{{ url_for('rk.ueber') }}" class="ueber-link" {% if ep == 'rk.ueber' %}aria-current="page"{% endif %}>Über PauschPilot</a>
-          <form method="post" action="{{ url_for('rk.abmelden') }}" class="abmelden-form">{{ csrf_feld() }}<button type="submit" class="abmelden">Abmelden</button></form>
+          {% if not LOKAL %}<form method="post" action="{{ url_for('rk.abmelden') }}" class="abmelden-form">{{ csrf_feld() }}<button type="submit" class="abmelden">Abmelden</button></form>{% endif %}
         </div>
       </div>
     </div>

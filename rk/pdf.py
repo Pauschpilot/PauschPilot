@@ -588,10 +588,13 @@ def _bewirtung_eigenbeleg(*, b: dict, e: dict, logo=None, gastgeber: str = "", b
         teile.append(Paragraph("<br/>".join(firma), S["text"]))
 
     # Angaben nach § 4 Abs. 5 Satz 1 Nr. 2 EStG: Ort, Tag, Teilnehmer, Anlass, Höhe
-    teile.append(Paragraph("Angaben zur Bewirtung", stil_h2))
+    # Ohne „mit dem Folgenden zusammenhalten“: Sonst rutscht eine Tabelle, die nicht mehr auf die erste Seite passt,
+    # samt Überschrift ganz auf die zweite. Die Überschrift steht oben auf Seite 1, darunter ist immer Platz.
+    teile.append(Paragraph("Angaben zur Bewirtung", ParagraphStyle("h2_angaben", parent=stil_h2, keepWithNext=0)))
     personen = bw.teilnehmer(b)
-    gaeste = "\n".join(f"{i}. {t['name']}" + (f", {t['firma']}" if t["firma"] else "")
-                        for i, t in enumerate(personen, 1))
+    # Eine Tabellenzeile je Person: Eine lange Gästeliste läuft so über mehrere Seiten. In einer einzigen Zelle
+    # wäre sie ab etwa 60 Personen höher als eine Seite, und das PDF ließe sich nicht erstellen.
+    gaeste = [f"{i}. {t['name']}" + (f", {t['firma']}" if t["firma"] else "") for i, t in enumerate(personen, 1)]
     betraege = [["Rechnungsbetrag", bw.geld(b["betrag"], waehrung)]]
     if b.get("trinkgeld"):
         nachweis = bw.NACHWEISE.get(b.get("trinkgeld_nachweis") or "", "")
@@ -613,7 +616,8 @@ def _bewirtung_eigenbeleg(*, b: dict, e: dict, logo=None, gastgeber: str = "", b
         ("Ort der Bewirtung", _p(f"{b['lokal']}\n{b['anschrift']}\n{b['land']}", "text")),
         ("Bewirtende Person", _p(gastgeber + (" (hat teilgenommen)" if b.get("selbst_dabei") else
                                               " (hat nicht teilgenommen)"), "text")),
-        ("Bewirtete Personen", _p(gaeste or "–", "text")),
+        ("Bewirtete Personen", _p(gaeste[0] if gaeste else "–", "text")),
+        *[("", _p(gast, "text")) for gast in gaeste[1:]],  # ohne Beschriftung: gehört zur Zeile darüber
         ("Teilnehmer insgesamt", _p(f"{bw.anzahl_personen(b)} Personen" + (" einschließlich der bewirtenden Person"
                                                                            if b.get("selbst_dabei") else ""), "text")),
         ("Anlass der Bewirtung", _p(b["anlass"], "text")),
@@ -630,11 +634,18 @@ def _bewirtung_eigenbeleg(*, b: dict, e: dict, logo=None, gastgeber: str = "", b
                                                        + (b.get("begruendung") or ""), "text")))
     stil_label = ParagraphStyle("label", parent=S["text"], fontName="Helvetica-Bold", textColor=GRAU)
     angaben = Table([[Paragraph(escape(a), stil_label), w] for a, w in zeilen], colWidths=[42 * mm, breite - 42 * mm])
-    angaben.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 4), ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4), ("LINEBELOW", (0, 0), (-1, -2), 0.3, LINIE),
-    ]))
+    stil_angaben = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 4), ("TOPPADDING", (0, 0), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]
+    for i, (beschriftung, _wert) in enumerate(zeilen):
+        geht_weiter = i + 1 < len(zeilen) and not zeilen[i + 1][0]  # die nächste Zeile setzt diese fort
+        if beschriftung == "":
+            stil_angaben.append(("TOPPADDING", (0, i), (-1, i), 0))
+        if geht_weiter:
+            stil_angaben.append(("BOTTOMPADDING", (0, i), (-1, i), 0))
+        elif i + 1 < len(zeilen):
+            stil_angaben.append(("LINEBELOW", (0, i), (-1, i), 0.3, LINIE))
+    angaben.setStyle(TableStyle(stil_angaben))
     teile.append(angaben)
     teile.append(Spacer(1, 6))
     teile.append(_p("Bei Bewirtung in einem Lokal genügen auf dem Eigenbeleg Anlass und Teilnehmer, die Rechnung ist "

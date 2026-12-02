@@ -8,7 +8,11 @@ Zählung neu, ebenso nach einem Neustart – von außen lässt sich kein Neustar
 
 Weil nach Benutzername *und* Adresse gezählt wird, kann jemand von außen nicht das Konto einer Person
 für alle sperren, die von einem anderen Rechner aus arbeitet.
+
+Bei IPv6 zählt nicht die einzelne Adresse, sondern ihr Netz (die ersten 64 Bit). Ein Anschluss bekommt dort ein
+ganzes Netz mit beliebig vielen Adressen – wer für jeden Versuch eine andere nimmt, würde sonst nie gebremst.
 """
+import ipaddress
 import threading
 import time
 
@@ -20,6 +24,20 @@ VERGESSEN = 24 * 60 * 60
 HOECHSTENS = 10_000    # Einträge im Speicher, danach werden alte verworfen
 
 
+def zaehladresse(adresse: str) -> str:
+    """Adresse, unter der Fehlversuche gezählt werden: IPv4 unverändert, IPv6 als Netz („2001:db8:1:2::/64“).
+    Eine IPv4-Adresse in IPv6-Schreibweise (::ffff:192.0.2.1) zählt wie die IPv4-Adresse."""
+    try:
+        ip = ipaddress.ip_address((adresse or "").strip().split("%")[0])
+    except ValueError:
+        return adresse or ""
+    if ip.version == 4:
+        return str(ip)
+    if ip.ipv4_mapped is not None:
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.ip_network((int(ip) >> 64 << 64, 64)))
+
+
 class Bremse:
     def __init__(self, uhr=time.time):
         self._uhr = uhr
@@ -29,6 +47,7 @@ class Bremse:
     @staticmethod
     def _schluessel(benutzername: str, adresse: str) -> tuple[str, str]:
         name = (benutzername or "").strip().lower()[:64]
+        adresse = zaehladresse(adresse)
         return f"konto:{name}|{adresse}", f"adresse:{adresse}"
 
     def gesperrt_bis(self, benutzername: str, adresse: str) -> float | None:

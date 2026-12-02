@@ -73,8 +73,10 @@ def pruefen():
     if current_app.config.get("HTTPS") and ueber_http():
         return _abgelehnt("http trotz RK_HTTPS", "Bitte über HTTPS aufrufen", HTTPS_TEXT)
     erwartet = session.get(FELD) or ""
+    if not erwartet:  # ohne Sitzung gleich ablehnen – das Formular (und eine hochgeladene Datei) gar nicht erst lesen
+        return _abgelehnt("Prüfzeichen fehlt oder stimmt nicht")
     gesendet = request.headers.get(HEADER) or request.form.get(FELD, "")
-    if not erwartet or not gesendet or not hmac.compare_digest(erwartet, gesendet):
+    if not gesendet or not hmac.compare_digest(erwartet, gesendet):
         return _abgelehnt("Prüfzeichen fehlt oder stimmt nicht")
     return None
 

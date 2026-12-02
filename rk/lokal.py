@@ -1,11 +1,15 @@
-"""Betrieb auf einem einzelnen PC – ohne Server und ohne Docker (Windows-Paket, gestartet über start_lokal.py).
+"""Betrieb auf einem einzelnen PC – ohne Server und ohne Docker (gestartet über start_lokal.py).
+
+Zwei Arten: die Windows-App (Setup, PauschPilot.exe, eigenes Fenster – rk/fenster.py, rk/infobereich.py) und der
+Start aus dem Quellcode (python start_lokal.py, Konsole und Browser). Die Hinweise in den Seiten richten sich nach
+LOKAL_APP. Das frühere Windows-Paket zum Entpacken (ZIP) gab es bis Version 1.20.0.
 
 * PauschPilot hört dann nur auf 127.0.0.1 und ist nicht im Netzwerk erreichbar. Zusätzlich nimmt es nur Anfragen an,
   die genau an 127.0.0.1:<port> oder localhost:<port> gerichtet sind. So kann auch eine fremde Webseite, die sich
   mit einem Trick als „127.0.0.1“ ausgibt, PauschPilot nicht aus dem Browser heraus erreichen.
-* Ein Startpasswort gibt es nicht. Beim Start öffnet sich der Browser mit einem einmaligen Link (/start/<schlüssel>).
-  Hat das Konto „admin“ noch kein eigenes Passwort – beim ersten Start oder nach „Passwort zurücksetzen“ –, legst du
-  es dort fest. Der Schlüssel entsteht bei jedem Start neu und gilt nur, solange PauschPilot läuft.
+* Ein Passwort gibt es nicht. Beim Start öffnet sich PauschPilot mit einem Link (/start/<schlüssel>), der das Konto
+  „admin“ anmeldet; beim allerersten Start fragt er nur nach dem Namen. Der Schlüssel entsteht bei jedem Start neu
+  und gilt nur, solange PauschPilot läuft.
 * Das Anmelde-Cookie hat einen eigenen Namen. So kommt es einer anderen PauschPilot-Installation, die im selben
   Browser unter 127.0.0.1 mit anderem Port läuft, nicht in die Quere.
 """
@@ -33,10 +37,13 @@ class NurDieserPC:
         return self.anwendung(environ, start_response)
 
 
-def einrichten(app, port: int) -> str:
-    """Schaltet den Betrieb auf diesem PC ein und liefert den Schlüssel für den Start-Link."""
+def einrichten(app, port: int, windows_app: bool = False) -> str:
+    """Schaltet den Betrieb auf diesem PC ein und liefert den Schlüssel für den Start-Link.
+    windows_app: gestartet als Windows-App (Setup) statt aus dem Quellcode – andere Hinweise zu Starten und Beenden."""
     schluessel = secrets.token_urlsafe(32)
     app.config["LOKAL"] = True
+    app.config["LOKAL_APP"] = bool(windows_app)
+    app.jinja_env.globals["LOKAL_APP"] = bool(windows_app)
     app.config["START_SCHLUESSEL"] = schluessel
     app.config["SESSION_COOKIE_NAME"] = COOKIE
     app.jinja_env.globals["LOKAL"] = True

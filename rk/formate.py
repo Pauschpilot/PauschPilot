@@ -53,6 +53,17 @@ def zahl_de(x) -> str:
     return f"{x:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def zahl_eingabe(x) -> str:
+    """Zahl für ein Eingabefeld: ohne Tausenderpunkt, mit Komma, nicht gerundet (1234.25 → „1234,25“).
+    `zahl_de` ist für die Anzeige gedacht – es rundet auf eine Nachkommastelle und setzt Tausenderpunkte."""
+    x = float(x or 0)
+    if not math.isfinite(x):
+        return ""
+    if x == int(x):
+        return str(int(x))
+    return f"{x:.3f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
 def zeitraum(beginn, ende) -> str:
     b = datetime.fromisoformat(beginn) if isinstance(beginn, str) else beginn
     e = datetime.fromisoformat(ende) if isinstance(ende, str) else ende

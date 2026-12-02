@@ -31,7 +31,7 @@
   <form method="post" autocomplete="off">{{ csrf_feld() }}
     <div class="zeile drei">
       <label class="feld">Name {{ tipp("benutzer.name") }} <span class="optional">steht auf der Abrechnung</span>
-        <input type="text" name="name" value="{{ werte.name }}" required placeholder="z. B. Erika Musterfrau"></label>
+        <input type="text" name="name" value="{{ werte.name }}" maxlength="80" required placeholder="z. B. Erika Musterfrau"></label>
       <label class="feld">Benutzername {{ tipp("benutzer.benutzername") }} <span class="optional">klein, ohne Leerzeichen</span>
         <input type="text" name="benutzername" value="{{ werte.benutzername }}" required pattern="[a-z0-9][a-z0-9._\-]{1,31}"
                autocapitalize="none" spellcheck="false" placeholder="z. B. erika"></label>
