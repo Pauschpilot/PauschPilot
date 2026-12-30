@@ -313,7 +313,7 @@ def test_ueberschneidung_in_der_app_sichtbar(app):
     reise(admin, ziel="Hamburg")
     reise(admin, ziel="Kiel")  # gleiche Zeit: 06:00–20:00
     assert db(app).execute("SELECT COUNT(*) FROM reisen").fetchone()[0] == 2
-    s = admin.get("/").get_data(as_text=True)   # Übersicht: Hinweis an beiden Reisen
+    s = admin.get("/?jahr=2026").get_data(as_text=True)   # Übersicht: Hinweis an beiden Reisen
     assert "Überschneidet sich zeitlich mit R-2026-001" in s and "Überschneidet sich zeitlich mit R-2026-002" in s
     daten = {"beginn_datum": "2026-03-10", "beginn_zeit": "06:00", "ende_datum": "2026-03-10", "ende_zeit": "20:00",
              "land": "Deutschland", "tage_json": "{}"}

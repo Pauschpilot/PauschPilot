@@ -11,13 +11,27 @@
       </select>
     </form>
   </div>
-  <a class="leise" href="{{ url_for('rk.pauschalen_export', jahr=jahr) }}">Als CSV herunterladen</a>
+  <a class="leise" href="{{ url_for('rk.pauschalen_export', jahr=jahr) }}" download>Als CSV herunterladen</a>
 </div>
 
 <p class="hilfe breit">Inland: 28 € für einen vollen Tag, 14 € für An- und Abreisetage und eintägige Reisen über 8 Stunden.
-  Die Auslandswerte für 2026 stammen aus dem BMF-Schreiben vom 05.12.2025. Neue Werte veröffentlicht das BMF meist im Dezember für das Folgejahr.
+  {% if bmf and not abweichung %}Mitgeliefert sind für {{ jahr }} die Auslandswerte aus dem BMF-Schreiben vom {{ bmf }}. {% endif %}Neue Werte veröffentlicht das BMF meist im Dezember für das Folgejahr;
+  die nächste Version von PauschPilot bringt sie mit, die Import-Datei gibt es schon vorher auf {{ KONTAKT.website_anzeige }}.
   Fehlt ein Land, gilt nach BMF der Satz für Luxemburg – außer für Mikronesien (Satz der Philippinen) und die Staaten
   im Amtsbezirk von Trinidad und Tobago, etwa Grenada. Diese stehen mit in der Länderauswahl der Reisen.</p>
+
+{% if bmf and abweichung %}
+<div class="meldung meldung-warn" id="abweichung">
+  <p><strong>Diese Tabelle weicht von den mitgelieferten Sätzen ab.</strong> PauschPilot bringt für {{ jahr }} die Auslandswerte aus dem
+    BMF-Schreiben vom {{ bmf }} mit. Deine Tabelle unterscheidet sich davon in {{ abweichung|length }} {{ "Zeile" if abweichung|length == 1 else "Zeilen" }}:
+    {{ abweichung[:6]|join(", ") }}{% if abweichung|length > 6 %} und {{ abweichung|length - 6 }} weitere{% endif %}.
+    Hast du Werte bewusst geändert oder Länder ergänzt, ist alles in Ordnung. Ist die Tabelle noch eine Kopie des Vorjahres, setz die mitgelieferten Sätze ein:</p>
+  <form method="post" action="{{ url_for('rk.pauschalen_mitgeliefert') }}">{{ csrf_feld() }}
+    <input type="hidden" name="jahr" value="{{ jahr }}">
+    <button class="knopf" type="submit" data-frage="Alle Werte für {{ jahr }} werden durch die mitgelieferten Sätze ersetzt – eigene Änderungen und Zeilen dieses Jahres gehen verloren. Fortfahren?">Mitgelieferte Sätze {{ jahr }} einsetzen</button>
+  </form>
+</div>
+{% endif %}
 
 <details class="karte abschnitt">
   <summary>Neues Jahr anlegen oder Tabelle importieren</summary>

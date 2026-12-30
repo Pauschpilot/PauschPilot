@@ -22,6 +22,10 @@ SICHERE_METHODEN = {"GET", "HEAD", "OPTIONS"}
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
        "frame-ancestors 'none'")
+# Seiten mit Texterkennung (Bewirtungsbeleg): Der Rechenkern von Tesseract.js ist WebAssembly. 'wasm-unsafe-eval'
+# erlaubt nur das Übersetzen von WebAssembly, kein eval() für JavaScript. Die Erkennung läuft in einem Worker aus
+# /static/ocr; manche Browser wenden die Regeln der Seite auch dort an.
+CSP_TEXTERKENNUNG = CSP.replace("script-src 'self';", "script-src 'self' 'wasm-unsafe-eval';")
 
 
 def token() -> str:

@@ -31,7 +31,7 @@
     <li>
       <h2>Bestätigen</h2>
       <p>Gib den Code ein, den die App jetzt für PauschPilot anzeigt, und zur Sicherheit dein Passwort.</p>
-      <form method="post" autocomplete="off">{{ csrf_feld() }}
+      <form method="post" autocomplete="off" data-ohne-warnung>{{ csrf_feld() }}
         <input type="text" name="benutzername" value="{{ g.nutzer.benutzername }}" autocomplete="username" hidden>
         <div class="zeile drei">
           <label class="feld">Code aus der App {{ tipp("zf.code") }}

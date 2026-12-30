@@ -203,7 +203,15 @@ STANDARD_EINSTELLUNGEN = {
 AN_KONTEN_SKR04 = {"an_konto_vma": "6664", "an_konto_fahrt": "6668", "an_konto_uebernachtung": "6660",
                    "an_gegenkonto": "1800"}
 
-DATEN_CSV = Path(__file__).parent / "daten" / "pauschalen_2026.csv"
+# Mitgelieferte Pauschalentabellen (rk/daten/pauschalen_<jahr>.csv): Jahr → Datum des BMF-Schreibens zu den
+# Auslandssätzen. Kommt ein Jahr dazu: die CSV ablegen und hier eintragen. Neue Installationen bekommen alle
+# Tabellen, bestehende beim nächsten Start das neue Jahr (siehe pauschalen_ergaenzen).
+MITGELIEFERT = {2026: "05.12.2025", 2027: "22.12.2026"}
+INLAND_ZEILE = ("Deutschland", "", 28.0, 14.0, 20.0, "Inland (§ 9 Abs. 4a EStG)")
+
+
+def mitgelieferte_csv(jahr: int) -> str:
+    return (Path(__file__).parent / "daten" / f"pauschalen_{jahr}.csv").read_text(encoding="utf-8")
 
 
 def datenordner() -> Path:
@@ -295,27 +303,22 @@ def initialisieren(app):
         con = verbindung()
         aktualisieren(con)
         alte_anmeldungen_loeschen(con)
-        anzahl = con.execute("SELECT COUNT(*) FROM pauschalen").fetchone()[0]
-        if anzahl == 0:
-            pauschalen_aus_csv(con, 2026, DATEN_CSV.read_text(encoding="utf-8"))
-            for jahr in (2024, 2025):
-                con.execute(
-                    "INSERT OR IGNORE INTO pauschalen (jahr, land, ort, voll, teil, nacht, hinweis, sortierung)"
-                    " VALUES (?, 'Deutschland', '', 28, 14, 20, 'Inland (§ 9 Abs. 4a EStG)', 0)",
-                    (jahr,),
-                )
         con.commit()
         schliessen()
 
 
-def aktualisieren(con):
-    """Bringt eine (auch ältere oder wiederhergestellte) Datenbank auf den aktuellen Stand."""
+def aktualisieren(con, mit_pauschalen: bool = True):
+    """Bringt eine (auch ältere oder wiederhergestellte) Datenbank auf den aktuellen Stand.
+    `mit_pauschalen=False`: nur der Aufbau, ohne die mitgelieferten Pauschalentabellen (Vergleichs-Datenbank der
+    Sicherung)."""
     con.executescript(SCHEMA)
     skr_zeile = con.execute("SELECT wert FROM einstellungen WHERE schluessel = 'skr'").fetchone()
     standard = dict(STANDARD_EINSTELLUNGEN)
     if skr_zeile and skr_zeile[0] == "04":
         standard.update(AN_KONTEN_SKR04)
     _migrieren(con)
+    if mit_pauschalen:
+        pauschalen_ergaenzen(con)
     for k, v in standard.items():
         con.execute("INSERT OR IGNORE INTO einstellungen (schluessel, wert) VALUES (?, ?)", (k, v))
     con.commit()
@@ -348,7 +351,9 @@ def _migrieren(con):
                                  ("nutzer", "ms_nur", "INTEGER NOT NULL DEFAULT 0"),
                                  # ab 1.18: Bewirtungsbeleg zu einer Reise, Mahlzeit (f, m, a) für die Kürzung
                                  ("bewirtungen", "reise_id", "INTEGER"),
-                                 ("bewirtungen", "mahlzeit", "TEXT NOT NULL DEFAULT ''")):
+                                 ("bewirtungen", "mahlzeit", "TEXT NOT NULL DEFAULT ''"),
+                                 # ab 2.1: erkannter Text eines Belegfotos (Texterkennung im Browser, rk/belegtext.py)
+                                 ("bewirtung_dateien", "text_json", "TEXT")):
         if _spalte_fehlt(con, tabelle, spalte):
             con.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} {typ}")
     # Status je Reise (ab 1.11): entwurf → festgeschrieben → freigegeben, oder storniert.
@@ -511,11 +516,117 @@ def pauschalen_betraege(voll, teil, nacht) -> tuple[float, float, float]:
     return voll_w, teil_w, nacht_w
 
 
+def pauschalen_ergaenzen(con) -> list[int]:
+    """Mitgelieferte Pauschalentabellen einspielen, wo sie fehlen: beim ersten Start alle, nach einem Update (oder
+    nach dem Wiederherstellen einer älteren Sicherung) die Jahre, die neu dazugekommen sind.
+
+    Eine Tabelle, die es schon gibt, bleibt, wie sie ist – sie kann eigene Änderungen enthalten. Einzige Ausnahme:
+    die unveränderte Kopie des Vorjahres („Neues Jahr als Kopie“, noch nicht angepasst). Sie enthält für das neue
+    Jahr nichts Eigenes und wird durch die Sätze des BMF ersetzt; Zeilen, die jemand im Vorjahr selbst ergänzt hat,
+    bleiben dabei auch im neuen Jahr stehen. Gibt die eingespielten Jahre zurück."""
+    neu = con.execute("SELECT COUNT(*) FROM pauschalen").fetchone()[0] == 0
+    eingespielt = []
+    for jahr in sorted(MITGELIEFERT):
+        vorhanden = _tabelle(con, jahr)
+        eigene = None
+        try:
+            if vorhanden:
+                eigene = _eigene_zeilen_der_kopie(con, jahr, vorhanden)
+                if eigene is None:
+                    continue  # eigene, geänderte Tabelle: bleibt (die Seite „Pauschalen“ weist auf Abweichungen hin)
+            zeilen = pauschalen_aus_csv(con, jahr, mitgelieferte_csv(jahr))
+        except (OSError, ValueError, csv.Error) as err:
+            # Eine fehlende oder beschädigte mitgelieferte Datei darf eine bestehende Installation nicht am Start
+            # hindern: Dann bleibt die Tabelle, wie sie ist (es gilt der Hinweis „noch keine Pauschalentabelle“).
+            if neu:
+                raise
+            print(f"PauschPilot: Die mitgelieferten Pauschalen {jahr} ließen sich nicht einspielen ({err}).", flush=True)
+            continue
+        eingespielt.append(jahr)
+        if eigene:
+            con.executemany("INSERT OR IGNORE INTO pauschalen (jahr, land, ort, voll, teil, nacht, hinweis, sortierung)"
+                            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            [(jahr, land, ort, *werte, 100_000 + i) for i, ((land, ort), werte) in enumerate(eigene)])
+        if not neu:
+            details = {"zeilen": zeilen, "bmf_schreiben": MITGELIEFERT[jahr]}
+            if eigene is not None:
+                details["ersetzt"] = f"unveränderte Kopie von {jahr - 1}"
+                if eigene:
+                    details["eigene_zeilen_behalten"] = len(eigene)
+                # Festgeschriebene Reisen behalten ihren Stand – im Protokoll steht, wie viele es im Jahr schon gibt
+                fest = con.execute("SELECT COUNT(*) FROM reisen WHERE status NOT IN ('entwurf', 'storniert') AND "
+                                   "(substr(beginn, 1, 4) = ? OR substr(ende, 1, 4) = ?)", (str(jahr), str(jahr))
+                                   ).fetchone()[0]
+                if fest:
+                    details["festgeschriebene_reisen_unveraendert"] = fest
+            con.execute("INSERT INTO protokoll (zeit, aktion, objekt, details, nutzer) VALUES (?, ?, ?, ?, 'system')",
+                        (jetzt(), "Pauschalen mitgeliefert", str(jahr), json.dumps(details, ensure_ascii=False)))
+    if neu:
+        # Jahre vor der ersten mitgelieferten Tabelle: nur das Inland, damit sich ältere Reisen nachtragen lassen
+        for jahr in (2024, 2025):
+            con.execute("INSERT OR IGNORE INTO pauschalen (jahr, land, ort, voll, teil, nacht, hinweis, sortierung)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, 0)", (jahr, *INLAND_ZEILE))
+    return eingespielt
+
+
+def _tabelle(con, jahr: int) -> dict:
+    """Tabelle eines Jahres aus der Datenbank: (Land, Ort) → (24 Std., An-/Abreise, Übernachtung, Hinweis)."""
+    return {(z[0], z[1]): (z[2], z[3], z[4], z[5]) for z in con.execute(
+        "SELECT land, ort, voll, teil, nacht, COALESCE(hinweis, '') FROM pauschalen WHERE jahr = ?", (jahr,))}
+
+
+def mitgelieferte_tabelle(jahr: int) -> dict:
+    """Mitgelieferte Tabelle eines Jahres, im selben Aufbau wie `_tabelle`."""
+    return {(z[1], z[2]): (z[3], z[4], z[5], z[6]) for z in pauschalen_lesen(jahr, mitgelieferte_csv(jahr))}
+
+
+def _eigene_zeilen_der_kopie(con, jahr: int, vorhanden: dict) -> list | None:
+    """Ist die Tabelle `jahr` die unveränderte Kopie des Vorjahres – der mitgelieferten Tabelle oder der eigenen,
+    geänderten? Dann die Zeilen daraus, die es in der mitgelieferten Vorjahrestabelle nicht gibt (selbst ergänzte
+    Länder); sonst None."""
+    if jahr - 1 not in MITGELIEFERT or vorhanden == mitgelieferte_tabelle(jahr):
+        return None
+    vorjahr = mitgelieferte_tabelle(jahr - 1)
+    if vorhanden == vorjahr:
+        return []
+    if vorhanden == _tabelle(con, jahr - 1):
+        return [(k, v) for k, v in vorhanden.items() if k not in vorjahr]
+    return None
+
+
+def abweichung_von_mitgeliefert(con, jahr: int) -> list[str] | None:
+    """Einträge, in denen die Tabelle des Jahres von der mitgelieferten abweicht (Betrag anders, Zeile fehlt oder
+    ist dazugekommen; der Hinweistext zählt nicht). Leer = stimmt überein. None, wenn es für das Jahr keine
+    mitgelieferte Tabelle gibt oder sie sich nicht lesen lässt."""
+    if jahr not in MITGELIEFERT:
+        return None
+    try:
+        soll = {k: v[:3] for k, v in mitgelieferte_tabelle(jahr).items()}
+    except (OSError, ValueError, csv.Error):
+        return None
+    ist = {k: v[:3] for k, v in _tabelle(con, jahr).items()}
+    return [f"{land} – {ort}" if ort else land
+            for land, ort in sorted(set(soll) | set(ist)) if soll.get((land, ort)) != ist.get((land, ort))]
+
+
 def pauschalen_aus_csv(con, jahr: int, text: str) -> int:
     """CSV (Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis) für ein Jahr einlesen.
 
     Bestehende Werte des Jahres werden nur ersetzt, wenn die ganze Datei in Ordnung ist. Sonst ValueError mit
     den ersten Fehlern (Zeilennummern wie in Excel) – dann bleibt alles, wie es war."""
+    zeilen = pauschalen_lesen(jahr, text)
+    con.execute("DELETE FROM pauschalen WHERE jahr = ?", (jahr,))
+    con.executemany(
+        "INSERT OR REPLACE INTO pauschalen (jahr, land, ort, voll, teil, nacht, hinweis, sortierung)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        zeilen,
+    )
+    return len(zeilen)
+
+
+def pauschalen_lesen(jahr: int, text: str) -> list[tuple]:
+    """CSV prüfen und als Zeilen (jahr, land, ort, voll, teil, nacht, hinweis, sortierung) liefern – ohne etwas zu
+    speichern. Fehlt die Zeile „Deutschland“, kommt das Inland dazu. ValueError wie bei pauschalen_aus_csv."""
     erste = next((z for z in text.splitlines() if z.strip()), "")
     if erste and ";" not in erste and ("," in erste or "\t" in erste):
         raise ValueError("Die Datei ist nicht mit Semikolon getrennt. Speichere sie in Excel als „CSV (Trennzeichen-"
@@ -561,14 +672,8 @@ def pauschalen_aus_csv(con, jahr: int, text: str) -> int:
     if not zeilen:
         raise ValueError("In der Datei wurden keine Zeilen gefunden.")
     if not any(z[1] == "Deutschland" for z in zeilen):
-        zeilen.insert(0, (jahr, "Deutschland", "", 28.0, 14.0, 20.0, "Inland (§ 9 Abs. 4a EStG)", -1))
-    con.execute("DELETE FROM pauschalen WHERE jahr = ?", (jahr,))
-    con.executemany(
-        "INSERT OR REPLACE INTO pauschalen (jahr, land, ort, voll, teil, nacht, hinweis, sortierung)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        zeilen,
-    )
-    return len(zeilen)
+        zeilen.insert(0, (jahr, *INLAND_ZEILE, -1))
+    return zeilen
 
 
 def einstellungen() -> dict:

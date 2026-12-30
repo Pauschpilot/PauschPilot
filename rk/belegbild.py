@@ -201,7 +201,7 @@ def ecken_pruefen(wert) -> list[list[float]] | None:
     """Ecken aus dem Formular (JSON-Liste mit vier Punkten zwischen 0 und 1) oder None."""
     try:
         ecken = [[float(p[0]), float(p[1])] for p in wert]
-    except (TypeError, ValueError, IndexError, KeyError):
+    except (TypeError, ValueError, IndexError, KeyError, OverflowError):
         return None
     if len(ecken) != 4 or any(not (0 <= v <= 1) for p in ecken for v in p):
         return None

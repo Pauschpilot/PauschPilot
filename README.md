@@ -15,6 +15,8 @@ Dazu kommen **Bewirtungsbelege**: Hat eine Restaurantrechnung keinen Vordruck f�
 fotografierst du sie, trägst Anlass und Teilnehmer ein und bekommst ein PDF mit elektronischer Unterschrift und der
 Rechnung als Anlage (siehe Abschnitt 5, „Bewirtungsbelege“).
 
+Am Handy legst du dir PauschPilot wie eine App auf den Startbildschirm (siehe Abschnitt 5, „Am Handy“).
+
 ---
 
 ## 1. Installation (einmalig, ca. 10 Minuten)
@@ -229,6 +231,8 @@ Jede Reise hat einen Status, den eine kleine Ampel anzeigt – in der Reiseliste
 
 **Nach jeder Reise** (geht auch am Handy über VPN):
 „Neue Reise erfassen“ → Beginn und Ende (ab Verlassen der Wohnung bzw. des Büros), Ort, Land, Anlass.
+Zu einem bekannten Ort im Ausland stellt PauschPilot das Land selbst ein und sagt es dir (mit „Rückgängig“); gibt es
+den Ort in mehreren Ländern, wählst du es per Knopf (siehe „Land passend zum Ort“ in Abschnitt 6).
 Die App zeigt sofort jeden Tag mit Pauschale. Mahlzeiten hakst du je Tag an: Bei Mitarbeitern (und beim angestellten
 Geschäftsführer) kürzt eine vom Arbeitgeber gestellte oder veranlasste Mahlzeit die Pauschale automatisch, zum Beispiel
 das Hotelfrühstück auf Firmenrechnung. Hat der Mitarbeiter für eine gestellte Mahlzeit selbst etwas bezahlt
@@ -283,6 +287,17 @@ noch nicht erstattet ist. Der Haken einer Abrechnung vermerkt alle ihre Reisen a
 erstatteten steht „teilweise“). Mitarbeiter-Reisen lassen sich erst nach der Freigabe als erstattet vermerken.
 Den Haken setzen nur Unternehmer; Mitarbeiter sehen den Stand an der Ampel („Erstattet“).
 
+**App auf dem Home-Bildschirm (iPhone, iPad):** Dort öffnen sich PDFs, Fotos und Downloads in einer eigenen Ansicht
+mit „Zurück“ und „Teilen / Sichern“ (iOS würde sie sonst im App-Fenster ohne Rückweg öffnen und eingebettet nur die
+erste Seite zeigen). Die Seiten zeigt pdf.js von Mozilla (Apache-2.0), das in der App liegt (`rk/static/pdfjs`, holen und
+aktualisieren mit `werkzeuge/pdfjs_holen.py`). Im normalen Browser, auf Android und am PC bleibt alles wie bisher.
+
+**Nicht gespeichert?** Wer eine Eingabeseite (Reise, Bewirtungsbeleg, Profil, Einstellungen …) mit ungespeicherten
+Änderungen verlassen will – über das Menü, einen Link, „Abmelden“ oder ein anderes Formular –, wird gefragt, ob die
+Eingaben verloren gehen sollen. Bei „Zurück“, Neu laden und Tab schließen fragt der Browser mit seinem eigenen Text
+(manche Browser am Handy fragen dabei nicht). Das gilt auch, wenn die Seite nach dem Speichern mit einer Fehlermeldung
+zurückkommt: Gespeichert ist dann noch nichts. In der Windows-App fragt das Schließen des Fensters nicht nach.
+
 **Personenauswahl:** Über die Auswahl neben der Jahreszahl siehst du die Reisen einzelner Mitarbeiter oder aller.
 PauschPilot merkt sich die Auswahl: Nach „Zurück“, nach dem Speichern und beim Wechsel zwischen Reisen und
 Abrechnung bleibt die gewählte Person eingestellt. (Buchhalterisch ist die Überweisung an dich bei der
@@ -298,17 +313,46 @@ Trinkgeld (in Euro), Personen am Tisch, Durchschnitt je Person, Kosten je Monat 
 stornierte Belege zählen nicht mit. Der Reiter **Mitarbeiter** fasst die Reisen und Bewirtungen aller
 Mitarbeiter zusammen, mit Summe, offenen Erstattungen und einer Rangliste je Person.
 
+### Am Handy
+
+PauschPilot läuft im Browser des Handys – eine App aus dem App Store oder von Google Play braucht es nicht. Mit einem
+Symbol auf dem Startbildschirm öffnet es sich wie eine App:
+
+- **iPhone:** PauschPilot in Safari öffnen → **Teilen** (bei neueren iOS-Versionen zuerst „…“) → **Zum Home-Bildschirm**.
+- **Android:** PauschPilot in Chrome öffnen → Menü (drei Punkte) → **Zum Startbildschirm hinzufügen** bzw. **App installieren**.
+
+Das Handy muss den Server erreichen: im Firmen-WLAN direkt, unterwegs meist über VPN. Ist der Server nicht erreichbar,
+zeigt PauschPilot die Seite „Keine Verbindung“ statt der Fehlerseite des Browsers. Im eigenen App-Fenster und mit dieser
+Seite klappt das nur über eine `https://`-Adresse (siehe Abschnitt 1, „Eigene Adresse mit HTTPS“); über `http://`
+funktioniert alles wie bisher im Browser. Auf dem Handy speichert PauschPilot dafür nur die Seite „Keine Verbindung“ und
+ihr Aussehen – keine Reisen, Belege oder Namen. Bei Bewirtungsbelegen öffnet **Rechnung fotografieren** direkt die Kamera.
+In der Windows-App gibt es das alles nicht; sie läuft nur an dem einen PC.
+
 ### Bewirtungsbelege
 
 Für Restaurantrechnungen ohne Vordruck für Bewirtungen (oft im Ausland, aber auch bei vielen Kassenbons) erstellst du
 unter **Bewirtung** den Eigenbeleg nach § 4 Abs. 5 Satz 1 Nr. 2 EStG:
 
-1. **Neuer Bewirtungsbeleg** → Foto der Rechnung (am Handy direkt mit der Kamera) oder PDF wählen, dazu Tag, Lokal mit
-   Anschrift, Land, die bewirteten Personen (je Zeile „Name, Firma“), Anlass, Rechnungsbetrag, Trinkgeld mit Nachweis
-   und bei fremder Währung den Gesamtbetrag in Euro. Übernommen wird alles mit „Beleg speichern“.
+1. **Neuer Bewirtungsbeleg** → Foto der Rechnung (am Handy mit **Rechnung fotografieren**) oder PDF wählen – am PC auch
+   per Ziehen und Fallenlassen in den Abschnitt „Rechnung“ –, dazu Tag, Lokal mit Anschrift, Land, die bewirteten
+   Personen (je Zeile „Name, Firma“), Anlass, Rechnungsbetrag, Trinkgeld mit Nachweis und bei fremder Währung den
+   Gesamtbetrag in Euro. Übernommen wird alles mit „Beleg speichern“; fehlt noch eine Pflichtangabe, hält PauschPilot
+   das Speichern an, damit die gewählte Datei nicht verloren geht. Alle Dateifelder (auch Logo, Unterschrift,
+   Pauschalen und Sicherung) nehmen Dateien per Ziehen an.
 2. PauschPilot erkennt die Ränder des Belegs, zieht ihn gerade und macht ihn in Schwarzweiß gut lesbar. Unter
    **Ecken prüfen** ziehst du die vier Ecken bei Bedarf nach, drehst das Bild oder nimmst es in Farbe. Das Original
-   bleibt unverändert gespeichert. Am besten liegt die Rechnung beim Fotografieren flach auf einem dunklen Untergrund.
+   bleibt unverändert gespeichert; **Original herunterladen** an jeder Anlage liefert es zurück (auch beim freigegebenen
+   Beleg). Am besten liegt die Rechnung beim Fotografieren flach auf einem dunklen Untergrund.
+   Mit **Angaben übernehmen** holst du Lokal, Anschrift, Tag, Rechnungsbetrag, Trinkgeld und Rechnungsnummer direkt
+   vom Foto: Feld wählen, Zeile auf dem Foto antippen – oder mit der Maus einen Rahmen um einzelne Wörter ziehen. Das
+   geht schon vor dem Speichern, gleich nach dem Auswählen des Fotos: PauschPilot zieht es dafür gerade, ohne es zu
+   speichern; der erkannte Text kommt mit „Beleg speichern“ zur Anlage. Liegen die Ränder schief, erkennt die
+   Texterkennung wenig: **Ränder korrigieren** im selben Fenster zeigt das Original mit den vier Ecken zum Ziehen (dazu
+   „Ränder neu erkennen“, „Ganzes Bild“, drehen); danach wird neu erkannt. Vor dem Speichern gehen die korrigierten
+   Ränder mit „Beleg speichern“ an die Anlage.
+   Den Text erkennt dein Browser selbst (Tesseract.js, Deutsch und Englisch); das Foto geht an keinen fremden Dienst.
+   Der erkannte Text wird mit dem Foto gespeichert; nach „Ecken prüfen“ mit anderen Ecken wird neu erkannt. Beim
+   ersten Mal lädt der Browser die Texterkennung (einige MB).
 3. **Festschreiben und unterschreiben** – das ist die elektronische Unterschrift der bewirtenden Person mit Datum und
    Uhrzeit. Eine im Profil hinterlegte Unterschrift kommt mit auf den Beleg. Danach ist er nicht mehr änderbar, nur
    noch stornierbar. Unterschreiben kann nur die Person, die bewirtet hat.
@@ -338,10 +382,18 @@ unter **Bewirtung** den Eigenbeleg nach § 4 Abs. 5 Satz 1 Nr. 2 EStG:
 ## 6. Welche Regeln die App kennt
 
 - Inland 2026: **14 €** bei mehr als 8 Stunden (eintägig) sowie für An- und Abreisetag, **28 €** je vollem Tag.
-- Ausland: Länder- und Städtesätze aus dem **BMF-Schreiben vom 05.12.2025** (gültig ab 01.01.2026).
+- Ausland: Länder- und Städtesätze aus den BMF-Schreiben **vom 05.12.2025** (gültig ab 01.01.2026) und
+  **vom 22.12.2026** (gültig ab 01.01.2027). Beide Tabellen sind mitgeliefert.
   Nicht aufgeführte Länder bekommen den Satz für Luxemburg – außer den Ländern, die das BMF ausdrücklich zuordnet:
   Mikronesien bekommt den Satz der Philippinen, Antigua und Barbuda, Dominica, Grenada, Guyana, St. Kitts und Nevis, St. Lucia, St. Vincent und die Grenadinen sowie Suriname den Satz für Trinidad und Tobago.
   Diese Länder stehen mit in der Länderauswahl (eine eigene Zeile in der Tabelle hätte Vorrang).
+- Jeder Reisetag rechnet mit der Tabelle seines Jahres – auch bei einer Reise über den Jahreswechsel. Benennt das BMF
+  ein Land um (2027: Belarus, Slowakei und Tschechien statt Weißrussland, Slowakische Republik und Tschechische
+  Republik), findet PauschPilot es in jedem Jahr unter dem dort gültigen Namen. Führt das BMF eine Stadt in einem Jahr
+  nicht eigens (seit 2027: Paris, London, Athen, Riad, Djidda), gilt dort der Satz des Landes bzw. „im Übrigen“ – mit
+  Hinweis am Reisetag. Die Länderauswahl im Reiseformular richtet sich nach dem Jahr, in dem die Reise beginnt, und
+  wechselt mit dem Datum; das gewählte Land wird dabei auf den Eintrag gestellt, der in diesem Jahr gilt. Haben dort
+  einzelne Orte des Landes einen eigenen Satz (2026 etwa Paris oder London), nennt ein Hinweis sie.
 - Kürzung für Mahlzeiten, die der Arbeitgeber stellt oder veranlasst: Frühstück 20 %, Mittag- und Abendessen je 40 %
   des 24-Stunden-Satzes (im Ausland des jeweiligen Landes). Nie unter 0 €. Lädt ein Kunde ein, ohne dass der
   Arbeitgeber das veranlasst hat, wird nicht gekürzt.
@@ -379,6 +431,17 @@ unter **Bewirtung** den Eigenbeleg nach § 4 Abs. 5 Satz 1 Nr. 2 EStG:
   angestellter Geschäftsführer). Jede Nacht wird in der Tagestabelle in der Spalte „Nacht“ angehakt und bekommt den
   Satz des Landes, in dem übernachtet wurde (Inland 20 €, Ausland laut BMF-Tabelle). Nicht, wenn die Unterkunft – auch über einen
   Kunden – kostenlos gestellt wurde, und nicht für Nächte im Fahrzeug.
+- **Land passend zum Ort:** PauschPilot kennt alle Orte ab 5.000 Einwohnern weltweit, mit deutschen und anderen
+  Schreibweisen (Mailand, Pressburg, København). Passt das gewählte Land nicht zum Reiseziel, stellt es das passende
+  ein und zeigt einen Hinweis mit „Rückgängig“ – auch Städte mit eigenem Satz (Mailand, Las Palmas mit dem Satz für
+  die Kanarischen Inseln, Brooklyn mit dem für New York City; bei Reisen bis 2026 auch Versailles mit dem Satz für
+  Paris und die Departements 77, 78, 91 bis 95). Gibt es den Ort in mehreren Ländern (Valencia: Spanien oder Venezuela), wählst du per Knopf;
+  danach zählt das Land der letzten Reise an diesen Ort, solange das Verzeichnis nicht widerspricht. Orte in Ländern
+  ohne eigenen Satz bekommen den Satz für Luxemburg, Überseegebiete den ihres Mutterlands. Passen Ort und Land beim
+  Speichern nicht zusammen, fragt ein Fenster nach. Mit „Land je Tag“ ändert PauschPilot nichts von selbst. Es ist
+  nur ein Vorschlag: Gerechnet wird mit dem Land im Formular. Das Verzeichnis (`rk/daten/orte.csv.gz`, etwa 2 MB)
+  lädt beim ersten Gebrauch und braucht dann rund 40 MB Arbeitsspeicher; erzeugt wird es mit
+  `python werkzeuge/orte_erzeugen.py cities5000.txt` aus der Städteliste von GeoNames.
 - Mehrere Länder auf einer Reise: Land je Tag wählbar (maßgeblich ist der Ort, der vor 24 Uhr zuletzt
   erreicht wurde; am Rückreisetag der letzte Tätigkeitsort im Ausland).
 - Flug- und Schiffsreisen (R 9.6 Abs. 3 LStR) wählst du über „Land je Tag“ von Hand: Ein Land gilt mit der Landung
@@ -403,10 +466,22 @@ Nicht enthalten: Hotel-, Bahn- und Flugrechnungen. Die buchst du wie bisher mit 
 
 ## 7. Pauschalen fürs nächste Jahr
 
-Das BMF veröffentlicht die neuen Auslandssätze meist im Dezember. Dann im Konto-Menü unter **Pauschalen**:
-„Neues Jahr anlegen“ (Kopie des Vorjahres) und die geänderten Werte anpassen – oder eine CSV importieren.
+Das BMF veröffentlicht die neuen Auslandssätze meist im Dezember. Die nächste Version von PauschPilot bringt sie mit
+(aktuell: 2026 und 2027): Nach dem Aktualisieren steht die Tabelle fürs neue Jahr von selbst da, auch in einer
+bestehenden Installation und nach dem Wiederherstellen einer älteren Sicherung. Im Protokoll steht dann „Pauschalen
+mitgeliefert“. Eine Tabelle, die es für das Jahr schon gibt, bleibt unverändert – außer sie ist noch die unveränderte
+Kopie des Vorjahres („Neues Jahr anlegen“, nichts angepasst); die wird durch die neuen Sätze ersetzt, selbst ergänzte
+Länder bleiben stehen. Festgeschriebene Reisen behalten dabei wie immer ihren Stand. Weicht die Tabelle eines Jahres
+von den mitgelieferten Sätzen ab, zeigt die Seite „Pauschalen“ das oben an und bietet „Mitgelieferte Sätze einsetzen“.
+
+Wer nicht auf die neue Version warten will: im Konto-Menü unter **Pauschalen** die Import-Datei von pauschpilot.de
+einlesen – oder „Neues Jahr anlegen“ (Kopie des Vorjahres) und die geänderten Werte anpassen.
 Solange für ein Jahr keine Tabelle angelegt ist, rechnet die App mit dem Vorjahr und zeigt bei jeder Reise einen
 Hinweis, auch im Inland.
+
+Für Entwickler: Die Tabellen liegen in `rk/daten/pauschalen_<jahr>.csv`; ein neues Jahr wird in `rk/db.py` unter
+`MITGELIEFERT` eingetragen (mit dem Datum des BMF-Schreibens). Umbenannte Länder stehen in `rk/berechnung.py` unter
+`UMBENANNT`.
 
 - **Import:** CSV mit Semikolon und den Spalten `Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis` (Kopfzeile
   optional). Die Import-Datei fürs neue Jahr gibt es auf pauschpilot.de. PauschPilot prüft die ganze Datei, bevor es
@@ -447,7 +522,7 @@ Welche Version läuft, steht in der App unter **Über PauschPilot** und im Proto
 
 **Auf eine Version festlegen (optional):** Mit `GIT_BRANCH: "main"` holt sich PauschPilot bei jedem Neustart die
 neueste veröffentlichte Version. Wer selbst bestimmen will, wann aktualisiert wird, trägt stattdessen eine
-Versionsmarke ein, z. B. `GIT_BRANCH: "v2.0.0"` (alle Marken stehen auf GitHub unter „Releases“). Dann bleibt es
+Versionsmarke ein, z. B. `GIT_BRANCH: "v2.1.0"` (alle Marken stehen auf GitHub unter „Releases“). Dann bleibt es
 bei genau dieser Version, bis du die Zeile änderst – auch ein Neustart holt nichts Neues. Vorteil: Eine neue
 Version kommt nur, wenn du sie bewusst einträgst, etwa nach dem Lesen der Release-Notizen. Nachteil:
 Sicherheitsupdates kommen erst an, wenn du die Nummer änderst. Zurück zum automatischen Weg: wieder `main`.
@@ -561,7 +636,23 @@ PauschPilot anders nutzen möchte, kann sich gern melden.
 Im Konto-Menü unter **Über PauschPilot** stehen der Haftungsausschluss, die Lizenz von PauschPilot und alle
 verwendeten Open-Source-Komponenten mit Version, Lizenz und vollständigem Lizenztext (Flask, Werkzeug, Jinja2,
 MarkupSafe, itsdangerous, click, blinker, waitress, ReportLab, Pillow, charset-normalizer, pypdf, Python).
-Die Texte liegen zusätzlich in `rk/daten/lizenzen/`. Die Windows-App bringt für ihr Fenster weitere Pakete mit
+Die Texte liegen zusätzlich in `rk/daten/lizenzen/`.
+
+Die Texterkennung für Bewirtungsbelege ist Teil von PauschPilot und läuft im Browser: Tesseract.js mit dem Rechenkern
+tesseract.js-core und den Sprachdaten Deutsch und Englisch (alle Apache-2.0; der Rechenkern enthält Leptonica, libjpeg,
+giflib, libpng, LibTIFF, libwebp, zlib, OpenLibm sowie die Emscripten-Laufzeit mit musl). Die Dateien liegen in
+`rk/static/ocr/`; geholt und aktualisiert werden sie mit `python werkzeuge/ocr_holen.py`.
+
+Die PDF-Ansicht in der App auf dem Home-Bildschirm (iPhone, iPad) nutzt pdf.js von Mozilla (pdfjs-dist, Apache-2.0)
+mit den Ersatzschriften Foxit (BSD-3-Clause), OpenJPEG (BSD-2-Clause), dem JBIG2-Decoder aus PDFium (BSD-3-Clause),
+qcms (MIT), einem Farbprofil (CC0) und core-js (MIT). Die Dateien liegen in `rk/static/pdfjs/`; geholt und
+aktualisiert werden sie mit `python werkzeuge/pdfjs_holen.py`.
+
+Das Ortsverzeichnis für den Ländervorschlag (`rk/daten/orte.csv.gz`) ist ein Auszug aus
+[GeoNames](https://www.geonames.org/), Lizenz [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.de).
+Geändert: nur Orte ab 5.000 Einwohnern und lateinische Schreibweisen, Namen vereinfacht, Einwohnerzahlen gerundet.
+
+Die Windows-App bringt für ihr Fenster weitere Pakete mit
 (pywebview mit den WebView2-Dateien von Microsoft, pythonnet, clr_loader, cffi, pycparser, bottle, proxy_tools,
 typing_extensions); sie stehen in der App ebenfalls unter **Über PauschPilot**. Setup und Deinstallation der
 Windows-App sind mit NSIS (zlib-Lizenz) erstellt; dessen Lizenztext liegt dort im Ordner `Lizenzen`.

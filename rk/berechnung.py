@@ -21,6 +21,25 @@ ZUORDNUNG = {
         "Antigua und Barbuda", "Dominica", "Grenada", "Guyana", "St. Kitts und Nevis", "St. Lucia",
         "St. Vincent und die Grenadinen", "Suriname")},
 }
+UEBRIGEN = "im Übrigen"  # Zeile für den Rest eines Landes, in dem Städte einen eigenen Satz haben
+# Länder, die das BMF umbenannt hat (erst der frühere, dann der heutige Name): Jede Gruppe ist dasselbe Land. So
+# findet eine Reise nach „Tschechien“ für einen Tag im Jahr 2026 den Satz „Tschechische Republik“ – und umgekehrt.
+UMBENANNT = (
+    ("Weißrussland", "Belarus"),              # seit 2027
+    ("Slowakische Republik", "Slowakei"),     # seit 2027
+    ("Tschechische Republik", "Tschechien"),  # seit 2027
+)
+_NAMEN = {name: gruppe for gruppe in UMBENANNT for name in gruppe}
+
+
+def namen_des_landes(land: str) -> list[str]:
+    """Das Land unter allen Namen, die das BMF dafür verwendet hat – der übergebene Name zuerst."""
+    return [land] + [name for name in _NAMEN.get(land, ()) if name != land]
+
+
+def heutiger_name(land: str) -> str:
+    """Name, unter dem das BMF das Land heute führt (für Auswertungen über mehrere Jahre)."""
+    return _NAMEN.get(land, (land,))[-1]
 
 ART_TEXT = {
     "eintaegig": "Eintägig",
@@ -81,9 +100,13 @@ class Pauschalen:
     def __init__(self, zeilen):
         # zeilen: Iterable von dicts mit jahr, land, ort, voll, teil, nacht, hinweis
         self.tabelle: dict[int, dict[str, dict]] = {}
+        self.teile: dict[str, tuple[str, str]] = {}  # Eintrag → (Land, Ort), aus den Tabellen aller Jahre
         for z in zeilen:
-            schluessel = land_schluessel(z["land"], z.get("ort") or "")
+            land, ort = (z["land"] or "").strip(), (z.get("ort") or "").strip()
+            schluessel = land_schluessel(land, ort)
             self.tabelle.setdefault(int(z["jahr"]), {})[schluessel] = dict(z)
+            self.teile.setdefault(schluessel, (land, ort))
+        self.laendernamen = {land for land, _ in self.teile.values()}
 
     def jahre(self):
         return sorted(self.tabelle)
@@ -112,6 +135,62 @@ class Pauschalen:
                 liste.insert(pos + 1, land)
         return liste
 
+    def auswahl_jahr(self, jahr: int | None = None) -> int | None:
+        """Jahr, dessen Tabelle die Länderauswahl für eine Reise liefert, die im Jahr `jahr` beginnt: das Reisejahr
+        selbst, wenn seine Tabelle Auslandssätze enthält – sonst das nächstfrühere Jahr mit Auslandssätzen, sonst
+        das früheste. Ohne Jahr: das neueste. (Für Jahre vor der ersten BMF-Tabelle gibt es nur die Inlandszeile.)"""
+        mit_ausland = sorted(j for j, t in self.tabelle.items() if any(k != INLAND for k in t))
+        if not mit_ausland:
+            return max(self.tabelle) if self.tabelle else None
+        if jahr is None:
+            return mit_ausland[-1]
+        frueher = [j for j in mit_ausland if j <= jahr]
+        return frueher[-1] if frueher else mit_ausland[0]
+
+    def laender_fuer(self, jahr: int | None = None) -> list[str]:
+        """Länderauswahl für eine Reise, die im Jahr `jahr` beginnt (siehe `auswahl_jahr`)."""
+        return self.laender(self.auswahl_jahr(jahr))
+
+    def land_ort(self, schluessel: str) -> tuple[str, str]:
+        """Eintrag → (Land, Ort). Aus den Tabellen, weil ein Land selbst „ – “ enthalten kann (São Tomé – Príncipe)."""
+        if schluessel in self.teile:
+            return self.teile[schluessel]
+        land, trenner, ort = schluessel.rpartition(" – ")
+        if trenner and (land in self.laendernamen or land in _NAMEN):
+            return land, ort
+        return schluessel, ""
+
+    def schluessel_im_jahr(self, jahr: int, schluessel: str) -> str | None:
+        """Eintrag der Tabelle `jahr`, der für `schluessel` gilt – auch wenn das BMF das Land in diesem Jahr anders
+        nennt (UMBENANNT) oder anders aufteilt: Hat die Stadt dort keine eigene Zeile, gilt „im Übrigen“ bzw. der
+        Satz des ganzen Landes; steht der Eintrag für das ganze Land und die Tabelle unterscheidet nach Orten, gilt
+        „im Übrigen“. None, wenn das Land in der Tabelle des Jahres fehlt."""
+        tabelle = self.tabelle.get(jahr)
+        if not tabelle or not isinstance(schluessel, str):
+            return None
+        if schluessel in tabelle:
+            return schluessel
+        land, ort = self.land_ort(schluessel)
+        namen = namen_des_landes(land)
+        for o in dict.fromkeys((ort, UEBRIGEN, "")):
+            for name in namen:
+                kandidat = land_schluessel(name, o)
+                if kandidat in tabelle:
+                    return kandidat
+        return None
+
+    def _hinweis_anderer_eintrag(self, gewaehlt: str, eintrag: str, jahr: int) -> str | None:
+        """Hinweis, wenn für den gewählten Eintrag in der Tabelle `jahr` ein anderer gilt. Nur ein anderer Name
+        desselben Landes oder „im Übrigen“ statt des ganzen Landes braucht keinen Hinweis – der Satz ist derselbe."""
+        ort_gewaehlt = self.land_ort(gewaehlt)[1]
+        land, ort = self.land_ort(eintrag)
+        if ort_gewaehlt and ort_gewaehlt != UEBRIGEN and ort != ort_gewaehlt:
+            return f"„{gewaehlt}“ hat {jahr} keinen eigenen Satz – es gilt der Satz für „{eintrag}“."
+        if not ort_gewaehlt and ort == UEBRIGEN:
+            return (f"{jahr} gelten für {land} Sätze je Ort – gerechnet mit „{eintrag}“. Für eine Stadt mit eigenem "
+                    "Satz bitte den passenden Eintrag als Land wählen.")
+        return None
+
     def zeile(self, jahr, schluessel):
         return self.tabelle.get(jahr, {}).get(schluessel)
 
@@ -126,7 +205,10 @@ class Pauschalen:
         if not self.tabelle:
             raise ValueError("Es sind keine Pauschalen hinterlegt.")
         tab_jahr = jahr
-        zeile = self.zeile(jahr, schluessel)
+        gewaehlt = schluessel
+        # Eintrag in der Tabelle des Reisejahres – auch unter anderem Namen oder ohne eigene Zeile für die Stadt
+        eintrag = self.schluessel_im_jahr(jahr, schluessel)
+        zeile = self.tabelle[jahr][eintrag] if eintrag else None
         ziel = ZUORDNUNG.get(schluessel)
         if zeile is None and ziel and not any(schluessel in t for t in self.tabelle.values()):
             # Land ohne eigene Zeile, für das laut BMF der Satz eines anderen Landes gilt
@@ -135,11 +217,12 @@ class Pauschalen:
             return satz
         if zeile is None:
             # in einem anderen Jahr vorhanden?
-            kandidaten = [j for j in self.tabelle if schluessel in self.tabelle[j]]
+            kandidaten = [j for j in self.tabelle if self.schluessel_im_jahr(j, schluessel)]
             if kandidaten:
                 frueher = [j for j in kandidaten if j <= jahr]
                 tab_jahr = max(frueher) if frueher else min(kandidaten)
-                zeile = self.tabelle[tab_jahr][schluessel]
+                eintrag = self.schluessel_im_jahr(tab_jahr, schluessel)
+                zeile = self.tabelle[tab_jahr][eintrag]
                 if jahr not in self.tabelle:
                     # Ganze Tabelle des Jahres fehlt – Hinweis auch fürs Inland, damit niemand den Jahreswechsel verpasst
                     hinweise.append(
@@ -159,12 +242,16 @@ class Pauschalen:
                 hinweise.append(
                     f"„{schluessel}“ steht nicht in der Tabelle – nach BMF gilt dann der Satz für Luxemburg."
                 )
-                schluessel = ERSATZLAND
+                eintrag = gewaehlt = ERSATZLAND
+        if eintrag != gewaehlt:
+            anders = self._hinweis_anderer_eintrag(gewaehlt, eintrag, tab_jahr)
+            if anders:
+                hinweise.append(anders)
         return Satz(
             voll=cent(zeile["voll"]),
             teil=cent(zeile["teil"]),
             nacht=cent(zeile["nacht"] or 0),
-            land=schluessel,
+            land=eintrag,
             jahr=tab_jahr,
             hinweise=hinweise,
         )

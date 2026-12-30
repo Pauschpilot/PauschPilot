@@ -46,6 +46,31 @@ KOMPONENTEN = [
     {"paket": "pypdf", "lizenz": "BSD-3-Clause", "rechte": "Mathieu Fenniak und Mitwirkende",
      "zweck": "Storniert-Stempel im PDF",
      "url": "https://github.com/py-pdf/pypdf", "dateien": [("license", "pypdf.txt", None)]},
+    # Texterkennung für Bewirtungsbelege (ab 2.1): läuft im Browser, Dateien liegen in rk/static/ocr (kein PyPI-Paket,
+    # deshalb mit fester Version). Holen und aktualisieren: werkzeuge/ocr_holen.py – dort die Version mit ändern.
+    {"paket": "Tesseract.js", "version": "7.0.0", "lizenz": "Apache-2.0",
+     "rechte": "Kevin Kwok, Guillermo Webster, Jerome Wu, Balearica und Mitwirkende",
+     "zweck": "Texterkennung auf Belegfotos (im Browser)", "url": "https://github.com/naptha/tesseract.js",
+     "dateien": [("-", "tesseract-js.txt", None),
+                 ("-", "tesseract-js-enthalten.txt", "In Tesseract.js enthalten (MIT, BSD-3-Clause, Apache-2.0)")]},
+    {"paket": "Tesseract (tesseract.js-core)", "version": "7.0.0", "lizenz": "Apache-2.0",
+     "rechte": "Google, Tesseract-Mitwirkende", "zweck": "Rechenkern der Texterkennung",
+     "url": "https://github.com/tesseract-ocr/tesseract",
+     "dateien": [("-", "tesseract.txt", "Lizenz Tesseract"),
+                 ("-", "tesseract-bibliotheken.txt",
+                  "Im Rechenkern enthalten: Leptonica, libjpeg, giflib, libpng, LibTIFF, libwebp, zlib, OpenLibm, Emscripten, musl")]},
+    {"paket": "Tesseract-Sprachdaten Deutsch und Englisch", "version": "4.0.0_best_int", "lizenz": "Apache-2.0",
+     "rechte": "Google", "zweck": "Schriftmodelle der Texterkennung", "url": "https://github.com/tesseract-ocr/tessdata_best",
+     "dateien": [("-", "tessdata.txt", None)]},
+    # PDF-Anzeige in der App auf dem Home-Bildschirm (ab 2.1): läuft im Browser, Dateien liegen in rk/static/pdfjs
+    # (kein PyPI-Paket, deshalb mit fester Version). Holen und aktualisieren: werkzeuge/pdfjs_holen.py.
+    {"paket": "pdf.js (pdfjs-dist)", "version": "6.5.438", "lizenz": "Apache-2.0",
+     "rechte": "Mozilla Foundation und Mitwirkende", "zweck": "PDF-Anzeige in der App auf dem Home-Bildschirm (im Browser)",
+     "url": "https://github.com/mozilla/pdf.js",
+     "dateien": [("-", "pdfjs.txt", None),
+                 ("-", "pdfjs-enthalten.txt",
+                  "In pdf.js enthalten: Ersatzschriften Foxit (BSD-3-Clause), OpenJPEG (BSD-2-Clause), "
+                  "JBIG2 aus PDFium (BSD-3-Clause), qcms (MIT), Farbprofil CGATS001Compat (CC0), core-js (MIT)")]},
 ]
 
 # Nur in der Windows-App (Setup, windows/requirements-app.txt): das eigene Fenster. Erscheinen nur dort unter
@@ -123,7 +148,7 @@ def komponenten(app: bool = False) -> list[dict]:
             text = _aus_paket(k["paket"], merkmal) or _kopie(kopie)
             if text:
                 texte.append({"titel": titel or f"Lizenz {k['paket']}", "text": text.strip()})
-        liste.append(dict(k, version=_version(k["paket"]), texte=texte))
+        liste.append(dict(k, version=k.get("version") or _version(k["paket"]), texte=texte))
     return liste
 
 

@@ -3,7 +3,7 @@
 {% block inhalt %}
 <section class="start">
   <h1 class="unsichtbar">PauschPilot – Anmeldung, zweiter Schritt</h1>
-  <form method="post" class="karte anmelde-karte" autocomplete="off">{{ csrf_feld() }}
+  <form method="post" class="karte anmelde-karte" autocomplete="off" data-ohne-warnung>{{ csrf_feld() }}
     <h2>Code eingeben</h2>
     <p>Öffne deine Authenticator-App und gib den sechsstelligen Code für PauschPilot ein.</p>
     <label class="feld">Code {{ tipp("anmelden.code") }}

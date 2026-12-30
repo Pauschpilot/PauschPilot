@@ -4,9 +4,9 @@
 
 # Direkt von PauschPilot genutzt
 Flask==3.1.3
-reportlab==5.1.3
+reportlab==5.2.0
 waitress==3.0.2
-pypdf==7.2.0
+pypdf==7.4.2
 
 # Indirekt – werden von den Paketen oben gebraucht (in Klammern: von wem)
 blinker==1.9.0               # (Flask)

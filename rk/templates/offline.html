@@ -1,0 +1,33 @@
+{# Seite „Keine Verbindung“: Der Helfer im Browser (rk/static/sw.js) speichert sie und zeigt sie, wenn der Server
+   nicht antwortet. Deshalb eigenständig ohne base.html: keine Namen, kein Menü, kein Prüfzeichen, keine Skripte. #}
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keine Verbindung – PauschPilot</title>
+<link rel="stylesheet" href="/static/style.css?v={{ VERSION }}">
+<meta name="theme-color" content="#0B2146">
+</head>
+<body>
+<header class="kopf">
+  <a class="marke" href="/">
+    <img class="marke-pp" src="/static/pp/logo-dunkel.svg" alt="PauschPilot – zur Übersicht" width="189" height="34">
+  </a>
+</header>
+<main class="seite">
+  <section class="leer">
+    <div>
+      <h1>Keine Verbindung</h1>
+      <p>PauschPilot ist gerade nicht erreichbar. Prüf bitte deine Internet- oder WLAN-Verbindung. Läuft PauschPilot
+        im Netz deiner Firma, brauchst du unterwegs meist deren VPN-Zugang.</p>
+      <p>Was du vorher gespeichert hast, ist sicher. Eingaben, die du noch nicht gespeichert hattest, gib bitte noch
+        einmal ein.</p>
+      <a class="knopf knopf-haupt" href="">Noch einmal versuchen</a>
+    </div>
+    <img class="leer-pilot" src="/static/pp/pilot.webp" alt="" width="130" height="160">
+  </section>
+</main>
+<footer class="fuss">PauschPilot {{ VERSION }} – Die clevere Abrechnung von Verpflegungspauschalen.</footer>
+</body>
+</html>

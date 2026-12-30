@@ -133,7 +133,7 @@ def test_gleicher_ort_unabhaengig_von_schreibweise():
 def test_hinweis_in_der_app(app):
     admin = admin_einrichten(app)
     reise(admin, tag="2026-01-01", ende_tag="2026-04-03")
-    s = admin.get("/").get_data(as_text=True)
+    s = admin.get("/?jahr=2026").get_data(as_text=True)
     assert "Dreimonatsfrist prüfen: Seit 01.01.2026 regelmäßig in „Hamburg“" in s
     daten = {"beginn_datum": "2026-01-01", "beginn_zeit": "06:00", "ende_datum": "2026-04-03", "ende_zeit": "20:00",
              "land": "Deutschland", "ziel": "Hamburg", "tage_json": "{}", "id": "1"}

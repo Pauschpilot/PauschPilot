@@ -37,15 +37,15 @@ import urllib.request
 from pathlib import Path
 
 PYTHON = "3.12.16"
-STAND = "20261201"
+STAND = "20261215"
 ADRESSE = "https://github.com/astral-sh/python-build-standalone/releases/download/{stand}/{datei}"
 ARCHIVE = {
     # Python selbst (ohne Debug-Daten)
     "python": (f"cpython-{PYTHON}+{STAND}-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
-               "952f83b16f7e8023bac5e1c48dba9e4c1b9a14d63341eb5433c05869093acb97"),
+               "51ce1061f62891598a63d3adefd55d4e6381ac82f2d2dbc7fe352511789831da"),
     # Vollständige Ausgabe – daraus nur die Lizenztexte der mitgelieferten Bibliotheken
     "voll": (f"cpython-{PYTHON}+{STAND}-x86_64-pc-windows-msvc-pgo-full.tar.zst",
-             "15398ece48353ca3f2486cbddc5d35c761a0cde4f9c33e425a517a31f0b483e9"),
+             "87475d9bc1e8ede9fb01ccca6682302bc57ef2a8ea8e63cc489303a36b8f0e58"),
 }
 # Lizenztexte aus python/licenses/ der vollständigen Ausgabe -> Name im Ordner „Lizenzen“
 LIZENZEN = {

@@ -146,7 +146,7 @@
     <thead><tr><th>Belegdatum</th><th>Beleg</th><th>Buchungstext</th><th>Konto</th><th>Gegenkonto</th><th class="r">Betrag</th></tr></thead>
     <tbody>
     {% for p in posten %}
-      <tr><td>{{ p.datum|datum }}</td><td>{{ p.beleg if p.beleg != 'RKA-Vorschau' else 'neue Nr.' }}</td><td>{{ p.text }}</td><td>{{ p.konto }}</td><td>{{ p.gegenkonto }}</td><td class="r">{{ p.betrag|euro }}</td></tr>
+      <tr><td>{{ p.datum|datum }}</td><td class="nowrap">{{ p.beleg if p.beleg != 'RKA-Vorschau' else 'neue Nr.' }}</td><td>{{ p.text }}</td><td>{{ p.konto }}</td><td>{{ p.gegenkonto }}</td><td class="r">{{ p.betrag|euro }}</td></tr>
     {% else %}
       <tr><td colspan="6" class="leise">Keine Buchungen – alle Reisen in diesem Zeitraum ergeben 0 €. Sie stehen trotzdem als Nachweis im PDF.</td></tr>
     {% endfor %}
@@ -275,12 +275,12 @@
           <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='pdf') }}" target="_blank">PDF{% if a.status != 'aktiv' %} (storniert){% endif %}</a>
           {% elif a.status == 'aktiv' %}
           <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='pdf') }}" target="_blank">PDF</a>
-          <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='csv') }}">DATEV-CSV</a>
-          <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='zip') }}">beides als ZIP</a>
+          <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='csv') }}" download>DATEV-CSV</a>
+          <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='zip') }}" download>beides als ZIP</a>
           {% else %}
           <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='pdf') }}" target="_blank">PDF (storniert)</a>
-          {% if a.csv_storno %}<a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='storno') }}" title="Hebt die ursprünglichen Buchungen in DATEV wieder auf">DATEV-Storno</a>{% endif %}
-          <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='zip') }}">beides als ZIP</a>
+          {% if a.csv_storno %}<a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='storno') }}" download title="Hebt die ursprünglichen Buchungen in DATEV wieder auf">DATEV-Storno</a>{% endif %}
+          <a href="{{ url_for('rk.abrechnung_datei', abr_id=a.id, art='zip') }}" download>beides als ZIP</a>
           {% endif %}
         </td>
         {% if ist_unternehmer %}

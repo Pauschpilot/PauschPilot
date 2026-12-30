@@ -2,6 +2,7 @@
 
 Copyright © 2026 Stephan Wirth (https://pauschpilot.de)
 """
+import mimetypes
 import os
 import re
 from pathlib import Path
@@ -12,7 +13,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import db, entra, formate, schutz, sicherung, sitzung, sperre
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 URHEBER = {"name": "Stephan Wirth", "jahr": "2026"}
 
 # Website und Adresse für Fehlermeldungen, Wünsche und Anpassungen – nur hier ändern
@@ -29,6 +30,10 @@ def instanz_kennung(name: str) -> str:
 
 
 def create_app(daten: str | None = None) -> Flask:
+    # pdf.js (rk/static/pdfjs) besteht aus JavaScript-Modulen (.mjs) und WebAssembly. Browser laden Module nur mit
+    # passendem Dateityp; unter Windows kann die Registry hier Falsches liefern – darum fest eintragen.
+    mimetypes.add_type("text/javascript", ".mjs")
+    mimetypes.add_type("application/wasm", ".wasm")
     app = Flask(__name__)
     app.config["DATEN"] = daten or os.environ.get("RK_DATEN", "/data")
     app.config["PASSWORT"] = os.environ.get("RK_PASSWORT", "")

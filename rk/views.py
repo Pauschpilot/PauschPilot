@@ -13,20 +13,21 @@ from functools import wraps
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from flask import (Blueprint, Response, abort, current_app, flash, g, jsonify, redirect, render_template,
-                   request, send_file, session, url_for)
+from flask import (Blueprint, Response, abort, current_app, flash, g, jsonify, make_response, redirect,
+                   render_template, request, send_file, session, url_for)
 from markupsafe import Markup
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import (datev, entra, farben, lizenzen, lokal, marke, pdf, sicherung, sitzung, statistik, tipps,
-               unterschrift, zweifaktor)
-from . import belegbild
+from . import (datev, entra, farben, lizenzen, lokal, marke, orte, pdf, sicherung, sitzung, statistik, tipps,
+               schutz, unterschrift, zweifaktor)
+from . import belegbild, belegtext
 from . import bewirtung as bw
 from .berechnung import ART_KURZ, ART_TEXT, INLAND, MAHLZEIT_TEXT, ZUZAHLUNG_FELD, ZUZAHLUNG_HOECHSTENS
 from .db import (ADMIN, ANMELDUNG, FEHLVERSUCH, OTP_AUS, ROLLEN, STARTPASSWORT_MIN, abrechnungsdatei, bewirtungsdatei,
                  datenordner,
                  einstellungen, jetzt,
-                 CSV_SPALTEN, datum_streng, monat_streng, pauschalen_aus_csv, pauschalen_betraege, protokolliere,
+                 CSV_SPALTEN, MITGELIEFERT, abweichung_von_mitgeliefert, datum_streng, mitgelieferte_csv,
+                 monat_streng, pauschalen_aus_csv, pauschalen_betraege, protokolliere,
                  schreibsperre, speichere_einstellungen, startpasswort_unsicher, uhrzeit_streng, verbindung, zahl)
 from .dienste import (STATUS, abrechenbar, abrechnungsart, alle_nutzer, alle_reisen, als_arbeitnehmer, anzeigename,
                       KM_HOECHSTENS, KM_SATZ_HOECHSTENS, buchungen, ist_mitarbeiter, km_satz_cent, konten_fuer,
@@ -44,7 +45,7 @@ bp = Blueprint("rk", __name__)
 # mit dem Startpasswort aus RK_PASSWORT (docker-compose.yml); es muss bei der ersten Anmeldung
 # geändert werden.
 OFFEN = {"rk.anmelden", "rk.anmelden_code", "rk.microsoft_start", "rk.microsoft_zurueck", "rk.health", "rk.lokal_start",
-         "static"}
+         "rk.service_worker", "rk.offline", "static"}
 OHNE_PASSWORTWECHSEL = {"rk.profil", "rk.passwort_aendern", "rk.abmelden", "rk.ueber", "rk.hilfe",
                         "rk.unterschrift_bild"}
 BENUTZERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,31}$")
@@ -593,6 +594,25 @@ def health():
         current_app.logger.warning("Statusabfrage: Datenbank antwortet nicht: %s", fehler)
         return Response("Datenbank nicht erreichbar", status=503, mimetype="text/plain")
     return "ok"
+
+
+# ---------------------------------------------------------------- App auf dem Handy
+@bp.route("/sw.js")
+def service_worker():
+    """Helfer im Browser für die App auf dem Handy (rk/static/sw.js). Er liegt unter /sw.js statt unter /static/,
+    weil er nur für Seiten unterhalb seiner eigenen Adresse gilt. Der Browser soll ihn nicht zwischenspeichern,
+    damit eine neue Version gleich ankommt."""
+    from . import VERSION
+    text = (Path(current_app.static_folder) / "sw.js").read_text(encoding="utf-8").replace("__VERSION__", VERSION)
+    antwort = Response(text, mimetype="text/javascript")
+    antwort.headers["Cache-Control"] = "no-cache"
+    return antwort
+
+
+@bp.route("/offline")
+def offline():
+    """Seite „Keine Verbindung“: Der Helfer im Browser holt sie einmal und zeigt sie, wenn der Server nicht antwortet."""
+    return render_template("offline.html")
 
 
 @bp.app_context_processor
@@ -1198,7 +1218,8 @@ def reise(reise_id=None):
         if not darf(reisender["id"]):
             g.menue = "freigabe"  # die Assistenz kommt von der Freigabe-Liste
         return render_template("reise.html", r=werte, e=e, vorschlaege=_vorschlaege(), art_text=ART_TEXT,
-                               laender=lade_pauschalen().laender(), reisender=reisender, an=an,
+                               laender=lade_pauschalen().laender_fuer(_reisejahr(werte.get("beginn"))),
+                               reisender=reisender, an=an,
                                reisende=reisende, mit_nacht=mit_nacht,
                                reisender_fest=bool(verlauf) or fest or bool(zeile and zeile["festgeschrieben_am"]),
                                zurueck_url=zurueck_url, kopie=kopie, status=STATUS,
@@ -1281,6 +1302,10 @@ def reise(reise_id=None):
                     reisender = _reisender_waehlen(v["nutzer_id"], ich()["id"])
                 for k in ("ziel", "land", "anlass", "kunde", "km", "fruehstueck_inkl", "notiz"):
                     werte[k] = v[k]
+                # Die Vorlage kann aus einem anderen Jahr stammen: das Land auf den Eintrag stellen, der heute gilt
+                # (umbenanntes Land, Stadt ohne eigenen Satz)
+                p = lade_pauschalen()
+                werte["land"] = p.schluessel_im_jahr(p.auswahl_jahr(date.today().year), werte["land"]) or werte["land"]
                 werte["beginn"] = f"{heute}T{v['beginn'][11:16]}"
                 dauer = datetime.fromisoformat(v["ende"]) - datetime.fromisoformat(v["beginn"])
                 werte["ende"] = (datetime.fromisoformat(werte["beginn"]) + dauer).strftime("%Y-%m-%dT%H:%M")
@@ -1595,8 +1620,16 @@ def api_berechnen():
         return jsonify({"ok": False, "fehler": [str(err)]})
     erg = next(x for x in eintraege if x["id"] == 10**9)["ergebnis"]
     s = erg["summen"]
+    # Länderauswahl des Jahres, in dem die Reise beginnt: Das BMF benennt Länder um und führt Städte nicht jedes Jahr
+    # eigens. reise.js tauscht die Auswahl aus, wenn sie sich mit dem Datum ändert, und stellt das Land auf den
+    # Eintrag, der dort gilt („Tschechien“ ↔ „Tschechische Republik“).
+    p = lade_pauschalen()
+    tab_jahr = p.auswahl_jahr(_reisejahr(daten["beginn"]))
     return jsonify({
         "ok": True,
+        "laender": p.laender(tab_jahr),
+        "auswahl_jahr": tab_jahr,
+        "land": p.schluessel_im_jahr(tab_jahr, daten["land"]) or daten["land"],
         "tage": [_tag_json(t) for t in erg["tage"]],
         "summen": {k: euro(v) for k, v in s.items() if k not in ("tage_teil", "tage_voll")},
         "gesamt_cent": s["gesamt"],
@@ -1607,6 +1640,46 @@ def api_berechnen():
         "grenzfaelle": [x["text"] for x in erg.get("grenzfaelle", [])],
         "rueckfrage": _grenzfall_rueckfrage(),
     })
+
+
+def _reisejahr(beginn) -> int | None:
+    """Jahr aus dem Beginn einer Reise („2026-12-30T07:00“); None, wenn dort (noch) kein Datum steht."""
+    text = str(beginn or "")[:4]
+    return int(text) if len(text) == 4 and text.isdigit() and 2000 <= int(text) <= 2100 else None
+
+
+def _frueheres_land(ziel: str, ohne_id: int | None = None) -> str | None:
+    """Land der letzten Reise an denselben Ort (Schreibweise egal: „Zürich“ = „zurich“) – für Nutzer nur aus den
+    eigenen Reisen, wie bei den Eingabehilfen. Stornierte Reisen und die gerade bearbeitete zählen nicht."""
+    gesucht = orte.vereinfachen(ziel)
+    if not gesucht:
+        return None
+    filter_, werte = ("", []) if ist_unternehmer() else (" AND nutzer_id = ?", [ich()["id"]])
+    if ohne_id:
+        filter_ += " AND id != ?"
+        werte.append(ohne_id)
+    for z in verbindung().execute(
+            f"SELECT ziel, land FROM reisen WHERE ziel != '' AND status != 'storniert'{filter_} "
+            "ORDER BY id DESC LIMIT 500", werte):
+        if orte.vereinfachen(z[0]) == gesucht:
+            return z[1]
+    return None
+
+
+@bp.route("/api/ort")
+def api_ort():
+    """Passt das gewählte Land zum Reiseziel? Antwort für den Hinweis unter der Länderauswahl (siehe rk/orte.py).
+    Nur ein Vorschlag – gerechnet wird mit dem Land, das im Formular steht."""
+    ziel = _einzeilig(request.args.get("ort", ""))[:ZIEL_MAX]
+    land = _einzeilig(request.args.get("land", ""))[:ZIEL_MAX]
+    p = lade_pauschalen()
+    jahr = _reisejahr(request.args.get("jahr"))
+    auswahl = orte.aufbau(p, jahr)  # Auswahl wie im Formular: Jahr des Reisebeginns
+    # Ein gespeicherter Eintrag aus der Tabelle eines anderen Jahres („Tschechische Republik“, Paris) zählt als der
+    # Eintrag, mit dem in diesem Jahr gerechnet wird – sonst käme eine Rückfrage zum selben Land
+    land = p.schluessel_im_jahr(p.auswahl_jahr(jahr), land) or land
+    frueher = orte.in_auswahl(_frueheres_land(ziel, request.args.get("id", type=int)), p, auswahl)
+    return jsonify(orte.pruefen(ziel, land, auswahl, frueher))
 
 
 def _grenzfall_rueckfrage() -> str:
@@ -2398,7 +2471,7 @@ def bewirtung(bw_id=None):
             g.menue = "freigabe"  # die Assistenz kommt von der Freigabe-Liste
         zurueck_url = (url_for("rk.bewirtungen", jahr=(werte.get("tag") or "")[:4] or None,
                                wer=_ansicht_fuer(person["id"])) if darf(person["id"]) else url_for("rk.freigabe"))
-        return render_template("bewirtung.html", b=werte, teilnehmer_text=teilnehmer_text, eingabe=eingabe,
+        antwort = make_response(render_template("bewirtung.html", b=werte, teilnehmer_text=teilnehmer_text, eingabe=eingabe,
                                uebersicht=_bw_listeneintrag(werte) if zeile else {},
                                fest=not aenderbar, aktionen=aktionen, person=person, kopie=kopie,
                                laender=bw.laender(), waehrungen=bw.WAEHRUNGEN, zahlarten=bw.ZAHLARTEN,
@@ -2411,7 +2484,10 @@ def bewirtung(bw_id=None):
                                mahlzeiten=bw.MAHLZEITEN, reise_info=_bw_reise_info(werte) if zeile else None,
                                kopien=_sichtbare_belege("kopie_von = ?", bw_id) if bw_id else [],
                                quelle=next(iter(_sichtbare_belege("id = ?", zeile["kopie_von"])), None)
-                               if zeile and zeile["kopie_von"] else None)
+                               if zeile and zeile["kopie_von"] else None, ocr_daten=belegtext.SPRACHDATEN))
+        if aenderbar:  # Texterkennung auf den Rechnungsfotos (rk/static/belegtext.js)
+            antwort.headers["Content-Security-Policy"] = schutz.CSP_TEXTERKENNUNG
+        return antwort
 
     if request.method == "POST":
         if not aenderbar:
@@ -2430,6 +2506,10 @@ def bewirtung(bw_id=None):
                 and als_arbeitnehmer(person, einstellungen()):
             hinweise.append("Wähl noch die Mahlzeit, dann zeigt PauschPilot, ob die Verpflegungspauschale der Reise "
                             "gekürzt werden muss.")
+        if request.form.get("nur_pruefen"):
+            # Vor dem Hochladen gewählter Dateien (rk/static/app.js): nur sagen, ob gespeichert werden könnte – so
+            # gehen Dateien und vorab erkannter Text nicht verloren, wenn noch etwas fehlt. Speichert nichts.
+            return jsonify({"ok": not fehler, "fehler": fehler})
         dateien = [d for d in request.files.getlist("dateien") if d and d.filename]
         if fehler:
             for f in fehler:
@@ -2465,7 +2545,8 @@ def bewirtung(bw_id=None):
             except (belegbild.BildFehler, OSError) as err:
                 flash(f"Die Anlagen von {kopie['nr']} ließen sich nicht übernehmen: {err}", "fehler")
             con.commit()
-        _bw_dateien_uebernehmen(gespeichert, dateien, request.form.get("anlage_art"))
+        _bw_dateien_uebernehmen(gespeichert, dateien, request.form.get("anlage_art"),
+                                bw.vorab_texte(request.form.get("ocr_vorab")))
         if request.form.get("festschreiben"):
             schreibsperre()  # die commits oben haben die Sperre gelöst – Stand unter neuer Sperre lesen
             aktuell = con.execute("SELECT * FROM bewirtungen WHERE id = ?", (gespeichert["id"],)).fetchone()
@@ -2608,13 +2689,17 @@ def bewirtung_loeschen(bw_id):
     return redirect(url_for("rk.bewirtungen", jahr=z["tag"][:4]))
 
 
-def _bw_dateien_uebernehmen(z: dict, dateien: list, art: str | None) -> None:
-    """Hochgeladene Fotos oder PDFs an einen Entwurf hängen. Fehler je Datei als Meldung."""
+def _bw_dateien_uebernehmen(z: dict, dateien: list, art: str | None, vorab: list | None = None) -> None:
+    """Hochgeladene Fotos oder PDFs an einen Entwurf hängen. Fehler je Datei als Meldung. `vorab`: vor dem Speichern
+    im Browser erkannte Texte (bw.vorab_texte) – passt einer zu einer Datei, wird er mit ihr gespeichert."""
     con = verbindung()
     for datei in dateien:
         name = datei.filename or "Datei"
         try:
-            _, hinweise = bw.anlage_hinzufuegen(z, datei.read(), name, art or "rechnung")
+            inhalt = datei.read()
+            anlage, hinweise = bw.anlage_hinzufuegen(z, inhalt, name, art or "rechnung")
+            if vorab and anlage["typ"] != "pdf":
+                bw.vorab_uebernehmen(z, anlage, vorab)
         except belegbild.BildFehler as err:
             flash(f"„{name}“ wurde nicht übernommen: {err}", "fehler")
             continue
@@ -2700,17 +2785,126 @@ def bewirtung_anlage_entfernen(bw_id, anlage_id):
     return redirect(url_for("rk.bewirtung", bw_id=bw_id) + "#anlagen")
 
 
+@bp.route("/bewirtung/foto-vorschau", methods=["POST"])
+def bewirtung_foto_vorschau():
+    """„Angaben übernehmen“ vor dem Speichern: ein gewähltes, noch nicht gespeichertes Foto aufbereiten (gerade ziehen,
+    gut lesbar machen) und zurückgeben – genau wie beim Anhängen, aber ohne etwas zu speichern. Den Text erkennt
+    danach der Browser (rk/static/belegtext.js). Felder: datei, optional ecken (JSON, von Hand korrigiert) und drehung.
+    Kopfzeilen: X-PauschPilot-Stand (Stand der Fassung), X-PauschPilot-Pruefsumme (SHA-256 der Datei – daran erkennt
+    der Server beim Speichern, zu welcher Datei ein vorab erkannter Text gehört), X-PauschPilot-Ecken, -Drehung und
+    -Erkannt (Ränder sicher erkannt)."""
+    datei = request.files.get("datei")
+    if datei is None:
+        return jsonify({"ok": False, "fehler": ["Kein Foto übermittelt."]}), 400
+    try:
+        ecken = belegbild.ecken_pruefen(json.loads(request.form.get("ecken") or "null"))
+    except (ValueError, RecursionError):
+        ecken = None
+    try:
+        daten = datei.read(belegbild.MAX_DATEI + 1)
+        v = bw.foto_vorschau(daten, ecken, request.form.get("drehung", 0, type=int))
+    except belegbild.BildFehler as err:
+        return jsonify({"ok": False, "fehler": [str(err)]}), 400
+    antwort = Response(v["jpeg"], mimetype="image/jpeg")
+    antwort.headers["X-PauschPilot-Stand"] = v["stand"]
+    antwort.headers["X-PauschPilot-Pruefsumme"] = hashlib.sha256(daten).hexdigest()  # wie bei der Anlage
+    antwort.headers["X-PauschPilot-Ecken"] = json.dumps(v["ecken"])
+    antwort.headers["X-PauschPilot-Drehung"] = str(v["drehung"])
+    antwort.headers["X-PauschPilot-Erkannt"] = "1" if v["erkannt"] else "0"
+    antwort.headers["Cache-Control"] = "private, no-store"
+    return antwort
+
+
+@bp.route("/bewirtung/<int:bw_id>/anlage/<int:anlage_id>/ecken", methods=["POST"])
+def bewirtung_anlage_ecken(bw_id, anlage_id):
+    """Ränder einer gespeicherten Foto-Anlage im Fenster „Angaben übernehmen“ korrigieren (rk/static/belegtext.js) –
+    wie auf der Seite „Ecken prüfen“, aber als JSON. Body: {"ecken": [[x, y] × 4], "drehung": 0|90|180|270} speichert;
+    {"nur_erkennen": true} liefert nur die automatisch erkannten Ecken (speichert nichts). Nur im Entwurf durch die
+    bewirtende Person. Antwort: Stand, Ecken, Drehung, Bildadresse."""
+    z, a = _bw_anlage_laden(bw_id, anlage_id)
+    if a["typ"] == "pdf":
+        abort(404)
+    if not _bw_aktionen(z)["bearbeiten"]:
+        return jsonify({"ok": False, "fehler": ["Der Beleg ist festgeschrieben oder gehört jemand anderem – die Ränder "
+                                                "lassen sich nicht ändern."]}), 403
+    try:
+        daten = request.get_json(silent=True)
+    except RecursionError:
+        daten = None
+    daten = daten if isinstance(daten, dict) else {}
+    try:
+        if daten.get("nur_erkennen") is True:
+            verbindung().rollback()  # speichert nichts – andere sollen während der Erkennung nicht warten
+            ecken, erkannt = bw.anlage_ecken_erkennen(a)
+            return jsonify({"ok": True, "ecken": ecken, "erkannt": erkannt})
+        drehung = daten.get("drehung", a["drehung"])
+        if isinstance(drehung, bool) or not isinstance(drehung, int) or drehung % 90:
+            return jsonify({"ok": False, "fehler": ["Ungültige Drehung."]}), 400
+        ecken = belegbild.ecken_pruefen(daten.get("ecken"))
+        if ecken is None:
+            return jsonify({"ok": False, "fehler": ["Ungültige Ecken."]}), 400
+        erkannt = bw.anlage_bearbeiten(z, a, ecken, drehung)
+    except belegbild.BildFehler as err:
+        return jsonify({"ok": False, "fehler": [str(err)]}), 400
+    verbindung().commit()
+    a = bw.anlage_laden(bw_id, anlage_id)
+    return jsonify({"ok": True, "stand": a["stand"], "ecken": json.loads(a["ecken_json"]), "drehung": a["drehung"],
+                    "erkannt": erkannt,
+                    "bild": url_for("rk.bewirtung_anlage_datei", bw_id=bw_id, anlage_id=anlage_id, variante="bild")
+                    + f"?v={a['stand']}"})
+
+
+@bp.route("/bewirtung/<int:bw_id>/anlage/<int:anlage_id>/text", methods=["GET", "POST"])
+def bewirtung_anlage_text(bw_id, anlage_id):
+    """Erkannter Text eines Fotos (Texterkennung im Browser, rk/static/belegtext.js): lesen oder – nur im Entwurf durch
+    die bewirtende Person – nach der Erkennung speichern. Antwort immer JSON mit „zeilen“ (oder null)."""
+    z, a = _bw_anlage_laden(bw_id, anlage_id)
+    if a["typ"] == "pdf":
+        abort(404)
+    if request.method == "POST":
+        if not _bw_aktionen(z)["bearbeiten"]:
+            return jsonify({"ok": False, "fehler": ["Der Beleg ist festgeschrieben oder gehört jemand anderem – "
+                                                    "der erkannte Text wird nicht gespeichert."]}), 403
+        # Höchstens MAX_ANFRAGE lesen – auch wenn die Länge nicht angekündigt ist (stückweise Übertragung)
+        rohdaten = b"" if (request.content_length or 0) > belegtext.MAX_ANFRAGE else \
+            request.stream.read(belegtext.MAX_ANFRAGE + 1)
+        if (request.content_length or 0) > belegtext.MAX_ANFRAGE or len(rohdaten) > belegtext.MAX_ANFRAGE:
+            return jsonify({"ok": False, "fehler": ["Das Ergebnis der Texterkennung ist zu groß."]}), 413
+        try:
+            roh = json.loads(rohdaten or b"null")
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            roh = None
+        daten = roh if isinstance(roh, dict) else {}
+        try:
+            zeilen = bw.anlage_text_speichern(a, daten, str(daten.get("stand") or ""))
+        except belegtext.TextFehler as err:
+            return jsonify({"ok": False, "fehler": [str(err)]}), 400
+        verbindung().commit()
+        return jsonify({"ok": True, "stand": a["stand"], "zeilen": zeilen})
+    antwort = jsonify({"ok": True, "stand": a["stand"], "zeilen": bw.anlage_text(a)})
+    antwort.headers["Cache-Control"] = "private, no-store"
+    return antwort
+
+
 @bp.route("/bewirtung/<int:bw_id>/anlage/<int:anlage_id>/<variante>")
 def bewirtung_anlage_datei(bw_id, anlage_id, variante):
-    """Ansicht (zum Ecken-Ziehen), aufbereitete Fassung oder Original einer Anlage."""
-    _, a = _bw_anlage_laden(bw_id, anlage_id)
+    """Ansicht (zum Ecken-Ziehen), aufbereitete Fassung oder Original einer Anlage. Mit ?herunterladen=1 als Download
+    unter einem lesbaren Namen (Belegnummer, Art, ursprünglicher Dateiname) – z. B. das Original eines freigegebenen
+    Belegs."""
+    z, a = _bw_anlage_laden(bw_id, anlage_id)
     name = {"ansicht": a["ansicht"], "bild": a["aufbereitet"], "original": a["original"]}.get(variante)
     pfad = bw.anlage_pfad(name) if name else None
     if pfad is None:
         abort(404)
     art = pfad.suffix.lower().lstrip(".")
     mime = {"pdf": "application/pdf", "png": "image/png"}.get(art, "image/jpeg")
-    antwort = send_file(pfad, mimetype=mime, download_name=f"{a['art_text']}_{pfad.name}", max_age=0)
+    herunterladen = bool(request.args.get("herunterladen"))
+    dateiname = f"{a['art_text']}_{pfad.name}"
+    if herunterladen:
+        stamm = re.sub(r"[^\w.-]+", "_", Path(a.get("dateiname") or "").stem, flags=re.UNICODE).strip("._")[:60]
+        dateiname = "_".join(t for t in (z["nr"] or "Entwurf", re.sub(r"\W+", "_", a["art_text"]).strip("_"),
+                                         stamm or str(a["id"])) if t) + pfad.suffix.lower()
+    antwort = send_file(pfad, mimetype=mime, download_name=dateiname, as_attachment=herunterladen, max_age=0)
     antwort.headers["Cache-Control"] = "private, no-cache"
     antwort.headers["X-Content-Type-Options"] = "nosniff"
     return antwort
@@ -3047,6 +3241,33 @@ def ueber():
                            umgebung=lizenzen.laufzeit())
 
 
+def _eigene_adresse(wert: str) -> str | None:
+    """Nur Pfade dieser App (z. B. /abrechnung/3/pdf?x=1) – keine fremden Server, keine Tricks wie //, \\ oder :."""
+    wert = (wert or "").strip()
+    if not wert.startswith("/") or wert.startswith("//") or "\\" in wert or any(ord(z) < 32 for z in wert):
+        return None
+    pfad = wert.split("?", 1)[0]
+    if ":" in pfad or pfad.rstrip("/") == url_for("rk.ansicht").rstrip("/"):
+        return None
+    return wert
+
+
+@bp.route("/ansicht")
+def ansicht():
+    """PDFs, Fotos und Downloads in der App auf dem Home-Bildschirm von iPhone und iPad: Dort öffnet iOS sie sonst im
+    App-Fenster ohne „Zurück“ (und eingebettet nur die erste Seite). Die Seite holt die Datei selbst (dieselben Rechte wie der
+    Link), zeigt PDFs mit pdf.js und bietet „Zurück“ sowie „Teilen / Sichern“. app.js leitet nur in der App hierher."""
+    quelle = _eigene_adresse(request.args.get("quelle", ""))
+    if quelle is None:
+        abort(404)
+    zurueck = _eigene_adresse(request.args.get("zurueck", "")) or url_for("rk.uebersicht")
+    antwort = make_response(render_template("ansicht.html", quelle=quelle, zurueck=zurueck))
+    # pdf.js entschlüsselt manche Bildformate und Farbprofile mit WebAssembly (im Worker) – wie bei der Texterkennung
+    antwort.headers["Content-Security-Policy"] = schutz.CSP_TEXTERKENNUNG
+    antwort.headers["Cache-Control"] = "no-store"
+    return antwort
+
+
 @bp.route("/hilfe")
 def hilfe():
     """Hilfe zu allen Bereichen, zugeschnitten auf die Rolle; Beträge aus den hinterlegten Pauschalen."""
@@ -3100,7 +3321,29 @@ def pauschalen():
         return redirect(url_for("rk.pauschalen", jahr=jahr))
     zeilen = [dict(z) for z in con.execute(
         "SELECT * FROM pauschalen WHERE jahr = ? ORDER BY land != 'Deutschland', sortierung, land, ort", (jahr,))]
-    return render_template("pauschalen.html", jahr=jahr, jahre=jahre, zeilen=zeilen)
+    return render_template("pauschalen.html", jahr=jahr, jahre=jahre, zeilen=zeilen, bmf=MITGELIEFERT.get(jahr),
+                           abweichung=abweichung_von_mitgeliefert(con, jahr))
+
+
+@bp.route("/pauschalen/mitgeliefert", methods=["POST"])
+@nur_unternehmer
+def pauschalen_mitgeliefert():
+    """Setzt für ein Jahr die mitgelieferten Sätze des BMF ein (ersetzt die eigene Tabelle dieses Jahres)."""
+    con = verbindung()
+    jahr = request.form.get("jahr", type=int)
+    if jahr not in MITGELIEFERT:
+        flash("Für dieses Jahr sind keine Sätze mitgeliefert.", "fehler")
+        return redirect(url_for("rk.pauschalen", jahr=jahr))
+    try:
+        n = pauschalen_aus_csv(con, jahr, mitgelieferte_csv(jahr))
+    except (OSError, ValueError, csv.Error) as err:
+        flash(f"Die mitgelieferten Sätze {jahr} ließen sich nicht einsetzen, es wurde nichts geändert. {err}", "fehler")
+        return redirect(url_for("rk.pauschalen", jahr=jahr))
+    protokolliere("Pauschalen mitgeliefert", str(jahr), {"zeilen": n, "bmf_schreiben": MITGELIEFERT[jahr],
+                                                         "ersetzt": "eigene Tabelle, auf Wunsch"})
+    con.commit()
+    flash(f"Die mitgelieferten Sätze {jahr} (BMF-Schreiben vom {MITGELIEFERT[jahr]}) sind eingesetzt – {n} Zeilen.", "ok")
+    return redirect(url_for("rk.pauschalen", jahr=jahr))
 
 
 @bp.route("/pauschalen/neues-jahr", methods=["POST"])

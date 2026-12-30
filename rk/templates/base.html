@@ -12,10 +12,11 @@
 <link rel="icon" href="{{ url_for('static', filename='pp/icons/favicon-32.png') }}" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="{{ url_for('static', filename='pp/apple-touch-icon.png') }}" sizes="180x180">
 <link rel="manifest" href="{{ url_for('static', filename='pp/site.webmanifest') }}">
+<meta name="apple-mobile-web-app-title" content="PauschPilot{% if INSTANZ %} {{ INSTANZ }}{% endif %}">
 <meta name="theme-color" content="{{ kopffarbe }}">
 <meta name="description" content="PauschPilot – die clevere Abrechnung von Verpflegungspauschalen: Verpflegungsmehraufwand nach § 9 Abs. 4a EStG, PDF-Abrechnung und DATEV-Export.">
 </head>
-<body>
+<body{% if not LOKAL %} data-sw="{{ url_for('rk.service_worker') }}"{% endif %}{% if nutzer %} data-ansicht-url="{{ url_for('rk.ansicht') }}"{% endif %}{% if request.method == "POST" and request.url_rule and "GET" in request.url_rule.methods %} data-eingaben-offen{% endif %}>
 {% if INSTANZ %}<p class="instanz-band" role="note"><strong>{{ INSTANZ }}</strong> – nur zum Ausprobieren, nicht für echte Abrechnungen</p>{% endif %}
 {% if NOTFALL_RESET and ist_unternehmer %}<p class="notfall-band" role="alert"><strong>RK_PASSWORT_ZURUECKSETZEN ist noch aktiv.</strong>
   Bitte die Zeile in der <code>docker-compose.yml</code> wieder mit <code>#</code> auskommentieren und das Projekt neu starten.

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titel %}{{ b.nr or 'Neuer Bewirtungsbeleg' }}{% endblock %}
 {% from "_ampel.html" import ampel with context %}
+{% from "_symbole.html" import drehen_symbol, eieruhr_symbol %}
 {% block inhalt %}
 {% set fremd = person.id != nutzer_id_ich %}
 {% set a = aktionen %}
@@ -113,11 +114,14 @@
 <p class="meldung meldung-info">Kopie von Bewirtungsbeleg {{ kopie.nr }}: Prüfe und korrigiere die Angaben und speichere sie als neuen Beleg.</p>
 {% endif %}
 
-<form method="post" class="reise-raster" enctype="multipart/form-data" novalidate>{{ csrf_feld() }}
+<form method="post" class="reise-raster" enctype="multipart/form-data" novalidate data-dateien-behalten>{{ csrf_feld() }}
   {% if kopie %}<input type="hidden" name="kopie_von" value="{{ kopie.id }}">{% endif %}
+  {% if not fest %}<input type="hidden" name="ocr_vorab" value="" data-ocr-vorab>
+  {# Enter in einem Feld drückt den ersten Absendeknopf – das soll „Beleg speichern“ sein, nicht „Entfernen“ #}
+  <button type="submit" class="unsichtbar" tabindex="-1" aria-hidden="true">Beleg speichern</button>{% endif %}
   <fieldset class="formular" {% if fest %}disabled{% endif %}>
-    <section class="abschnitt" id="anlagen">
-      <h2>Rechnung</h2>
+    <section class="abschnitt" id="anlagen"{% if not fest %} data-ablage{% endif %}>
+      <h2>Rechnung{% if not fest %} <span class="ablage-hinweis">– Foto oder PDF einfach hierher ziehen</span>{% endif %}</h2>
       {% if anlagen %}
       <ul class="anlagen-liste">
         {% for an in anlagen %}
@@ -130,8 +134,15 @@
           <strong>{{ an.art_text }}</strong>
           {% if an.dateiname %}<small class="leise anlage-name">{{ an.dateiname }}</small>{% endif %}
           {% if an.typ != 'pdf' and not an.erkannt and not fest %}<small class="warn-text">Ränder bitte prüfen</small>{% endif %}
+          {% if an.typ != 'pdf' and not fest %}<button type="button" class="knopf knopf-klein ocr-start" data-ocr-anlage="{{ an.id }}"
+            data-ocr-bild="{{ url_for('rk.bewirtung_anlage_datei', bw_id=b.id, anlage_id=an.id, variante='bild') }}?v={{ an.stand }}"
+            data-ocr-text="{{ url_for('rk.bewirtung_anlage_text', bw_id=b.id, anlage_id=an.id) }}" data-ocr-stand="{{ an.stand }}"
+            data-ocr-ansicht="{{ url_for('rk.bewirtung_anlage_datei', bw_id=b.id, anlage_id=an.id, variante='ansicht') }}"
+            data-ocr-ecken-url="{{ url_for('rk.bewirtung_anlage_ecken', bw_id=b.id, anlage_id=an.id) }}"
+            data-ocr-ecken="{{ an.ecken_json or '[[0,0],[1,0],[1,1],[0,1]]' }}" data-ocr-drehung="{{ an.drehung }}"{% if not an.erkannt %} data-ocr-unsicher{% endif %}>Angaben übernehmen</button>{% endif %}
           <span class="anlage-aktionen">
             {% if an.typ != 'pdf' %}<a href="{{ url_for('rk.bewirtung_anlage', bw_id=b.id, anlage_id=an.id) }}">{{ 'Ansehen' if fest else 'Ecken prüfen' }}</a>{% endif %}
+            <a href="{{ url_for('rk.bewirtung_anlage_datei', bw_id=b.id, anlage_id=an.id, variante='original', herunterladen=1) }}" download>Original herunterladen</a>
             {% if not fest %}<button type="submit" class="knopf knopf-klein knopf-gefahr-leise" formaction="{{ url_for('rk.bewirtung_anlage_entfernen', bw_id=b.id, anlage_id=an.id) }}"
                     data-frage="{{ an.art_text }} entfernen? Nicht gespeicherte Änderungen am Beleg gehen dabei verloren.">Entfernen</button>{% endif %}
           </span>
@@ -150,9 +161,21 @@
             {% for k, t in anlage_arten.items() %}<option value="{{ k }}" {% if (k == 'kartenbeleg' and anlagen) or (k == 'rechnung' and not anlagen) %}selected{% endif %}>{{ t }}</option>{% endfor %}
           </select></label>
       </div>
-      <p class="hilfe">Am Handy fotografierst du die Rechnung direkt. Leg sie dazu flach auf einen dunklen Untergrund, dann findet
-        PauschPilot die Ränder am besten. Übernommen wird die Datei mit „Beleg speichern“.</p>
+      <div class="kamera nur-handy">
+        <label class="knopf kamera-knopf">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          Rechnung fotografieren
+          <input type="file" name="dateien" accept="image/jpeg,image/png" capture="environment" class="unsichtbar" data-kamera></label>
+        <span class="kamera-hinweis" data-kamera-hinweis hidden>Foto ist da – „Beleg speichern“ übernimmt es.</span>
+      </div>
+      {# Gewählte, noch nicht gespeicherte Dateien – bei Fotos mit „Angaben übernehmen“ (rk/static/belegtext.js) #}
+      <ul class="ocr-auswahl" data-ocr-auswahl hidden></ul>
+      <p class="hilfe">Am Handy fotografierst du die Rechnung direkt mit „Rechnung fotografieren“, am PC kannst du Fotos und PDFs
+        auch einfach hierher ziehen. Leg die Rechnung zum Fotografieren flach auf einen dunklen Untergrund, dann findet PauschPilot
+        die Ränder am besten. Mit „Angaben übernehmen“ holst du Lokal, Anschrift, Tag und Beträge direkt vom Foto in die Felder –
+        auch schon vor dem Speichern. Übernommen wird die Datei mit „Beleg speichern“.</p>
       {% endif %}
+      {% if not fest %}<p class="kamera-hinweis" data-ocr-hinweis hidden>Angaben aus der Rechnung eingetragen – „Beleg speichern“ übernimmt sie.</p>{% endif %}
     </section>
 
     <section class="abschnitt">
@@ -301,4 +324,92 @@
 <datalist id="liste-anschrift">{% for v in vorschlaege.anschrift %}<option value="{{ v }}">{% endfor %}</datalist>
 <datalist id="liste-anlass">{% for v in vorschlaege.anlass %}<option value="{{ v }}">{% endfor %}</datalist>
 <datalist id="liste-waehrung">{% for v in waehrungen %}<option value="{{ v }}">{% endfor %}</datalist>
+
+{% if not fest %}
+{# Angaben aus der Rechnung übernehmen (rk/static/belegtext.js). data-daten: Version der Sprachdaten (rk/belegtext.py) #}
+{% set ocr_felder = [("lokal", "Lokal", "text"), ("anschrift", "Anschrift", "anschrift"), ("tag", "Tag", "datum"),
+                     ("betrag", "Rechnungsbetrag", "betrag"), ("trinkgeld", "Trinkgeld", "betrag"),
+                     ("rechnung_nr", "Rechnungsnummer", "nummer")] %}
+<dialog class="ocr-fenster" id="ocr-fenster" aria-labelledby="ocr-titel" data-ocr="{{ url_for('static', filename='ocr/') }}"
+        data-version="{{ VERSION }}" data-daten="{{ ocr_daten }}" data-vorschau="{{ url_for('rk.bewirtung_foto_vorschau') }}">
+  <div class="ocr-kopf">
+    <h2 id="ocr-titel">Angaben aus der Rechnung übernehmen</h2>
+    <button type="button" class="knopf knopf-klein" data-ocr-schliessen>Fertig</button>
+  </div>
+  <div class="ocr-inhalt">
+    <div class="ocr-flaeche" data-ocr-flaeche>
+      <div class="ocr-bild ohne-bild" data-ocr-rahmen>
+        <img alt="Aufbereitetes Foto der Rechnung" data-ocr-img>
+        <div class="ocr-ebene" data-ocr-ebene aria-hidden="true"></div>
+        {# Solange Foto und Texterkennung laden: Eieruhr statt leerem Bild (Text wie in der Statuszeile) #}
+        <div class="ocr-warten" data-ocr-warten aria-hidden="true"><div class="ocr-warten-karte">
+          {{ eieruhr_symbol(52) }}
+          <p data-ocr-warten-text></p>
+          <progress max="1" value="0" data-ocr-warten-balken hidden></progress>
+        </div></div>
+      </div>
+      {# Ränder korrigieren: Originalfoto mit vier Ecken zum Ziehen (wie „Ecken prüfen“) #}
+      <div class="ocr-ecken" data-ocr-ecken hidden>
+        <div class="ecken-rahmen">
+          <img alt="Originalfoto der Rechnung" data-ocr-original>
+          <svg class="ecken-svg" data-ocr-ecken-svg viewBox="0 0 1000 1000" preserveAspectRatio="none" role="group" aria-label="Ecken des Belegs">
+            <polygon data-ocr-ecken-linie points="0,0"></polygon>
+            {% for name in ["Ecke oben links", "Ecke oben rechts", "Ecke unten rechts", "Ecke unten links"] %}<circle class="ecke" cx="0" cy="0" r="30" tabindex="0"
+              aria-label="{{ name }} – mit den Pfeiltasten verschieben"></circle>{% endfor %}
+          </svg>
+        </div>
+      </div>
+      <details class="ocr-liste-rahmen">
+        <summary>Erkannte Zeilen als Liste</summary>
+        <ol class="ocr-liste" data-ocr-liste></ol>
+      </details>
+    </div>
+    <div class="ocr-felder">
+      <p class="ocr-status" role="status" aria-live="polite"><span data-ocr-status></span>
+        <progress max="1" value="0" data-ocr-balken hidden></progress></p>
+      <p class="hilfe ocr-anleitung">Wähl ein Feld und tipp dann auf die passende Zeile im Foto. Mit der Maus kannst du auch einen Rahmen
+        um einzelne Wörter ziehen; mit der Tastatur geht es über „Erkannte Zeilen als Liste“ unter dem Foto. Übernommen wird alles erst
+        mit „Beleg speichern“.</p>
+      <div class="ocr-wahlen" role="group" aria-label="Feld für den nächsten Text">
+        {% for k, name, art in ocr_felder %}<button type="button" class="ocr-wahl ocr-f-{{ k }}" data-ocr-wahl="{{ k }}" aria-pressed="false">{{ name }}</button>{% endfor %}
+      </div>
+      <div class="ocr-eingaben">
+        {% for k, name, art in ocr_felder %}
+        <div class="ocr-eingabe ocr-f-{{ k }}" data-ocr-feld="{{ k }}" data-ocr-art="{{ art }}" data-ocr-name="{{ name }}">
+          <label for="ocr-{{ k }}">{{ name }}</label>
+          <span class="ocr-eingabe-zeile">
+            <input id="ocr-{{ k }}" type="{{ 'date' if art == 'datum' else 'text' }}" autocomplete="off"{% if art == 'betrag' %} inputmode="decimal"{% endif %}>
+            <button type="button" class="ocr-leeren" data-ocr-leeren title="{{ name }} leeren" aria-label="{{ name }} leeren">×</button>
+          </span>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="ocr-ecken-bereich" data-ocr-ecken-bereich hidden>
+        <p class="hilfe">Zieh die vier Punkte auf die Ecken der Rechnung – mit der Maus, dem Finger oder den Pfeiltasten. PauschPilot zieht
+          sie dann gerade und erkennt den Text neu.</p>
+        <div class="ecken-werkzeuge">
+          <button type="button" class="knopf knopf-klein" data-ocr-ecken-auto>Ränder neu erkennen</button>
+          <button type="button" class="knopf knopf-klein" data-ocr-ecken-ganz>Ganzes Bild</button>
+          <button type="button" class="knopf knopf-klein" data-ocr-ecken-drehen="-90" title="90° gegen den Uhrzeigersinn">{{ drehen_symbol("links") }}Links drehen</button>
+          <button type="button" class="knopf knopf-klein" data-ocr-ecken-drehen="90" title="90° im Uhrzeigersinn">{{ drehen_symbol("rechts") }}Rechts drehen</button>
+        </div>
+        <p class="hilfe" data-ocr-drehung-text></p>
+        <div class="knoepfe ocr-knoepfe ecken-abschluss">
+          <button type="button" class="knopf" data-ocr-ecken-abbrechen>Abbrechen</button>
+          <button type="button" class="knopf knopf-haupt" data-ocr-ecken-ok>Übernehmen und neu erkennen</button>
+        </div>
+      </div>
+      <div class="knoepfe ocr-knoepfe" data-ocr-normal>
+        <button type="button" class="knopf knopf-klein" data-ocr-ecken-start disabled>Ränder korrigieren</button>
+        <button type="button" class="knopf knopf-klein" data-ocr-neu disabled>Text neu erkennen</button>
+        <button type="button" class="knopf knopf-klein" data-ocr-verwerfen>Änderungen verwerfen</button>
+        <button type="button" class="knopf knopf-haupt" data-ocr-schliessen>Fertig</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block skripte %}
+{% if not fest %}<script src="{{ url_for('static', filename='belegtext.js') }}?v={{ VERSION }}"></script>{% endif %}
 {% endblock %}

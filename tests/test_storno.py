@@ -28,7 +28,7 @@ def rid(app, nr):
 
 
 def warnungen_auf_uebersicht(client):
-    return client.get("/").get_data(as_text=True)
+    return client.get("/?jahr=2026").get_data(as_text=True)   # die Reisen dieser Tests liegen in 2026
 
 
 # ---------------------------------------------------------------- B5: verrechnete Nachbarreisen

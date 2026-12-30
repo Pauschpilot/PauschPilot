@@ -149,6 +149,8 @@
           </select>
         </label>
       </div>
+      {# Passt das Land zum Reiseziel? reise.js füllt den Hinweis aus dem Ortsverzeichnis (rk/orte.py) #}
+      <div class="land-hinweis" id="land-hinweis" role="status" aria-live="polite" hidden></div>
       <div class="zeile zwei">
         <label class="feld">Anlass {{ tipp("reise.anlass") }}
           <input type="text" name="anlass" value="{{ r.anlass }}" list="liste-anlass" maxlength="300" required placeholder="z. B. Abnahme Messmaschine">
@@ -299,6 +301,16 @@
     <button class="knopf knopf-haupt" type="button" data-wahl="weiter">Trotzdem speichern</button>
   </div>
 </dialog>
+{# Rückfrage vor dem Speichern, wenn Reiseziel und Land laut Ortsverzeichnis nicht zusammenpassen (reise.js) #}
+<dialog class="grenzfall-fenster" id="land-fenster" aria-labelledby="land-titel">
+  <h2 id="land-titel">Passt das Land zum Reiseziel?</h2>
+  <p id="land-frage"></p>
+  <p class="hilfe">Gerechnet wird mit dem Land, das im Formular steht. Der Vorschlag kommt aus dem Ortsverzeichnis von PauschPilot, ohne Gewähr.</p>
+  <div class="knoepfe">
+    <button class="knopf" type="button" data-wahl="zurueck">Land ändern</button>
+    <button class="knopf knopf-haupt" type="button" data-wahl="weiter">Trotzdem speichern</button>
+  </div>
+</dialog>
 {% endif %}
 
 <datalist id="liste-ziel">{% for v in vorschlaege.ziel %}<option value="{{ v }}">{% endfor %}</datalist>
@@ -309,7 +321,7 @@
 {% block skripte %}
 {% if not fest %}
 {# Daten für reise.js als JSON-Block (kein ausführbares Skript, daher mit der Content-Security-Policy vereinbar) #}
-<script type="application/json" id="reise-daten">{{ {"api": url_for('rk.api_berechnen'), "laender": laender, "an": true if an else false,
+<script type="application/json" id="reise-daten">{{ {"api": url_for('rk.api_berechnen'), "ortApi": url_for('rk.api_ort'), "laender": laender, "an": true if an else false,
   "nachtSpalte": true if mit_nacht else false, "ich": nutzer_id_ich}|tojson }}</script>
 <script src="{{ url_for('static', filename='reise.js') }}?v={{ VERSION }}"></script>
 {% endif %}

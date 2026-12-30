@@ -1,0 +1,16 @@
+{# Kleine Piktogramme für Knöpfe – selbst gezeichnet, ohne fremde Dateien (CSP) #}
+{% macro drehen_symbol(richtung) -%}
+<svg class="knopf-symbol" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"{% if richtung == "rechts" %} transform="matrix(-1 0 0 1 20 0)"{% endif %}><path d="M4.2 7.6A6.6 6.6 0 1 1 3.6 12"/><path d="M3.6 3.4v4.4H8"/></g></svg>
+{%- endmacro %}
+
+{# Eieruhr, solange etwas lädt (Animation in style.css, ruhig bei „Bewegung reduzieren“) #}
+{% macro eieruhr_symbol(breite=52) -%}
+<svg class="eieruhr" viewBox="0 0 40 48" width="{{ breite }}" height="{{ (breite * 1.2) | round | int }}" aria-hidden="true" focusable="false">
+  <path class="eieruhr-sand eieruhr-oben" d="M12.5 11h15L20 23z"/>
+  <path class="eieruhr-sand eieruhr-unten" d="M12.5 37h15L20 25z"/>
+  <line class="eieruhr-strahl" x1="20" y1="23" x2="20" y2="36"/>
+  <path class="eieruhr-glas" d="M10 6c0 10 8 14 8 18s-8 8-8 18M30 6c0 10-8 14-8 18s8 8 8 18"/>
+  <rect class="eieruhr-platte" x="6" y="3" width="28" height="3.5" rx="1.5"/>
+  <rect class="eieruhr-platte" x="6" y="41.5" width="28" height="3.5" rx="1.5"/>
+</svg>
+{%- endmacro %}

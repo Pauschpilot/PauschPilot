@@ -1,4 +1,5 @@
 """Jahreswechsel: Pauschalen importieren und exportieren, Hinweis bei fehlender Jahrestabelle, Zahlengrenzen.
+(Importiert wird in das Jahr 2028 – 2026 und 2027 bringt PauschPilot mit, siehe test_pauschalen_2027.py.)
 
 - Import liest nur Semikolon-Dateien und ersetzt ein Jahr nur, wenn die ganze Datei in Ordnung ist.
 - Export setzt Felder mit Semikolon in Anführungszeichen und beginnt mit einem BOM (Excel erkennt die Umlaute).
@@ -19,7 +20,7 @@ KOPF = "Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis\n"
 dt = datetime.fromisoformat
 
 
-def importieren(client, text, jahr="2027", kodierung="utf-8"):
+def importieren(client, text, jahr="2028", kodierung="utf-8"):
     return client.post("/pauschalen/import", data={"jahr": jahr, "datei": (io.BytesIO(text.encode(kodierung)), "p.csv")},
                        content_type="multipart/form-data", follow_redirects=True)
 
@@ -34,8 +35,8 @@ def test_import_mit_kopfzeile_anfuehrungszeichen_und_bom(app):
     admin = admin_einrichten(app)
     text = KOPF + 'Deutschland;;28;14;20;Inland\nAlbanien;;27;18;112;"Hinweis; mit Semikolon"\nÄgypten;;50;33;112\n'
     s = importieren(admin, text, kodierung="utf-8-sig").get_data(as_text=True)
-    assert "3 Zeilen für 2027 importiert" in s
-    assert zeilen(app, 2027) == [("Deutschland", "", 28, 14, 20, "Inland"),
+    assert "3 Zeilen für 2028 importiert" in s
+    assert zeilen(app, 2028) == [("Deutschland", "", 28, 14, 20, "Inland"),
                                  ("Albanien", "", 27, 18, 112, "Hinweis; mit Semikolon"),
                                  ("Ägypten", "", 50, 33, 112, "")]
 
@@ -43,7 +44,7 @@ def test_import_mit_kopfzeile_anfuehrungszeichen_und_bom(app):
 def test_import_ohne_deutschland_ergaenzt_inland(app):
     admin = admin_einrichten(app)
     importieren(admin, "Albanien;;27;18;112;\n")
-    assert zeilen(app, 2027)[0][:5] == ("Deutschland", "", 28, 14, 20)
+    assert zeilen(app, 2028)[0][:5] == ("Deutschland", "", 28, 14, 20)
 
 
 @pytest.mark.parametrize("text, meldung", [
@@ -75,7 +76,7 @@ def test_import_nennt_hoechstens_drei_fehler(app):
     text = KOPF + "".join(f"Land {i};;x;18;112;\n" for i in range(6))
     s = importieren(admin, text).get_data(as_text=True)
     assert "Zeile 4" in s and "Zeile 5" not in s and "und 3 weitere" in s
-    assert zeilen(app, 2027) == []
+    assert zeilen(app, 2028) == []
 
 
 def test_import_nur_fuer_gueltige_jahre(app):
@@ -98,7 +99,7 @@ def test_export_mit_bom_und_anfuehrungszeichen_laesst_sich_wieder_importieren(ap
     assert 'Albanien;;' in text and ';"a; b ""c"""\r\n' in text
     s = importieren(admin, text, kodierung="utf-8-sig").get_data(as_text=True)
     assert "importiert" in s
-    assert zeilen(app, 2027) == zeilen(app, 2026)
+    assert zeilen(app, 2028) == zeilen(app, 2026)
     assert len(zeilen(app, 2026)) > 200
 
 

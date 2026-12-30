@@ -16,6 +16,7 @@
       <ol class="hilfe-inhalt" id="hilfe-inhalt">
         {% if LOKAL %}<li><a href="#dieser-pc">PauschPilot auf diesem PC</a></li>{% endif %}
         <li><a href="#start">So geht es los</a></li>
+        {% if not LOKAL %}<li><a href="#handy">Am Handy</a></li>{% endif %}
         <li><a href="#reise">Reise erfassen</a></li>
         <li><a href="#status">Status und Ampel</a></li>
         {% if ist_pruefer and not LOKAL %}<li><a href="#freigabe">Freigabe</a></li>{% endif %}
@@ -128,6 +129,27 @@
       {% endif %}
     </section>
 
+    {# ------------------------------------------------------------ Handy (nur auf dem Server, nicht auf einem einzelnen PC) #}
+    {% if not LOKAL %}
+    <section class="hilfe-abschnitt" id="handy">
+      <h2>Am Handy</h2>
+      <p>PauschPilot läuft im Browser deines Handys – eine App aus dem App Store oder von Google Play brauchst du nicht. Mit einem
+        Symbol auf dem Startbildschirm öffnet es sich wie eine App:</p>
+      <ul class="liste-punkte">
+        <li><strong>iPhone:</strong> PauschPilot in Safari öffnen, auf <strong>Teilen</strong> tippen (bei neueren iOS-Versionen zuerst auf „…“),
+          dann <strong>Zum Home-Bildschirm</strong>.</li>
+        <li><strong>Android:</strong> PauschPilot in Chrome öffnen, oben rechts das Menü mit den drei Punkten öffnen, dann
+          <strong>Zum Startbildschirm hinzufügen</strong> oder <strong>App installieren</strong>.</li>
+        <li><strong>Unterwegs:</strong> Dein Handy muss PauschPilot erreichen – im WLAN der Firma direkt, unterwegs meist über den VPN-Zugang
+          deiner Firma. Ohne Verbindung zeigt PauschPilot die Seite „Keine Verbindung“. Was du gespeichert hast, bleibt erhalten.</li>
+        <li><strong>Bewirtungsbelege:</strong> Mit <strong>Rechnung fotografieren</strong> öffnet sich direkt die Kamera.</li>
+        {% if ist_unternehmer %}<li><strong>Für die Einrichtung:</strong> Im eigenen App-Fenster und mit der Seite „Keine Verbindung“ klappt das nur,
+          wenn PauschPilot über eine https://-Adresse erreichbar ist (siehe README, Abschnitt 1). Über http:// geht alles wie bisher im Browser.
+          Auf dem Handy speichert PauschPilot dafür nur die Seite „Keine Verbindung“ – keine Reisen, Belege oder Namen.</li>{% endif %}
+      </ul>
+    </section>
+    {% endif %}
+
     {# ------------------------------------------------------------ Reise #}
     <section class="hilfe-abschnitt" id="reise">
       <h2>Reise erfassen</h2>
@@ -148,8 +170,14 @@
       <h3>Wohin und warum?</h3>
       <ul class="liste-punkte">
         <li><strong>Reiseziel</strong> und <strong>Anlass</strong> sind Pflicht – beides steht auf dem Beleg für das Finanzamt.</li>
-        <li><strong>Land:</strong> Für das Inland bleibt „Deutschland“ stehen. Im Ausland das Land wählen; einige Großstädte wie Paris oder
-          London haben eigene Sätze.</li>
+        <li><strong>Land:</strong> Für das Inland bleibt „Deutschland“ stehen. Im Ausland das Land wählen; einige Großstädte wie Mailand oder
+          New York haben eigene Sätze. Die Auswahl richtet sich nach dem Jahr, in dem die Reise beginnt.</li>
+        <li><strong>Land passend zum Ort:</strong> PauschPilot kennt alle Orte ab 5.000 Einwohnern weltweit, auch mit deutschen Namen wie
+          Mailand oder Pressburg. Trägst du einen Ort im Ausland ein, stellt es das Land selbst ein – auch Städte mit eigenem Satz, etwa
+          Brooklyn mit dem Satz für New York City – und sagt dir das unter dem Feld; mit „Rückgängig“ bleibt deine Wahl. Gibt es den Ort in
+          mehreren Ländern, etwa Valencia in Spanien und Venezuela, wählst du dort per Knopf; beim nächsten Mal nimmt es das Land
+          deiner letzten Reise dorthin. Passen Ort und Land beim Speichern nicht zusammen, fragt PauschPilot einmal nach. Mit „Land je
+          Tag wählen“ ändert es nichts von selbst. Kleine Orte kennt es nicht – dann gibt es keinen Hinweis.</li>
         <li><strong>Kunde / Projekt</strong> und <strong>Notiz</strong> sind freiwillig. Frühere Ziele, Anlässe und Kunden schlägt das Feld beim Tippen vor.</li>
       </ul>
 
@@ -319,13 +347,21 @@
         erstellst du unter <strong>Bewirtung</strong> den Bewirtungsbeleg. Du bekommst ein PDF mit deiner elektronischen Unterschrift und der
         Rechnung als Anlage, das {% if ist_unternehmer %}du in DATEV Unternehmen online hochlädst{% else %}in DATEV Unternehmen online hochgeladen wird{% endif %}.</p>
       <ol class="hilfe-schritte">
-        <li><strong>Neuer Bewirtungsbeleg</strong>: Unter „Rechnung“ das Foto aufnehmen (am Handy öffnet sich die Kamera) oder ein PDF wählen.
+        <li><strong>Neuer Bewirtungsbeleg</strong>: Unter „Rechnung“ ein Foto oder PDF wählen – am PC auch einfach in den Abschnitt ziehen.
+          Am Handy öffnet <strong>Rechnung fotografieren</strong> direkt die Kamera.
           Leg die Rechnung flach auf einen dunklen Untergrund, dann findet PauschPilot die Ränder am besten.</li>
-        <li>Tag, Lokal mit Anschrift und Land eintragen, die bewirteten Personen je Zeile als „Name, Firma“, den Anlass möglichst konkret
+        <li><strong>Angaben übernehmen</strong> neben dem gewählten Foto (oder später unter dem gespeicherten) erkennt den Text der Rechnung.
+          Wähl ein Feld, etwa „Lokal“, und tipp die passende Zeile im Foto an – der Text steht dann im Feld, Beträge und Datum schon richtig
+          geschrieben. Danach ist das nächste leere Feld dran. Die Anschrift nimmt mehrere Zeilen auf. Mit der Maus kannst du auch einen Rahmen
+          um einzelne Wörter ziehen. Ist der Beleg schief oder falsch ausgeschnitten, erkennt PauschPilot den Text schlecht: Dann zieh mit
+          <strong>Ränder korrigieren</strong> die vier Ecken direkt im Fenster auf die Ecken der Rechnung – auch vor dem Speichern.</li>
+        <li>Was noch fehlt eintragen: Tag, Lokal mit Anschrift und Land, die bewirteten Personen je Zeile als „Name, Firma“, den Anlass möglichst konkret
           (z. B. „Abstimmung Abnahme Messanlage mit Muster Messtechnik GmbH“ statt „Geschäftsessen“), den Betrag und ein Trinkgeld mit Nachweis.
           Bei fremder Währung zusätzlich den Betrag in Euro, z. B. laut Kreditkarte.</li>
-        <li><strong>Beleg speichern.</strong> Unter <strong>Ecken prüfen</strong> siehst du, wie die Rechnung ins PDF kommt. Stimmen die Ränder nicht,
-          zieh die vier Punkte auf die Ecken; drehen und Farbe gehen dort auch. Das Original bleibt unverändert gespeichert.</li>
+        <li><strong>Beleg speichern.</strong> Fehlt noch eine Pflichtangabe, zeigt PauschPilot das Feld, bevor die gewählte Datei verloren geht.
+          Unter <strong>Ecken prüfen</strong> siehst du, wie die Rechnung ins PDF kommt. Stimmen die Ränder nicht,
+          zieh die vier Punkte auf die Ecken; drehen und Farbe gehen dort auch. Das Original bleibt unverändert gespeichert; mit
+          <strong>Original herunterladen</strong> an der Anlage bekommst du es jederzeit zurück, auch beim freigegebenen Beleg.</li>
         <li>Mit <strong>Vorschau</strong> prüfen, dann <strong>Festschreiben und unterschreiben</strong>. Das ist deine elektronische Unterschrift mit
           Datum und Uhrzeit; eine im Profil hinterlegte Unterschrift kommt mit aufs PDF. Danach lässt sich nichts mehr ändern.</li>
         <li>{% if ist_unternehmer %}Bei deinen eigenen Belegen steht das PDF sofort bereit. Belege von Mitarbeitern gibst du unter
@@ -345,6 +381,9 @@
         <li>Der Bewirtungsbeleg ergänzt nur Anlass und Teilnehmer. Die Rechnung selbst muss stimmen: in Deutschland mit der Kasse erstellt,
           Speisen und Getränke einzeln, ab 250 € mit dem Namen der Firma. Die Liste „Hat die Rechnung alles?“ im Beleg hilft beim Prüfen.</li>
         <li>Ohne Foto: die Belegnummer auf die Papierrechnung schreiben und beides zusammen aufbewahren.</li>
+        <li>Den Text auf dem Foto erkennt dein Browser selbst, das Foto geht an keinen fremden Dienst. Beim ersten Mal lädt er dafür einige MB.
+          Der erkannte Text wird mit dem Foto gespeichert; ziehst du danach die Ecken neu, wird er neu erkannt. Handschrift und nicht-lateinische
+          Schrift erkennt PauschPilot nicht – dann trägst du die Angaben von Hand ein.</li>
         <li>Fehler nach dem Festschreiben: Beleg stornieren und „Kopie erstellen“ – die Kopie übernimmt auch die Fotos.</li>
         <li>Schreib Belege bald nach dem Essen fest. Das Finanzamt verlangt die Angaben zeitnah; nach 14 Tagen weist PauschPilot darauf hin.</li>
         {% if ist_unternehmer %}<li>Privat bezahlte Belege vermerkst du nach der Freigabe als erstattet.</li>{% endif %}
@@ -466,9 +505,17 @@
       <h2>Pauschalen</h2>
       <p>Unter <strong>Pauschalen</strong> stehen die Sätze je Jahr: Inland und {{ auslaender }} Länder und Städte im Ausland, je mit 24-Stunden-Satz,
         Satz für An- und Abreisetag und Übernachtungspauschale.</p>
-      <p>Das Bundesfinanzministerium veröffentlicht die neuen Auslandssätze meist im Dezember. Leg dann mit <strong>Neues Jahr als Kopie</strong> das
-        neue Jahr an und pass die geänderten Werte an – oder importiere eine CSV-Datei (Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis).
+      <p>Das Bundesfinanzministerium veröffentlicht die neuen Auslandssätze meist im Dezember. Die nächste Version von PauschPilot bringt sie mit:
+        Nach dem Aktualisieren steht die Tabelle fürs neue Jahr von selbst da. Eine Tabelle, die du selbst angelegt und geändert hast, bleibt dabei, wie sie ist;
+        weicht sie von den mitgelieferten Sätzen ab, steht das oben auf der Seite – mit dem Knopf <strong>Mitgelieferte Sätze einsetzen</strong>.
+        Schneller geht es mit der Import-Datei von {{ KONTAKT.website_anzeige }} (CSV: Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis) – oder du legst mit
+        <strong>Neues Jahr als Kopie</strong> das neue Jahr an und passt die geänderten Werte an.
         Fehlt ein Jahr, rechnet PauschPilot mit dem Vorjahr und zeigt bei jeder Reise einen Hinweis, auch im Inland.</p>
+      <p>Manchmal benennt das BMF ein Land um oder führt eine Stadt nicht mehr eigens – 2027 etwa „Belarus“, „Slowakei“ und „Tschechien“ statt
+        „Weißrussland“, „Slowakische Republik“ und „Tschechische Republik“, und für Paris, London, Athen, Riad und Djidda gilt seitdem der Satz des Landes.
+        PauschPilot rechnet jeden Reisetag mit dem Eintrag, der in seinem Jahr gilt – auch bei einer Reise über den Jahreswechsel und bei
+        einer Reise aus dem Vorjahr, die du erst später erfasst. Hat eine Stadt in einem Jahr keinen eigenen Satz, steht das als Hinweis am Reisetag.
+        Änderst du im Reiseformular das Datum auf ein anderes Jahr, wechselt die Länderauswahl mit; haben dort einzelne Orte des Landes einen eigenen Satz, nennt ein Hinweis sie.</p>
       <p>Beim Import prüft PauschPilot erst die ganze Datei. Ist eine Zeile fehlerhaft (falsches Trennzeichen, fehlender oder unplausibler Betrag,
         Land doppelt), bleibt alles, wie es war, und die Meldung nennt die Zeile. „Als CSV herunterladen“ liefert dieselbe Form für Excel;
         die Datei lässt sich unverändert wieder importieren.</p>
@@ -536,6 +583,16 @@
     <section class="hilfe-abschnitt" id="fragen">
       <h2>Häufige Fragen</h2>
       <div class="hilfe-fragen">
+        <details class="frage"><summary>PauschPilot auf dem Home-Bildschirm von iPhone oder iPad: Wie sehe ich PDFs an?</summary>
+          <p>Hast du PauschPilot auf dem iPhone oder iPad zum Home-Bildschirm hinzugefügt, öffnen sich PDFs, Fotos und Downloads
+            dort in einer eigenen Ansicht: oben „Zurück“ und „Teilen / Sichern“ (zum Beispiel „In Dateien sichern“, Drucken oder Mail),
+            darunter alle Seiten. Mit zwei Fingern vergrößerst du sie. Im Browser, auf Android und am PC öffnen sie sich wie gewohnt.</p></details>
+        <details class="frage"><summary>Was passiert, wenn ich vergesse zu speichern?</summary>
+          <p>Hast du in einer Reise, einem Bewirtungsbeleg oder einer anderen Eingabeseite etwas eingetragen oder geändert und willst die Seite
+            verlassen, ohne zu speichern, fragt PauschPilot nach, ob die Eingaben wirklich verloren gehen sollen – zum Beispiel beim Klick ins Menü.
+            Bei „Zurück“, beim Neuladen und beim Schließen des Tabs stellt der Browser die Frage mit seinem eigenen Text (manche Browser am Handy
+            fragen dabei nicht).{% if LOKAL %} Schließt du das eigene PauschPilot-Fenster, wird nicht nachgefragt – speichere also vorher.{% endif %}
+            Tippst du etwas und löschst es gleich wieder, fragt PauschPilot nicht.</p></details>
         <details class="frage"><summary>Ich habe mich in einer festgeschriebenen Reise vertan. Was nun?</summary>
           <p>Reise stornieren (mit Grund) und „Kopie erstellen“. Die Kopie übernimmt alle Angaben; du korrigierst sie und schreibst sie neu fest.
             War die Reise am selben Tag mit einer anderen, schon festgeschriebenen Reise verrechnet, warnt PauschPilot beim Stornieren: Erstellst du keine
@@ -560,6 +617,9 @@
         <details class="frage"><summary>Mein Foto vom iPhone wird nicht angenommen.</summary>
           <p>Das iPhone speichert Fotos oft im Format HEIC, das PauschPilot nicht lesen kann. Unter Einstellungen → Kamera → Formate
             „Maximale Kompatibilität“ wählen, dann speichert es JPG.</p></details>
+        <details class="frage"><summary>„Angaben übernehmen“ erkennt den Text schlecht.</summary>
+          <p>Am besten klappt es mit einem scharfen, gerade gezogenen Foto: unter „Ecken prüfen“ die Ecken genau setzen und „Übernehmen“, dann
+            „Angaben übernehmen“ erneut öffnen. Falsch erkannte Zeichen korrigierst du direkt im Feld.</p></details>
         <details class="frage"><summary>Die Ränder der Rechnung wurden falsch erkannt.</summary>
           <p>Unter „Ecken prüfen“ die vier Punkte auf die Ecken ziehen und „Übernehmen“. Klappt es gar nicht, „Ganzes Bild“ nehmen.
             Am besten erkennt PauschPilot eine helle Rechnung auf dunklem Untergrund.</p></details>
@@ -584,7 +644,8 @@
           <p>Meist fehlen Berater- oder Mandantennummer oder die Sachkontenlänge passt nicht. Unter „Abrechnung“ stehen gelbe Hinweise, was fehlt.
             Nach der Korrektur die Abrechnung stornieren und neu erstellen.</p></details>
         <details class="frage"><summary>Im Januar fehlen die neuen Auslandssätze.</summary>
-          <p>Unter „Pauschalen“ das neue Jahr als Kopie anlegen und die Werte aus dem neuen BMF-Schreiben eintragen. Bis dahin rechnet PauschPilot mit dem Vorjahr und weist darauf hin.</p></details>
+          <p>Bring PauschPilot auf die neueste Version – sie bringt die Tabelle fürs neue Jahr mit. Oder lies unter „Pauschalen“ die Import-Datei von {{ KONTAKT.website_anzeige }} ein.
+            Bis dahin rechnet PauschPilot mit dem Vorjahr und weist darauf hin.</p></details>
         {% if not LOKAL %}<details class="frage"><summary>Ein Mitarbeiter hat das Unternehmen verlassen.</summary>
           <p>Unter „Benutzer“ den Zugang deaktivieren. Seine Reisen und Abrechnungen bleiben erhalten und lassen sich weiter abrechnen.</p></details>{% endif %}
         {% endif %}

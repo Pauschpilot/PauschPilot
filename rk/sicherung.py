@@ -274,7 +274,7 @@ def _referenz() -> tuple[dict, set]:
     """Tabellen, Spalten und Indizes, die PauschPilot selbst anlegt."""
     con = sqlite3.connect(":memory:")
     try:
-        aktualisieren(con)
+        aktualisieren(con, mit_pauschalen=False)  # nur der Aufbau – die Pauschalentabellen braucht der Vergleich nicht
         tabellen = [z[0] for z in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
         spalten = {t: {z[1] for z in con.execute(f"PRAGMA table_info({_bezeichner(t)})")} for t in tabellen}
         indizes = {z[0] for z in con.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_symbole.html" import drehen_symbol %}
 {% block titel %}{{ a.art_text }} – {{ b.nr }}{% endblock %}
 {% block inhalt %}
 <div class="leiste">
@@ -28,8 +29,8 @@
     <div class="knoepfe anlage-knoepfe">
       <button class="knopf knopf-klein" type="submit" name="aktion" value="automatisch">Ränder neu erkennen</button>
       <button class="knopf knopf-klein" type="submit" name="aktion" value="ganz">Ganzes Bild</button>
-      <button class="knopf knopf-klein" type="submit" name="aktion" value="links" title="90° gegen den Uhrzeigersinn">Links drehen</button>
-      <button class="knopf knopf-klein" type="submit" name="aktion" value="rechts" title="90° im Uhrzeigersinn">Rechts drehen</button>
+      <button class="knopf knopf-klein" type="submit" name="aktion" value="links" title="90° gegen den Uhrzeigersinn">{{ drehen_symbol("links") }}Links drehen</button>
+      <button class="knopf knopf-klein" type="submit" name="aktion" value="rechts" title="90° im Uhrzeigersinn">{{ drehen_symbol("rechts") }}Rechts drehen</button>
     </div>
     {% endif %}
   </section>

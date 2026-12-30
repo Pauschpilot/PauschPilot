@@ -18,9 +18,10 @@ TEXTE: dict[str, str | dict[str, str]] = {
                                 "Rückfahrt nach Mitternacht oder Nachtfahrt. Bei zwei Kalendertagen werden die Stunden "
                                 "zusammengezählt.",
     "reise.ziel": "Ort, an dem du beruflich zu tun hattest, z. B. „Hamburg“. Steht auf dem Beleg für das Finanzamt.",
-    "reise.land": "Land des Reiseziels, „Deutschland“ für das Inland. Manche Großstädte haben eigene Sätze. Fehlt ein Land, "
-                  "gilt der Satz für Luxemburg. Länder, für die das BMF den Satz eines anderen Landes vorgibt, z. B. "
-                  "Grenada oder Mikronesien, stehen mit in der Liste.",
+    "reise.land": "Land des Reiseziels, „Deutschland“ für das Inland. Zu bekannten Orten im Ausland stellt PauschPilot "
+                  "das Land selbst ein oder fragt nach. Manche Großstädte haben eigene Sätze. Fehlt ein Land, gilt der "
+                  "Satz für Luxemburg. Länder, für die das BMF den Satz eines anderen Landes vorgibt, z. B. Grenada, "
+                  "stehen mit in der Liste.",
     "reise.anlass": "Warum du unterwegs warst, z. B. „Kundentermin“ oder „Messe“. Pflichtangabe für das Finanzamt.",
     "reise.kunde": "Freiwillig. Hilft beim Wiederfinden und in der Statistik und steht mit auf der Abrechnung.",
     "reise.fruehstueck_inkl": {
@@ -202,13 +203,14 @@ TEXTE: dict[str, str | dict[str, str]] = {
 
     # ------------------------------------------------------------ Pauschalen und Sicherung
     "pauschalen.neues_jahr": "Legt die Tabelle für ein neues Jahr als Kopie des angezeigten Jahres an. Einfacher: die "
-                             "Import-Datei von pauschpilot.de einlesen.",
+                             "Import-Datei von pauschpilot.de einlesen – oder PauschPilot aktualisieren, neue Versionen "
+                             "bringen das neue Jahr mit.",
     "pauschalen.import_jahr": "Für welches Jahr die Datei gilt. Alle Werte dieses Jahres werden ersetzt – aber nur, wenn "
                               "die ganze Datei in Ordnung ist. Sonst bleibt alles, wie es war.",
     "pauschalen.import_datei": "CSV-Datei mit Semikolon: Land;Ort;24h;An-/Abreisetag;Übernachtung;Hinweis. Die Datei für das "
                                "neue Jahr gibt es auf pauschpilot.de.",
     "pauschalen.land": "Land wie im BMF-Schreiben. So erscheint es in der Länderauswahl der Reisen.",
-    "pauschalen.ort": "Nur für Städte mit eigenem Satz, z. B. Paris. Sonst leer.",
+    "pauschalen.ort": "Nur für Städte mit eigenem Satz, z. B. Mailand. Sonst leer.",
     "pauschalen.voll": "Pauschale für einen vollen Tag mit 24 Stunden Abwesenheit. Davon werden auch die Kürzungen für "
                        "Mahlzeiten berechnet.",
     "pauschalen.teil": "Pauschale für An- und Abreisetag sowie für eintägige Reisen mit mehr als 8 Stunden.",

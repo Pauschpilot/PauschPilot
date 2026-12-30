@@ -6,7 +6,7 @@
   <img class="start-logo" src="{{ url_for('static', filename='pp/logo-comic.webp') }}" alt="PauschPilot" width="360" height="239">
   <p class="claim">Die clevere Abrechnung von Verpflegungspauschalen</p>
 
-  <form method="post" class="karte anmelde-karte">{{ csrf_feld() }}
+  <form method="post" class="karte anmelde-karte" data-ohne-warnung>{{ csrf_feld() }}
     <h2>Willkommen bei PauschPilot</h2>
     <p class="hilfe">PauschPilot läuft jetzt auf diesem PC. Trag noch deinen Namen ein, dann geht es los.
       Ein Passwort brauchst du nicht: Wer PauschPilot auf diesem PC startet, ist gleich angemeldet.</p>

@@ -146,6 +146,12 @@ code { font-size: 0.9em; background: var(--papier); padding: 0 0.3em; border-rad
 .knopf-link { font: inherit; background: none; border: 0; padding: 0; cursor: pointer; color: var(--petrol-dunkel); text-decoration: underline; }
 .knopf-link.gefahr { color: var(--rot); }
 .knoepfe { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 1rem; align-items: center; }
+/* Knopf „Rechnung fotografieren“: nur auf Geräten mit Fingerbedienung (Handy, Tablet) */
+.nur-handy { display: none; }
+@media (pointer: coarse) { .nur-handy { display: flex; } }
+.kamera { flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; margin: 0 0 0.7rem; }
+.kamera-knopf { position: relative; }
+.kamera-hinweis { font-size: 0.9rem; font-weight: 600; color: var(--petrol-dunkel); }
 
 /* Formulare */
 .formular { border: 0; padding: 0; margin: 0; min-width: 0; }
@@ -226,6 +232,10 @@ form + .hilfe { margin-top: 0.9rem; }
 .grenzfall-fenster li { margin-bottom: 0.4rem; }
 .grenzfall-fenster #grenzfall-rueckfrage { font-weight: 600; margin: 0 0 0.6rem; }
 .grenzfall-fenster .knoepfe { justify-content: flex-end; }
+/* Hinweis unter Reiseziel und Land: passendes Land gesetzt oder Rückfrage (reise.js, rk/orte.py) */
+.land-hinweis { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin: 0 0 0.8rem;
+  padding: 0.45rem 0.6rem; font-size: 0.9rem; background: var(--warn-hell); border-left: 3px solid var(--warn);
+  border-radius: 0 var(--radius-klein) var(--radius-klein) 0; }
 /* kleiner aufklappbarer Hinweis im Formular */
 .randhinweis { margin: 0.2rem 0 0.8rem; font-size: 0.88rem; }
 .randhinweis summary { cursor: pointer; color: var(--petrol); }
@@ -348,6 +358,139 @@ form + .hilfe { margin-top: 0.9rem; }
 .anlage-knoepfe { margin-top: 0.8rem; }
 .anlage-ergebnis img { display: block; max-width: 100%; height: auto; max-height: 70vh; border: 1px solid var(--linie); background: #fff; }
 @media (max-width: 900px) { .anlage-raster { grid-template-columns: 1fr; } }
+/* Angaben aus der Rechnung übernehmen (belegtext.js): Foto mit erkannten Zeilen, daneben die Felder. Jedes Feld hat eine
+   feste Farbe; Wörter, die in ein Feld übernommen wurden, tragen sie auf dem Foto. */
+.ocr-start { width: 100%; }
+.ocr-auswahl { display: flex; flex-direction: column; gap: 0.35rem; margin: 0.6rem 0 0; padding: 0; list-style: none; }
+.ocr-auswahl li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; padding: 0.4rem 0.6rem;
+  background: var(--papier); border: 1px solid var(--linie); border-radius: var(--radius-klein); }
+.ocr-auswahl-name { overflow-wrap: anywhere; font-weight: 600; }
+/* Dateien per Ziehen und Fallenlassen (app.js): Ablage hervorheben, solange eine Datei darüber schwebt */
+.ablage { transition: background-color 0.15s, outline-color 0.15s; outline: 2px dashed transparent; outline-offset: 4px; }
+.ablage-aktiv { outline-color: var(--petrol); background-color: rgba(31, 95, 175, 0.06); border-radius: var(--radius-klein); }
+.ablage-meldung { display: block; margin: 0.4rem 0 0; }
+/* Ablage-Abschnitt (z. B. „Rechnung“): Am PC (Maus) ist der gestrichelte Rahmen immer zu sehen, damit klar ist, dass
+   man Dateien hineinziehen kann; beim Darüberziehen wird er kräftig. Am Handy (Finger) gibt es kein Ziehen. */
+.ablage-hinweis { display: none; margin-left: 0.3rem; font-size: 0.85rem; font-weight: 400; color: var(--petrol); }
+@media (hover: hover) and (pointer: fine) {
+  [data-ablage].ablage { padding: 0.7rem 0.9rem 0.8rem; outline-offset: 0; outline-color: rgba(31, 95, 175, 0.6);
+    border-radius: var(--radius-klein); }
+  [data-ablage].ablage-aktiv { outline-color: var(--petrol); outline-width: 3px; }
+  [data-ablage].ablage .ablage-hinweis { display: inline; }  /* nur, wenn Ziehen hier wirklich geht (app.js) */
+}
+.ocr-f-lokal { --ocr-farbe: #2a78d6; --ocr-hell: rgba(42, 120, 214, 0.22); }
+.ocr-f-anschrift { --ocr-farbe: #1baf7a; --ocr-hell: rgba(27, 175, 122, 0.22); }
+.ocr-f-tag { --ocr-farbe: #7b5cd6; --ocr-hell: rgba(123, 92, 214, 0.22); }
+.ocr-f-betrag { --ocr-farbe: #eb6834; --ocr-hell: rgba(235, 104, 52, 0.22); }
+.ocr-f-trinkgeld { --ocr-farbe: #c4428f; --ocr-hell: rgba(196, 66, 143, 0.22); }
+.ocr-f-rechnung_nr { --ocr-farbe: #9a7a00; --ocr-hell: rgba(154, 122, 0, 0.2); }
+.ocr-fenster { width: min(74rem, calc(100% - 1rem)); max-width: none; height: min(54rem, calc(100% - 1rem)); max-height: none;
+  padding: 0; border: 0; border-top: 6px solid var(--gelb); border-radius: var(--radius); color: var(--tinte);
+  box-shadow: 0 12px 40px rgba(11, 33, 70, 0.35); }
+.ocr-fenster[open] { display: flex; flex-direction: column; }
+.ocr-fenster::backdrop { background: rgba(11, 33, 70, 0.45); }
+.ocr-kopf { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--linie); }
+.ocr-kopf h2 { margin: 0; font-size: 1.1rem; }
+.ocr-inhalt { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr); }
+.ocr-flaeche { overflow: auto; padding: 0.8rem; background: var(--papier); }
+.ocr-bild { position: relative; max-width: 42rem; margin: 0 auto; line-height: 0; }
+.ocr-bild img { display: block; width: 100%; height: auto; min-height: 6rem; background: #fff; border-radius: 3px; }
+/* Foto noch nicht da: weiße Fläche statt kaputtem Bildsymbol */
+.ocr-bild.ohne-bild { min-height: 18rem; background: var(--flaeche); border-radius: 3px; }
+.ocr-bild.ohne-bild img { display: none; }
+/* Eieruhr, solange Foto und Texterkennung laden – über dem Foto leicht abgedeckt */
+.ocr-warten { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; padding: 1rem; line-height: 1.4; text-align: center; color: var(--tinte);
+  background: rgba(255, 255, 255, 0.7); border-radius: 3px; }
+.ocr-warten-karte { display: flex; flex-direction: column; align-items: center; gap: 0.8rem; width: min(20rem, 100%);
+  padding: 1.2rem 1.4rem; background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--radius);
+  box-shadow: 0 6px 24px rgba(11, 33, 70, 0.14); }
+.ocr-bild.ohne-bild .ocr-warten-karte, .ocr-warten.ruhe .ocr-warten-karte { border-color: transparent; box-shadow: none; }
+.ocr-warten[hidden] { display: none; }
+.ocr-bild:not(.ohne-bild) .ocr-warten { justify-content: flex-start; padding-top: clamp(2rem, 14vh, 9rem); }  /* langes Foto: oben im Blick */
+.ocr-warten p { margin: 0; max-width: 24rem; font-weight: 600; }
+.ocr-warten progress { width: 100%; height: 0.5rem; accent-color: var(--petrol); }
+.ocr-warten.ruhe .eieruhr { display: none; }  /* Fehler ohne Foto: nur der Hinweis */
+.eieruhr { flex: none; color: var(--tinte); animation: eieruhr-drehen 3s ease-in-out infinite; }
+.eieruhr-glas { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.eieruhr-platte { fill: currentColor; }
+.eieruhr-sand { fill: var(--gelb); transform-box: fill-box; transform-origin: 50% 100%; }
+.eieruhr-oben { animation: eieruhr-oben 3s linear infinite; }
+.eieruhr-unten { animation: eieruhr-unten 3s linear infinite; }
+.eieruhr-strahl { stroke: var(--gelb); stroke-width: 1.4; stroke-dasharray: 2 2; animation: eieruhr-strahl 3s linear infinite; }
+/* Sand läuft nach unten, dann wird umgedreht – danach sieht alles aus wie am Anfang, so geht es nahtlos weiter */
+@keyframes eieruhr-drehen { 0%, 80% { transform: rotate(0deg); } 100% { transform: rotate(180deg); } }
+@keyframes eieruhr-oben { 0% { transform: scale(1); } 80%, 100% { transform: scale(0); } }
+@keyframes eieruhr-unten { 0% { transform: scale(0); } 80%, 100% { transform: scale(1); } }
+@keyframes eieruhr-strahl { 0% { stroke-dashoffset: 0; opacity: 1; } 78% { stroke-dashoffset: -16; opacity: 1; }
+  80%, 100% { stroke-dashoffset: -16; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .eieruhr, .eieruhr-sand, .eieruhr-strahl { animation: none; }
+  .eieruhr-sand { transform: scale(0.6); }
+}
+.ocr-ebene { position: absolute; inset: 0; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.ocr-zeile { position: absolute; border: 1px solid rgba(31, 95, 175, 0.45); border-radius: 2px; background: rgba(31, 95, 175, 0.04);
+  pointer-events: none; }
+.ocr-wort { position: absolute; border-radius: 2px; pointer-events: none; }
+.ocr-wort[data-feld] { background: var(--ocr-hell); outline: 2px solid var(--ocr-farbe); }
+.ocr-wort[data-feld="lokal"] { --ocr-farbe: #2a78d6; --ocr-hell: rgba(42, 120, 214, 0.22); }
+.ocr-wort[data-feld="anschrift"] { --ocr-farbe: #1baf7a; --ocr-hell: rgba(27, 175, 122, 0.22); }
+.ocr-wort[data-feld="tag"] { --ocr-farbe: #7b5cd6; --ocr-hell: rgba(123, 92, 214, 0.22); }
+.ocr-wort[data-feld="betrag"] { --ocr-farbe: #eb6834; --ocr-hell: rgba(235, 104, 52, 0.22); }
+.ocr-wort[data-feld="trinkgeld"] { --ocr-farbe: #c4428f; --ocr-hell: rgba(196, 66, 143, 0.22); }
+.ocr-wort[data-feld="rechnung_nr"] { --ocr-farbe: #9a7a00; --ocr-hell: rgba(154, 122, 0, 0.2); }
+.ocr-zug { position: absolute; border: 2px dashed var(--petrol); background: rgba(31, 95, 175, 0.1); pointer-events: none; }
+.ocr-liste-rahmen { max-width: 42rem; margin: 0.8rem auto 0; font-size: 0.9rem; line-height: 1.4; }
+.ocr-liste-rahmen summary { cursor: pointer; color: var(--petrol); }
+.ocr-liste { margin: 0.4rem 0 0; padding-left: 2rem; }
+.ocr-listenzeile { padding: 0.15rem 0.3rem; font: inherit; color: var(--tinte); text-align: left; background: none; border: 0;
+  border-radius: var(--radius-klein); cursor: pointer; }
+.ocr-listenzeile:hover, .ocr-listenzeile:focus-visible { background: var(--petrol-hell); }
+.ocr-felder { display: flex; flex-direction: column; gap: 0.6rem; overflow: auto; padding: 0.8rem 1rem; border-left: 1px solid var(--linie); }
+.ocr-status { margin: 0; min-height: 2.6em; font-size: 0.9rem; font-weight: 600; color: var(--petrol-dunkel); }
+.ocr-status progress { display: block; width: 100%; height: 0.5rem; margin-top: 0.3rem; accent-color: var(--petrol); }
+.ocr-anleitung { margin: 0; }
+.ocr-wahlen { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.ocr-wahl { padding: 0.25rem 0.65rem; font: inherit; font-size: 0.85rem; color: var(--tinte); background: var(--flaeche);
+  border: 2px solid var(--ocr-farbe); border-radius: 999px; cursor: pointer; }
+.ocr-wahl.aktiv { font-weight: 600; background: var(--ocr-hell); box-shadow: inset 0 0 0 1px var(--ocr-farbe); }
+.ocr-wahl:focus-visible { outline: 2px solid var(--petrol); outline-offset: 2px; }
+.ocr-eingaben { display: flex; flex-direction: column; gap: 0.4rem; }
+.ocr-eingabe { padding: 0.3rem 0.5rem; border-left: 4px solid var(--ocr-farbe); border-radius: 0 var(--radius-klein) var(--radius-klein) 0; }
+.ocr-eingabe.aktiv { background: var(--ocr-hell); }
+.ocr-eingabe label { display: block; margin-bottom: 0.15rem; font-size: 0.82rem; font-weight: 600; }
+.ocr-eingabe-zeile { display: flex; gap: 0.3rem; align-items: center; }
+.ocr-eingabe-zeile input { flex: 1; min-width: 0; }
+.ocr-leeren { flex: none; width: 2rem; height: 2rem; padding: 0; font-size: 1.2rem; line-height: 1; color: var(--grau);
+  background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--radius-klein); cursor: pointer; }
+.ocr-leeren:hover { color: var(--rot); border-color: var(--rot); }
+.ocr-knoepfe { margin-top: auto; justify-content: flex-end; flex-wrap: wrap; }
+/* Ränder korrigieren im Fenster: Originalfoto mit Ecken statt erkannter Zeilen, Knöpfe dazu statt der Felder */
+.ocr-fenster.ecken-modus .ocr-bild, .ocr-fenster.ecken-modus .ocr-liste-rahmen, .ocr-fenster.ecken-modus .ocr-anleitung,
+.ocr-fenster.ecken-modus .ocr-wahlen, .ocr-fenster.ecken-modus .ocr-eingaben, .ocr-fenster.ecken-modus [data-ocr-normal] { display: none; }
+.ocr-ecken .ecken-rahmen { width: fit-content; margin: 0 auto; }
+.ocr-ecken .ecken-rahmen img { width: auto; max-width: none; background: #fff; }
+.ocr-ecken-bereich { display: flex; flex-direction: column; gap: 0.75rem; }
+.ocr-ecken-bereich[hidden] { display: none; }
+.ocr-ecken-bereich .hilfe { margin: 0; }
+.ocr-ecken-bereich .hilfe:empty { display: none; }
+/* zwei gleich breite Spalten: oben die Ränder, darunter Drehen links/rechts */
+.ecken-werkzeuge { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.ecken-werkzeuge .knopf { min-height: 2.2rem; text-align: center; }
+.ecken-abschluss { margin-top: 0.25rem; padding-top: 0.75rem; border-top: 1px solid var(--linie); }
+.ecken-abschluss .knopf { flex: 1 1 auto; }  /* füllen die Zeile wie die Knöpfe darüber; am Handy je eine Zeile */
+.ocr-fenster.ecken-modus .ocr-status { min-height: 0; }  /* kein Platz für den Fortschrittsbalken nötig */
+.knopf-symbol { flex: none; }
+@media (max-width: 760px) {
+  .ocr-fenster { width: 100%; height: 100%; max-width: 100%; max-height: 100%; margin: 0; border-radius: 0; }
+  .ocr-inhalt { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .ocr-flaeche { padding: 0.5rem; }
+  .ocr-felder { gap: 0.45rem; max-height: 48vh; padding: 0.6rem 0.8rem; border-left: 0; border-top: 1px solid var(--linie); }
+  .ocr-anleitung { display: none; }
+  .ocr-eingabe:not(.aktiv) { display: none; }
+  [data-ocr-normal] .knopf-haupt { display: none; }  /* „Fertig“ steht oben */
+}
 .schloss, .warnpunkt { display: inline-block; font-size: 0.72rem; padding: 0 0.35rem; border-radius: 3px; margin-left: 0.2rem; }
 .schloss { background: var(--papier); border: 1px solid var(--linie); }
 .warnpunkt { background: var(--warn-hell); color: var(--warn-text); }
@@ -754,3 +897,34 @@ h2 .marke-2fa { margin-left: 0.4rem; }
 .zf-codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.4rem 1.2rem;
   margin: 0.8rem 0 0; padding-left: 1.6rem; }
 .zf-codes code { font-size: 1.05rem; letter-spacing: 0.05em; }
+
+/* Am Handy (im Browser oder als App auf dem Startbildschirm) */
+/* Lange Angaben ohne Leerzeichen (z. B. die Spaltenfolge einer CSV-Datei) brechen um, statt die Seite zu verbreitern */
+.seite p, .seite li { overflow-wrap: break-word; }
+@media (max-width: 700px) {
+  /* Tabellen behalten eine lesbare Breite und lassen sich in ihrem Rahmen seitlich schieben */
+  .tabellenrahmen > .liste:not(.hilfe-tabelle) { min-width: 40rem; }
+  .tabellenrahmen > .liste td:first-child:not([colspan]) { white-space: nowrap; }
+  .tabellenrahmen > .liste td:has(> small) { min-width: 14rem; }
+  .tabellenrahmen > .liste.freigabe-tabelle { min-width: 56rem; }
+  .freigabe-tabelle:not(.bewirtung-tabelle) .sp-zeitraum { width: 11rem; }
+  .freigabe-tabelle .sp-datum { width: 6.5rem; }
+}
+
+/* Ansicht für PDFs, Fotos und Downloads in der App auf dem Home-Bildschirm (/ansicht, ansicht.js) */
+.ansicht { max-width: 60rem; margin: 0 auto; }
+.ansicht-leiste { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem;
+  padding: 0.6rem 0; background: var(--papier); border-bottom: 1px solid var(--linie); }
+.ansicht-titel { flex: 1 1 8rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ansicht-leiste [data-ansicht-teilen] { margin-left: auto; }
+@media (max-width: 40rem) {  /* Handy: Zurück links, Teilen rechts, Dateiname darunter */
+  .ansicht-titel { order: 3; flex-basis: 100%; font-size: 0.95rem; }
+}
+.ansicht-status { display: flex; align-items: center; gap: 0.6rem; margin: 0.8rem 0; color: var(--grau); }
+.ansicht-status .eieruhr { display: none; }
+.ansicht-status.laedt .eieruhr { display: block; }
+.ansicht-seiten { display: flex; flex-direction: column; gap: 0.8rem; padding-bottom: 2rem; }
+.ansicht-seite { overflow: hidden; background: #fff; border: 1px solid var(--linie); border-radius: var(--radius-klein);
+  box-shadow: 0 2px 10px rgba(11, 33, 70, 0.08); }
+.ansicht-seite img { display: block; width: 100%; height: auto; }
+.ansicht-leer { background: #fff linear-gradient(90deg, #fff 0%, var(--papier) 50%, #fff 100%); }

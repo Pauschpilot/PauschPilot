@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_symbole.html" import eieruhr_symbol %}
+{# PDFs, Fotos und Downloads in der App auf dem Home-Bildschirm – mit „Zurück“ und „Teilen / Sichern“ (rk/static/ansicht.js) #}
+{% block titel %}Ansicht{% endblock %}
+{% block inhalt %}
+<section class="ansicht" data-ansicht data-quelle="{{ quelle }}" data-zurueck="{{ zurueck }}"
+         data-pdfjs="{{ url_for('static', filename='pdfjs/pdf.min.mjs') }}?v={{ VERSION }}"
+         data-pdfjs-worker="{{ url_for('static', filename='pdfjs/pdf.worker.min.mjs') }}?v={{ VERSION }}"
+         data-pdfjs-ordner="{{ url_for('static', filename='pdfjs/') }}">
+  <div class="ansicht-leiste">
+    <a class="knopf" href="{{ zurueck }}" data-ansicht-zurueck><span aria-hidden="true">←</span> Zurück</a>
+    <span class="ansicht-titel" data-ansicht-titel></span>
+    <button type="button" class="knopf knopf-haupt" data-ansicht-teilen hidden>Teilen / Sichern</button>
+  </div>
+  <p class="ansicht-status laedt" role="status" data-ansicht-status>{{ eieruhr_symbol(22) }}<span data-ansicht-text>Lade die Datei …</span></p>
+  <div class="ansicht-seiten" data-ansicht-seiten></div>
+</section>
+{% endblock %}
+{% block skripte %}<script type="module" src="{{ url_for('static', filename='ansicht.js') }}?v={{ VERSION }}"></script>{% endblock %}

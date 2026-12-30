@@ -2,6 +2,7 @@
 import math
 
 from . import bewirtung as bw
+from .berechnung import heutiger_name
 from .db import verbindung
 from .dienste import MONATE, alle_nutzer, alle_reisen, anzeigename
 
@@ -163,7 +164,7 @@ def auswerten(jahr: int, steuersatz: float, nutzer_ids, beginn: int = 1) -> dict
                 tagesarten["teil"] += 1
             else:
                 tagesarten["eintaegig"] += 1
-            land = t["land"].split(" – ")[0]
+            land = heutiger_name(t["land"].split(" – ")[0])  # „Tschechische Republik“ (2026) zählt zu „Tschechien“
             eintrag = laender.setdefault(land, {"name": land, "betrag": 0, "tage": 0})
             eintrag["betrag"] += t["betrag"]
             eintrag["tage"] += 1

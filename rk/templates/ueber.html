@@ -49,6 +49,8 @@
   <p>Bewirtungsbelege enthalten die Namen der bewirteten Personen und Fotos der Rechnungen. Die Originalfotos bleiben unverändert gespeichert
     und enthalten oft den Aufnahmeort; die Fassung im PDF hat keine Kamera- und Ortsdaten. Wer welche Belege sieht, regeln die Rollen wie bei
     den Reisen.</p>
+  <p>Den Text auf einem Rechnungsfoto erkennt dein Browser selbst; das Foto geht dafür an keinen fremden Dienst. Der erkannte Text wird mit
+    der Anlage gespeichert, damit er beim nächsten Öffnen sofort da ist.</p>
 </section>
 
 <section class="abschnitt karte" id="name-und-logo">
@@ -99,7 +101,8 @@
 
 <section class="abschnitt" id="fremdsoftware">
   <h2>Verwendete Open-Source-Software</h2>
-  <p class="hilfe">PauschPilot baut auf den folgenden Komponenten auf. {% if LOKAL %}Sie sind im Programmordner enthalten.{% else %}Sie werden beim Start des Containers aus dem Python Package Index installiert.{% endif %}
+  <p class="hilfe">PauschPilot baut auf den folgenden Komponenten auf. {% if LOKAL %}Sie sind im Programmordner enthalten.{% else %}Sie werden beim Start des Containers aus dem Python Package Index installiert;
+    die Texterkennung für Belege (Tesseract.js mit Sprachdaten) und die PDF-Ansicht für die App auf dem Home-Bildschirm von iPhone und iPad (pdf.js) sind in PauschPilot selbst enthalten und laufen in deinem Browser.{% endif %}
     Ihre Lizenzen erlauben Nutzung und Weitergabe unter der Bedingung, dass Urheberrechtsvermerke und Lizenztexte genannt werden – das geschieht hier vollständig.
     Angezeigt wird die tatsächlich installierte Version.</p>
   <div class="tabellenrahmen">
@@ -138,10 +141,15 @@
 
 <section class="abschnitt karte" id="quellen">
   <h2>Datenquellen</h2>
-  <p>Inlandspauschalen: § 9 Abs. 4a EStG. Auslandspauschalen ab 2026: BMF-Schreiben vom 5. Dezember 2025 zu den Pauschbeträgen für
+  <p>Inlandspauschalen: § 9 Abs. 4a EStG. Auslandspauschalen 2026: BMF-Schreiben vom 5. Dezember 2025; Auslandspauschalen 2027:
+    BMF-Schreiben vom 22. Dezember 2026 – jeweils zu den Pauschbeträgen für
     Verpflegungsmehraufwendungen und Übernachtungskosten bei Auslandsdienstreisen. Gesetze und amtliche Schreiben sind als amtliche Werke
     nach § 5 Urheberrechtsgesetz frei verwendbar.</p>
   <p>Bewirtungsbelege: § 4 Abs. 5 Satz 1 Nr. 2 EStG und BMF-Schreiben vom 19. November 2025 zur steuerlichen Anerkennung von Aufwendungen
     für die Bewirtung von Personen aus geschäftlichem Anlass.</p>
+  <p>Ortsverzeichnis für den Ländervorschlag zum Reiseziel: Auszug aus <a href="https://www.geonames.org/" rel="noopener noreferrer" target="_blank">GeoNames</a>,
+    Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.de" rel="noopener noreferrer" target="_blank">CC BY 4.0</a>.
+    Geändert: nur Orte ab 5.000 Einwohnern und lateinische Schreibweisen, Namen vereinfacht, Einwohnerzahlen gerundet
+    (Datei <code>rk/daten/orte.csv.gz</code>).</p>
 </section>
 {% endblock %}

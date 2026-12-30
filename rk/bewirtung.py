@@ -14,7 +14,7 @@ import re
 import secrets
 from datetime import date, timedelta
 
-from . import belegbild
+from . import belegbild, belegtext
 from .berechnung import INLAND, ZUORDNUNG, _sortname, cent
 from .db import (bewirtungsdatei, datum_streng, jetzt, naechste_laufnummer, protokolliere, schreibsperre,
                  verbindung, zahl)
@@ -389,10 +389,14 @@ def vorschlaege(nutzer_id: int | None) -> dict:
 
 
 # ---------------------------------------------------------------- Anlagen (Foto oder PDF der Rechnung)
+def _stand(ecken_json, drehung, farbe) -> str:
+    """Kennzeichen für den Stand der aufbereiteten Fassung: für Bild-Adressen und den erkannten Text."""
+    return hashlib.sha256(f"{ecken_json}|{drehung}|{farbe}".encode()).hexdigest()[:10]
+
+
 def _anlage(z) -> dict:
-    """Zeile mit Text zur Art und einem Kennzeichen für den Stand der aufbereiteten Fassung (für Bild-Adressen)."""
-    stand = hashlib.sha256(f"{z['ecken_json']}|{z['drehung']}|{z['farbe']}".encode()).hexdigest()[:10]
-    return dict(z, art_text=ANLAGE_ARTEN.get(z["art"], z["art"]), stand=stand)
+    """Zeile mit Text zur Art und dem Stand der aufbereiteten Fassung."""
+    return dict(z, art_text=ANLAGE_ARTEN.get(z["art"], z["art"]), stand=_stand(z["ecken_json"], z["drehung"], z["farbe"]))
 
 
 def anlagen(bewirtung_id: int) -> list[dict]:
@@ -488,11 +492,101 @@ def anlage_bearbeiten(z: dict, a: dict, ecken=None, drehung: int | None = None, 
     drehung = a["drehung"] if drehung is None else drehung % 360
     farbe = bool(a["farbe"]) if farbe is None else farbe
     _schreiben(a["aufbereitet"], belegbild.aufbereiten(bild, ecken, drehung, farbe))
-    verbindung().execute("UPDATE bewirtung_dateien SET ecken_json = ?, erkannt = ?, drehung = ?, farbe = ? WHERE id = ?",
-                         (json.dumps(ecken), 1 if erkannt else 0, drehung, 1 if farbe else 0, a["id"]))
+    ecken_json, farbe_wert = json.dumps(ecken), 1 if farbe else 0
+    # Anderes Bild → der erkannte Text passt nicht mehr dazu (Lage der Wörter) und fällt weg
+    text_json = a.get("text_json") if _stand(ecken_json, drehung, farbe_wert) == a["stand"] else None
+    verbindung().execute("UPDATE bewirtung_dateien SET ecken_json = ?, erkannt = ?, drehung = ?, farbe = ?, text_json = ? "
+                         "WHERE id = ?", (ecken_json, 1 if erkannt else 0, drehung, farbe_wert, text_json, a["id"]))
     protokolliere("Anlage bearbeitet", z["nr"], {"anlage": a["original"], "ecken": ecken, "drehung": drehung,
                                                  "farbe": farbe})
     return erkannt
+
+
+def foto_vorschau(daten: bytes, ecken=None, drehung: int = 0) -> dict:
+    """Aufbereitete Fassung eines noch nicht gespeicherten Fotos – genau so, wie sie beim Anhängen entsteht
+    (anlage_hinzufuegen: Ränder erkennen, gerade ziehen, Schwarzweiß). Für „Angaben übernehmen“ vor dem Speichern.
+    `ecken`/`drehung`: von Hand korrigiert (sonst erkennt der Server die Ränder selbst). Speichert nichts.
+    Liefert {jpeg, stand, ecken, drehung, erkannt}; der Stand ist derselbe, den die Anlage nach dem Speichern
+    bekommt (mit den korrigierten Ecken: vorab_uebernehmen). Wirft belegbild.BildFehler mit verständlichem Text."""
+    if belegbild.art(daten) == "pdf":
+        raise belegbild.BildFehler("Bei PDF-Rechnungen gibt es noch keine Texterkennung – trag die Angaben bitte von "
+                                   "Hand ein.")
+    bild = belegbild.laden(daten)
+    drehung = drehung % 360 if drehung in (0, 90, 180, 270, -90) else 0
+    if ecken is None:
+        ecken, erkannt = belegbild.ecken_erkennen(bild)
+    else:
+        erkannt = True
+    return {"jpeg": belegbild.aufbereiten(bild, ecken, drehung), "stand": _stand(json.dumps(ecken), drehung, 0),
+            "ecken": ecken, "drehung": drehung, "erkannt": erkannt}
+
+
+def vorab_texte(roh) -> list[dict]:
+    """Vor dem Speichern erkannte Texte aus dem Formular (Feld „ocr_vorab“): [{pruefsumme, stand, zeilen, ecken,
+    drehung}, …] – ecken/drehung nur, wenn die Ränder im Fenster von Hand korrigiert wurden; zeilen ist null, wenn
+    nur die Ränder korrigiert sind. Unbrauchbares fällt still weg – der Text ist nur eine Eingabehilfe und lässt sich jederzeit neu erkennen."""
+    try:
+        daten = json.loads(roh or "[]")
+    except (ValueError, RecursionError):
+        return []
+    if not isinstance(daten, list):
+        return []
+    return [e for e in daten[:MAX_ANLAGEN] if isinstance(e, dict) and isinstance(e.get("pruefsumme"), str)
+            and isinstance(e.get("stand"), str) and (e.get("zeilen") is None or isinstance(e.get("zeilen"), list))]
+
+
+def vorab_uebernehmen(z: dict, a: dict, eintraege: list[dict]) -> bool:
+    """Was vor dem Speichern im Fenster „Angaben übernehmen“ zu einem Foto entstand, an die neue Anlage hängen:
+    von Hand korrigierte Ränder (und Drehung) und den erkannten Text – nur für dieselbe Datei (Prüfsumme). Der Text
+    nur, wenn er zur Fassung passt (Stand). Liefert, ob ein Text übernommen wurde."""
+    for e in eintraege:
+        if e["pruefsumme"] != a["pruefsumme"]:
+            continue
+        ecken = belegbild.ecken_pruefen(e.get("ecken"))
+        drehung = e.get("drehung")
+        drehung = drehung % 360 if isinstance(drehung, int) and not isinstance(drehung, bool) \
+            and drehung % 90 == 0 else 0
+        if ecken is not None or drehung:
+            try:
+                anlage_bearbeiten(z, a, ecken, drehung)
+            except belegbild.BildFehler:  # unbrauchbare Ecken: Anlage behält die automatisch erkannten
+                return False
+            a = anlage_laden(z["id"], a["id"])
+        if e["zeilen"] is None or e["stand"] != a["stand"]:  # nur Ränder korrigiert, Text (noch) nicht erkannt
+            return False
+        try:
+            anlage_text_speichern(a, {"zeilen": e["zeilen"]}, e["stand"])
+        except belegtext.TextFehler:
+            return False
+        return True
+    return False
+
+
+def anlage_ecken_erkennen(a: dict) -> tuple[list[list[float]], bool]:
+    """Ränder einer Foto-Anlage automatisch erkennen, ohne etwas zu ändern (Fenster „Angaben übernehmen“)."""
+    pfad = anlage_pfad(a["original"])
+    if a["typ"] == "pdf" or pfad is None:
+        raise belegbild.BildFehler("Diese Anlage lässt sich nicht bearbeiten.")
+    return belegbild.ecken_erkennen(belegbild.laden(pfad.read_bytes()))
+
+
+def anlage_text(a: dict) -> list[dict] | None:
+    """Erkannter Text eines Fotos (Zeilen mit Wörtern), wenn er zur aktuellen Fassung passt."""
+    return belegtext.gespeichert(a) if a["typ"] != "pdf" else None
+
+
+def anlage_text_speichern(a: dict, roh, stand: str) -> list[dict]:
+    """Vom Browser erkannten Text prüfen und bei der Anlage speichern. `stand`: Fassung, auf der erkannt wurde – passt
+    sie nicht mehr (Ecken inzwischen geändert), wirft das belegtext.TextFehler. Liefert die gespeicherten Zeilen."""
+    if a["typ"] == "pdf":
+        raise belegtext.TextFehler("Bei PDF-Anlagen gibt es keine Texterkennung.")
+    if stand != a["stand"]:
+        raise belegtext.TextFehler("Das Foto wurde inzwischen geändert. Lade die Seite neu und öffne „Angaben übernehmen“ "
+                                   "noch einmal.")
+    zeilen = belegtext.aufbereiten(roh)
+    verbindung().execute("UPDATE bewirtung_dateien SET text_json = ? WHERE id = ?",
+                         (belegtext.speicherform(zeilen, a["stand"]), a["id"]))
+    return zeilen
 
 
 def anlage_entfernen(z: dict, a: dict) -> None:
@@ -518,5 +612,10 @@ def anlagen_kopieren(quelle: dict, ziel: dict) -> int:
         if a["typ"] != "pdf":
             anlage_bearbeiten(ziel, neu, json.loads(a["ecken_json"] or "null") or belegbild.GANZ, a["drehung"],
                               bool(a["farbe"]))
+            zeilen = anlage_text(a)
+            kopie = anlage_laden(ziel["id"], neu["id"])
+            if zeilen is not None and kopie["stand"] == a["stand"]:  # gleiche Fassung → erkannter Text passt auch
+                verbindung().execute("UPDATE bewirtung_dateien SET text_json = ? WHERE id = ?",
+                                     (belegtext.speicherform(zeilen, kopie["stand"]), kopie["id"]))
         anzahl += 1
     return anzahl

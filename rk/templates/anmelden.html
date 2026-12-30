@@ -13,7 +13,7 @@
     <li><img src="{{ url_for('static', filename='pp/schritte/abrechnung.webp') }}" alt="" width="76" height="72"><span>Abrechnung erstellen</span></li>
   </ol>
 
-  <form method="post" class="karte anmelde-karte">{{ csrf_feld() }}
+  <form method="post" class="karte anmelde-karte" data-ohne-warnung>{{ csrf_feld() }}
     <h2>Anmelden</h2>
     {% if https_hinweis() %}<p class="meldung meldung-fehler" role="alert">{{ https_hinweis() }}</p>{% endif %}
     <label class="feld">Benutzername {{ tipp("anmelden.benutzername") }}
